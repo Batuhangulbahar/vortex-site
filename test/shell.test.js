@@ -1,0 +1,188 @@
+'use strict';
+// Tests for the SHELL modules that can run without Electron: window geometry, tray menu template,
+// the preload bridge (with a mocked electron module) and the generated icon assets.
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+
+const ROOT = path.join(__dirname, '..');
+const icons = require('../tools/make-icons');
+
+function withMockElectron(mock, fn) {
+  const id = require.resolve('electron');
+  const saved = require.cache[id];
+  require.cache[id] = { id, filename: id, loaded: true, exports: mock };
+  try {
+    return fn();
+  } finally {
+    if (saved) require.cache[id] = saved;
+    else delete require.cache[id];
+  }
+}
+
+function decodePng(buf) {
+  assert.deepEqual([...buf.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  let off = 8;
+  let width = 0;
+  let height = 0;
+  const idat = [];
+  const types = [];
+  while (off < buf.length) {
+    const len = buf.readUInt32BE(off);
+    const type = buf.toString('ascii', off + 4, off + 8);
+    const data = buf.subarray(off + 8, off + 8 + len);
+    const crc = buf.readUInt32BE(off + 8 + len);
+    assert.equal(crc, icons.crc32(buf.subarray(off + 4, off + 8 + len)), `bad CRC in ${type}`);
+    types.push(type);
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      assert.equal(data[8], 8);
+      assert.equal(data[9], 6);
+    }
+    if (type === 'IDAT') idat.push(data);
+    off += 12 + len;
+  }
+  assert.equal(types[0], 'IHDR');
+  assert.equal(types[types.length - 1], 'IEND');
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  assert.equal(raw.length, (width * 4 + 1) * height);
+  const alpha = (x, y) => raw[y * (width * 4 + 1) + 1 + x * 4 + 3];
+  return { width, height, alpha };
+}
+
+test('computeBounds centers the 560x460 island at the top of the work area', () => {
+  const { computeBounds, WIDTH, HEIGHT } = require('../src/main/window');
+  assert.equal(WIDTH, 560);
+  assert.equal(HEIGHT, 460);
+  assert.deepEqual(computeBounds({ x: 0, y: 0, width: 1536, height: 824 }), { x: 488, y: 0, width: 560, height: 460 });
+  // Secondary layout / taskbar on top: honor the work area origin.
+  assert.deepEqual(computeBounds({ x: -1920, y: 40, width: 1920, height: 1040 }), { x: -1240, y: 40, width: 560, height: 460 });
+});
+
+test('tray menu template is localized and reflects state', () => {
+  const { buildMenuTemplate } = require('../src/main/tray');
+  const calls = [];
+  const actions = new Proxy({}, { get: (_t, name) => (...args) => calls.push([name, ...args]) });
+  const t = (lang, key) => `${lang}:${key}`;
+
+  const tpl = buildMenuTemplate({ lang: 'tr', visible: true, installed: false, language: 'tr' }, t, actions);
+  const labels = tpl.filter((i) => i.label).map((i) => i.label);
+  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.connect', 'tr:tray.language', 'tr:tray.quit']);
+  const langMenu = tpl.find((i) => i.submenu).submenu;
+  assert.deepEqual(langMenu.map((i) => i.checked), [false, false, true]);
+  assert.equal(langMenu[2].label, 'Türkçe');
+  langMenu[0].click();
+  tpl.find((i) => i.label === 'tr:tray.connect').click();
+  tpl.find((i) => i.label === 'tr:tray.quit').click();
+  assert.deepEqual(calls, [['setLanguage', null], ['connect'], ['quit']]);
+
+  const tpl2 = buildMenuTemplate({ lang: 'en', visible: false, installed: true, language: null }, t, actions);
+  assert.equal(tpl2[0].label, 'en:tray.show');
+  assert.ok(tpl2.some((i) => i.label === 'en:tray.disconnect'));
+  assert.equal(tpl2.find((i) => i.submenu).submenu[0].checked, true);
+});
+
+test('tray keys exist in both locales when the locale files are present', (t) => {
+  const en = path.join(ROOT, 'src', 'shared', 'locales', 'en.json');
+  const tr = path.join(ROOT, 'src', 'shared', 'locales', 'tr.json');
+  if (!fs.existsSync(en) || !fs.existsSync(tr)) return t.skip('locales not written yet');
+  const keys = ['tray.show', 'tray.hide', 'tray.expand', 'tray.settings', 'tray.connect', 'tray.disconnect', 'tray.language',
+    'tray.languageAuto', 'tray.quit', 'notify.doneTitle', 'notify.doneBody', 'notify.permissionTitle',
+    'notify.permissionBody', 'notify.errorTitle', 'notify.errorBody'];
+  for (const file of [en, tr]) {
+    const dict = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const key of keys) assert.equal(typeof dict[key], 'string', `${path.basename(file)} missing ${key}`);
+  }
+});
+
+test('preload exposes exactly the spec bridge over the spec channels', async () => {
+  const sent = [];
+  const invoked = [];
+  const listeners = new Map();
+  let exposed = null;
+  const mock = {
+    contextBridge: { exposeInMainWorld: (name, api) => { exposed = { name, api }; } },
+    ipcRenderer: {
+      send: (ch, ...args) => sent.push([ch, ...args]),
+      invoke: async (ch, ...args) => { invoked.push([ch, ...args]); return true; },
+      on: (ch, fn) => listeners.set(ch, fn),
+      removeListener: (ch, fn) => { if (listeners.get(ch) === fn) listeners.delete(ch); }
+    }
+  };
+  const file = require.resolve('../src/preload/preload');
+  delete require.cache[file];
+  withMockElectron(mock, () => require(file));
+  assert.equal(exposed.name, 'vortex');
+  const api = exposed.api;
+  assert.deepEqual(Object.keys(api).sort(), ['connect', 'decide', 'disconnect', 'onCommand', 'onSignal', 'onState',
+    'ready', 'setExpanded', 'setInteractive', 'setSettings'].sort());
+
+  const got = [];
+  const off = api.onState((s) => got.push(s));
+  listeners.get('vortex:state')({ sender: 'x' }, { sessions: [] });
+  assert.deepEqual(got, [{ sessions: [] }]);
+  off();
+  assert.equal(listeners.has('vortex:state'), false);
+  api.onSignal(() => {});
+  api.onCommand(() => {});
+  assert.ok(listeners.has('vortex:signal') && listeners.has('vortex:command'));
+
+  await api.decide('abc', 'allow');
+  await api.setSettings({ sound: false });
+  await api.connect();
+  await api.disconnect();
+  assert.deepEqual(invoked, [['vortex:decide', 'abc', 'allow'], ['vortex:set-settings', { sound: false }],
+    ['vortex:connect'], ['vortex:disconnect']]);
+  api.setInteractive(1);
+  api.setExpanded(0);
+  api.ready();
+  assert.deepEqual(sent, [['vortex:interactive', true], ['vortex:expanded', false], ['vortex:ready']]);
+});
+
+test('make-icons writes valid PNG and ICO assets with a transparent background', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-icons-'));
+  try {
+    icons.main(dir);
+    for (const [name, size] of [['icon.png', 256], ['tray-16.png', 16], ['tray-32.png', 32]]) {
+      const png = decodePng(fs.readFileSync(path.join(dir, name)));
+      assert.equal(png.width, size);
+      assert.equal(png.height, size);
+      assert.equal(png.alpha(0, 0), 0, `${name} corner should be transparent`);
+      let opaque = 0;
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (png.alpha(x, y) > 200) opaque++;
+      assert.ok(opaque > size * size * 0.1, `${name} should have a visible logo`);
+    }
+    const ico = fs.readFileSync(path.join(dir, 'icon.ico'));
+    assert.equal(ico.readUInt16LE(0), 0);
+    assert.equal(ico.readUInt16LE(2), 1);
+    const count = ico.readUInt16LE(4);
+    const sizes = [];
+    for (let i = 0; i < count; i++) {
+      const e = 6 + i * 16;
+      const size = ico[e] || 256;
+      const len = ico.readUInt32LE(e + 8);
+      const off = ico.readUInt32LE(e + 12);
+      assert.equal(ico.readUInt16LE(e + 6), 32);
+      const png = decodePng(ico.subarray(off, off + len));
+      assert.equal(png.width, size);
+      sizes.push(size);
+    }
+    for (const s of [16, 32, 48, 256]) assert.ok(sizes.includes(s), `ico has ${s}px`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('committed assets exist and match their declared sizes', () => {
+  for (const [name, size] of [['icon.png', 256], ['tray-16.png', 16], ['tray-32.png', 32]]) {
+    const png = decodePng(fs.readFileSync(path.join(ROOT, 'assets', name)));
+    assert.equal(png.width, size);
+  }
+  const ico = fs.readFileSync(path.join(ROOT, 'assets', 'icon.ico'));
+  assert.equal(ico.readUInt16LE(2), 1);
+});

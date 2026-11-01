@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vortex</title>
+  <link rel="stylesheet" href="island.css">
+</head>
+<body>
+  <div id="island" class="island" data-view="compact" data-tone="idle">
+
+    <!-- Compact pill -->
+    <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
+      <span class="pill__ring" aria-hidden="true"></span>
+      <span class="pill__face" aria-hidden="true"></span>
+      <span id="pillBody" class="pill__body">
+        <span id="pillLumo" class="pill__lumo"></span>
+        <span class="pill__text">
+          <span id="pillTitle" class="pill__title">Vortex</span>
+          <span id="pillSub" class="pill__sub"></span>
+        </span>
+        <span id="pillBadge" class="pill__badge" hidden></span>
+      </span>
+    </div>
+
+    <!-- Expanded panel -->
+    <div class="panel-wrap">
+      <section id="panel" class="panel" aria-hidden="true" tabindex="-1">
+        <header id="panelHeader" class="panel__header">
+          <span id="headerLumo" class="panel__lumo"></span>
+          <div class="panel__titles">
+            <h1 class="panel__title" data-i18n="header.title">Vortex</h1>
+            <p id="headerSub" class="panel__subtitle"></p>
+          </div>
+          <button id="btnBack" class="icon-btn" type="button" data-i18n-label="header.back" hidden>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg>
+          </button>
+          <button id="btnSettings" class="icon-btn" type="button" data-i18n-label="header.settings">
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <circle cx="10" cy="10" r="2.6"/>
+              <path d="M10 2.2v2.1M10 15.7v2.1M17.8 10h-2.1M4.3 10H2.2M15.5 4.5 14 6M6 14l-1.5 1.5M15.5 15.5 14 14M6 6 4.5 4.5"/>
+            </svg>
+          </button>
+          <button id="btnCollapse" class="icon-btn" type="button" data-i18n-label="header.collapse">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 12.5 10 7.5l5 5"/></svg>
+          </button>
+        </header>
+
+        <!-- Main view: permissions, sessions, recent -->
+        <div id="viewMain" class="view view--main">
+          <section id="secPermissions" class="section" hidden>
+            <h2 class="section__title section__title--amber" data-i18n="section.permissions">Needs your OK</h2>
+            <div id="permList" class="stack"></div>
+          </section>
+
+          <div id="emptyState" class="empty" hidden>
+            <span id="emptyLumo" class="empty__lumo"></span>
+            <p class="empty__greeting" data-i18n="empty.greeting">Hi, I'm Lumo.</p>
+            <h2 class="empty__title" data-i18n="empty.title">All quiet</h2>
+            <p id="emptyHint" class="empty__hint"></p>
+            <button id="emptyConnect" class="btn btn--primary" type="button" data-i18n="empty.connect" hidden>Connect Claude Code</button>
+            <p id="emptyError" class="setting__error empty__error" role="alert" hidden></p>
+          </div>
+
+          <section id="secSessions" class="section" hidden>
+            <h2 class="section__title" data-i18n="section.sessions">Sessions</h2>
+            <div id="sessionList" class="stack"></div>
+          </section>
+
+          <section id="secRecent" class="section">
+            <h2 class="section__title" data-i18n="section.recent">Recent</h2>
+            <ul id="historyList" class="history"></ul>
+            <p id="historyEmpty" class="history__empty" data-i18n="history.empty">Finished tasks will show up here.</p>
+          </section>
+        </div>
+
+        <!-- Settings view -->
+        <div id="viewSettings" class="view view--settings" hidden>
+          <div class="setting setting--column">
+            <div class="setting__text">
+              <span id="langLabel" class="setting__label" data-i18n="settings.language">Language</span>
+            </div>
+            <div id="langSeg" class="segmented" role="radiogroup" aria-labelledby="langLabel">
+              <button type="button" role="radio" data-lang="auto" data-i18n="settings.languageAuto">Auto</button>
+              <button type="button" role="radio" data-lang="en" data-i18n="settings.english">English</button>
+              <button type="button" role="radio" data-lang="tr" data-i18n="settings.turkish">Türkçe</button>
+            </div>
+          </div>
+
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.sound">Sound</span>
+              <span class="setting__hint" data-i18n="settings.soundHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="sound" data-i18n-label="settings.sound"><span class="switch__knob"></span></button>
+          </div>
+
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.notifications">Windows notifications</span>
+              <span class="setting__hint" data-i18n="settings.notificationsHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="notifications" data-i18n-label="settings.notifications"><span class="switch__knob"></span></button>
+          </div>
+
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.answerPermissions">Answer permissions here</span>
+              <span class="setting__hint" data-i18n="settings.answerPermissionsHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="answerPermissions" data-i18n-label="settings.answerPermissions"><span class="switch__knob"></span></button>
+          </div>
+
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.launchAtLogin">Launch at login</span>
+              <span class="setting__hint" data-i18n="settings.launchAtLoginHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="launchAtLogin" data-i18n-label="settings.launchAtLogin"><span class="switch__knob"></span></button>
+          </div>
+
+          <div class="setting setting--connection">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.connection">Claude Code</span>
+              <span id="connStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="connText"></span></span>
+              <span id="connError" class="setting__error" hidden></span>
+            </div>
+            <div class="setting__actions">
+              <button id="btnConnUpdate" type="button" class="btn btn--small" data-i18n="settings.update" hidden>Update</button>
+              <button id="btnConn" type="button" class="btn btn--small"></button>
+            </div>
+          </div>
+
+          <div class="setting setting--muted">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.shortcut">Shortcut</span>
+              <span id="shortcutHint" class="setting__hint"></span>
+            </div>
+            <kbd id="shortcutKey" class="kbd"></kbd>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script src="../shared/i18n.js"></script>
+  <script src="lumo.js"></script>
+  <script src="sound.js"></script>
+  <script src="island.js"></script>
+</body>
+</html>

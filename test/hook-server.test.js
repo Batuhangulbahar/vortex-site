@@ -1,0 +1,243 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const net = require('node:net');
+const { createSessionStore } = require('../src/main/sessions');
+const { createHookServer } = require('../src/main/hook-server');
+
+const TOKEN = 'a'.repeat(48);
+
+function request(port, { method = 'POST', path = '/vortex-hook', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body));
+    const req = http.request({
+      host: '127.0.0.1', port, method, path, agent: false,
+      headers: { 'Content-Type': 'application/json', ...headers }
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', reject);
+    if (data !== undefined) req.write(data);
+    req.end();
+  });
+}
+
+const auth = { 'X-Vortex-Token': TOKEN };
+
+async function setup(overrides = {}) {
+  const store = createSessionStore();
+  const cfg = { token: TOKEN, answerPermissions: true, permissionWaitSeconds: 0.2, ...overrides };
+  const needed = [];
+  const server = createHookServer({ store, getConfig: () => cfg, onDecisionNeeded: (p) => needed.push(p) });
+  const port = await server.start(0);
+  return { store, cfg, server, port, needed };
+}
+
+function waitFor(fn, ms = 2000) {
+  const start = Date.now();
+  return new Promise((resolve, reject) => {
+    const tick = () => {
+      const v = fn();
+      if (v) return resolve(v);
+      if (Date.now() - start > ms) return reject(new Error('timeout'));
+      setTimeout(tick, 5);
+    };
+    tick();
+  });
+}
+
+const permBody = {
+  session_id: 's1', cwd: '/w/alpha', hook_event_name: 'PermissionRequest',
+  tool_name: 'Bash', tool_input: { command: 'rm -rf build' }, tool_use_id: 't1'
+};
+
+test('binds 127.0.0.1 and serves /vortex-health without a token', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  assert.equal(server.port, port);
+  const res = await request(port, { method: 'GET', path: '/vortex-health' });
+  assert.equal(res.status, 200);
+  const data = JSON.parse(res.body);
+  assert.equal(data.ok, true);
+  assert.equal(data.app, 'vortex');
+  assert.equal(typeof data.version, 'string');
+  assert.ok(!res.body.includes(TOKEN));
+  assert.equal(res.headers['access-control-allow-origin'], undefined);
+});
+
+test('401 without or with a wrong token', async (t) => {
+  const { server, port, store } = await setup();
+  t.after(() => server.stop());
+  const body = { session_id: 's1', hook_event_name: 'SessionStart' };
+  assert.equal((await request(port, { body })).status, 401);
+  assert.equal((await request(port, { body, headers: { 'X-Vortex-Token': 'nope' } })).status, 401);
+  assert.equal((await request(port, { body, headers: { 'X-Vortex-Token': TOKEN.slice(1) + 'b' } })).status, 401);
+  assert.equal(store.getState().sessions.length, 0);
+});
+
+test('404 for other paths and methods', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  assert.equal((await request(port, { path: '/other', headers: auth, body: {} })).status, 404);
+  assert.equal((await request(port, { method: 'GET', headers: auth })).status, 404);
+  assert.equal((await request(port, { method: 'PUT', headers: auth, body: {} })).status, 404);
+  assert.equal((await request(port, { method: 'POST', path: '/vortex-health' })).status, 404);
+});
+
+test('413 for bodies over 1 MB', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  const big = JSON.stringify({ session_id: 's1', hook_event_name: 'UserPromptSubmit', prompt: 'x'.repeat(1024 * 1024 + 10) });
+  const res = await request(port, { headers: auth, body: big });
+  assert.equal(res.status, 413);
+});
+
+test('413 for chunked bodies over 1 MB without content-length', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  const res = await new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1', port, method: 'POST', path: '/vortex-hook', agent: false,
+      headers: { ...auth, 'Transfer-Encoding': 'chunked' }
+    }, (r) => { r.resume(); r.on('end', () => resolve(r)); });
+    req.on('error', reject);
+    const chunk = 'y'.repeat(64 * 1024);
+    for (let i = 0; i < 20; i += 1) req.write(chunk);
+    req.end();
+  });
+  assert.equal(res.statusCode, 413);
+});
+
+test('400 for invalid JSON or non-object bodies', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  assert.equal((await request(port, { headers: auth, body: '{bad' })).status, 400);
+  assert.equal((await request(port, { headers: auth, body: '[1,2]' })).status, 400);
+  assert.equal((await request(port, { headers: auth, body: 'null' })).status, 400);
+});
+
+test('normal events answer 200 empty immediately and reach the store', async (t) => {
+  const { server, port, store } = await setup();
+  t.after(() => server.stop());
+  const started = Date.now();
+  const res = await request(port, { headers: auth, body: { session_id: 's1', cwd: '/w/alpha', hook_event_name: 'UserPromptSubmit', prompt: 'hi' } });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.ok(Date.now() - started < 150);
+  assert.equal(store.getState().sessions[0].status, 'working');
+  const unknown = await request(port, { headers: auth, body: { session_id: 's1', hook_event_name: 'Mystery' } });
+  assert.equal(unknown.status, 200);
+  assert.equal(unknown.body, '');
+});
+
+test('PermissionRequest is held until decide(allow)', async (t) => {
+  const { server, port, store, needed } = await setup({ permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const pendingRes = request(port, { headers: auth, body: permBody });
+  const req = await waitFor(() => store.getState().pending[0]);
+  assert.equal(store.getState().sessions[0].status, 'waiting');
+  assert.equal(needed.length, 1);
+  assert.equal(needed[0].id, req.id);
+  assert.equal(req.input, 'rm -rf build');
+  assert.equal(server.decide(req.id, 'allow'), true);
+  const res = await pendingRes;
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), {
+    hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } }
+  });
+  assert.equal(store.getState().pending.length, 0);
+  assert.equal(store.getState().sessions[0].status, 'working');
+  assert.equal(server.decide(req.id, 'allow'), false);
+});
+
+test('PermissionRequest decide(deny) returns deny with message', async (t) => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const pendingRes = request(port, { headers: auth, body: permBody });
+  const req = await waitFor(() => store.getState().pending[0]);
+  assert.equal(server.decide(req.id, 'maybe'), false);
+  assert.equal(server.decide('unknown', 'deny'), false);
+  assert.equal(server.decide(req.id, 'deny'), true);
+  const res = await pendingRes;
+  assert.deepEqual(JSON.parse(res.body), {
+    hookSpecificOutput: {
+      hookEventName: 'PermissionRequest',
+      decision: { behavior: 'deny', message: 'Denied from Vortex' }
+    }
+  });
+});
+
+test('timeout returns empty 200 and clears pending', async (t) => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 0.2 });
+  t.after(() => server.stop());
+  const started = Date.now();
+  const res = await request(port, { headers: auth, body: permBody });
+  const elapsed = Date.now() - started;
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.ok(elapsed >= 180, `elapsed ${elapsed}`);
+  assert.equal(store.getState().pending.length, 0);
+  // The terminal prompt takes over, so the session still waits on the user.
+  assert.equal(store.getState().sessions[0].status, 'waiting');
+});
+
+test('answerPermissions=false returns empty 200 immediately but shows waiting', async (t) => {
+  const { server, port, store, needed } = await setup({ answerPermissions: false, permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const started = Date.now();
+  const res = await request(port, { headers: auth, body: permBody });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.ok(Date.now() - started < 150);
+  assert.equal(store.getState().pending.length, 0);
+  assert.equal(store.getState().sessions[0].status, 'waiting');
+  assert.equal(needed.length, 0);
+});
+
+test('client disconnect drops the pending request', async (t) => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const req = http.request({
+    host: '127.0.0.1', port, method: 'POST', path: '/vortex-hook', agent: false,
+    headers: { ...auth, 'Content-Type': 'application/json' }
+  });
+  req.on('error', () => {});
+  req.end(JSON.stringify(permBody));
+  const pending = await waitFor(() => store.getState().pending[0]);
+  req.destroy();
+  await waitFor(() => store.getState().pending.length === 0);
+  assert.equal(server.decide(pending.id, 'allow'), false);
+  // An aborted hook means the user interrupted Claude Code; no Stop follows, so the turn is over.
+  assert.equal(store.getState().sessions[0].status, 'idle');
+});
+
+test('EADDRINUSE falls back to the next port', async (t) => {
+  const blocker = net.createServer();
+  await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
+  const busy = blocker.address().port;
+  t.after(() => blocker.close());
+  const store = createSessionStore();
+  const server = createHookServer({ store, getConfig: () => ({ token: TOKEN }) });
+  t.after(() => server.stop());
+  const port = await server.start(busy);
+  assert.ok(port > busy && port <= busy + 20, `got ${port}`);
+  assert.equal(server.port, port);
+  const res = await request(port, { method: 'GET', path: '/vortex-health' });
+  assert.equal(res.status, 200);
+});
+
+test('stop releases held requests with empty 200', async () => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 5 });
+  const pendingRes = request(port, { headers: auth, body: permBody });
+  await waitFor(() => store.getState().pending[0]);
+  await server.stop();
+  const res = await pendingRes;
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.equal(store.getState().pending.length, 0);
+  assert.equal(server.port, null);
+});

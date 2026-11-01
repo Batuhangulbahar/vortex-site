@@ -1,0 +1,85 @@
+'use strict';
+// The island BrowserWindow: frameless, transparent, always on top, click-through by default.
+
+const path = require('node:path');
+const electron = require('electron');
+
+const WIDTH = 560;
+const HEIGHT = 460;
+
+// Pure: top-center of a work area, in DIP.
+function computeBounds(workArea, width = WIDTH, height = HEIGHT) {
+  const wa = workArea || { x: 0, y: 0, width, height };
+  return {
+    x: Math.round(wa.x + (wa.width - width) / 2),
+    y: Math.round(wa.y),
+    width,
+    height
+  };
+}
+
+function primaryWorkArea() {
+  try {
+    return electron.screen.getPrimaryDisplay().workArea;
+  } catch {
+    return null;
+  }
+}
+
+function positionWindow(win) {
+  if (!win || win.isDestroyed()) return;
+  const bounds = computeBounds(primaryWorkArea());
+  win.setBounds(bounds);
+}
+
+function createIslandWindow({ preload, html, search, onLoadError } = {}) {
+  const { BrowserWindow } = electron;
+  const bounds = computeBounds(primaryWorkArea());
+  const win = new BrowserWindow({
+    ...bounds,
+    show: false,
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    hasShadow: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    focusable: true,
+    title: 'Vortex',
+    icon: path.join(__dirname, '..', '..', 'assets', 'icon.png'),
+    webPreferences: {
+      preload: preload || path.join(__dirname, '..', 'preload', 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      backgroundThrottling: false,
+      // Chimes must play even before the user has clicked the island.
+      autoplayPolicy: 'no-user-gesture-required',
+      devTools: !electron.app || !electron.app.isPackaged
+    }
+  });
+
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.setMenu(null);
+
+  // The island never navigates anywhere or opens windows.
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  const file = html || path.join(__dirname, '..', 'renderer', 'index.html');
+  win.loadFile(file, search ? { search } : undefined).catch((err) => {
+    if (onLoadError) onLoadError(err);
+    else console.error('[vortex] failed to load island UI:', err && err.message);
+  });
+
+  return win;
+}
+
+module.exports = { WIDTH, HEIGHT, computeBounds, positionWindow, createIslandWindow };

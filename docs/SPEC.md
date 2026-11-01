@@ -78,6 +78,9 @@ Empty 200 ⇒ Claude falls back to its normal terminal prompt. If several hooks 
   hooksInstalled: false, launchAtLogin: false, shortcut: 'Control+Alt+V' }
 ```
 Corrupt file ⇒ keep a `.corrupt-<n>` copy, start from defaults. Unknown keys preserved.
+On startup main repairs Vortex hooks whose port/token are outdated when `hooksInstalled` is true, or
+when hooks exist although `hooksInstalled` is false (config.json was lost, so its token is new; skipped
+with `VORTEX_DEV_DIR`), then sets `hooksInstalled: true`.
 
 ## sessions.js (CORE) — state store
 
@@ -104,21 +107,31 @@ State transitions: SessionStart→idle (create); UserPromptSubmit→working (pro
 {kind:'think'}, error cleared, toolCount reset); PreToolUse→working + activity; PostToolUse→working,
 toolCount++; PostToolUseFailure→stay working, recent entry marked `failed:true`;
 PermissionRequest→waiting (via addPending); Notification permission_prompt→waiting; Notification
-idle_prompt→ no status change; Stop→done (lastMessage) unless `stop_hook_active` (then ignore);
+idle_prompt→ idle (activity null) only if the session is working/waiting with no pending request
+(the turn ended without Stop: user interrupt or a permission rejected in the terminal), otherwise no
+change; Stop→done (lastMessage) unless `stop_hook_active` (then ignore);
 StopFailure→error (error = `error` + details); SessionEnd→ remove session, push to history.
 Events with `agent_id` (subagent) only update activity/subagents count, never status to done.
 Unknown session id on any event ⇒ create it. Sessions with no event for 30 min and status
-'done'/'idle'/'error' ⇒ removed by `clearStale()` (main calls it every minute). Max 8 live sessions
-(oldest idle dropped).
+'done'/'idle'/'error' ⇒ removed by `clearStale()` (main calls it every minute); sessions in
+'working'/'waiting' with no pending request and no event for 10 min (`STUCK_MS`) ⇒ demoted to 'idle'
+by `clearStale()`. Max 8 live sessions (oldest idle dropped). PreToolUse and PermissionRequest for the
+same `tool_use_id` produce one `recent` entry (moved to the front), not two.
 
 History entry (persisted JSON array, newest first, max 50): `{ id, project, prompt, status:'done'|'error',
 lastMessage, startedAt, endedAt, toolCount }` — pushed on Stop and StopFailure (one entry per prompt).
 
-`signal` events (for sound/notification/peek): `{ type: 'working'|'done'|'error'|'permission', sessionId, project }`
+`signal` events (for sound/notification/peek): `{ type: 'working'|'done'|'error'|'permission', sessionId, project, tool }`
+(`tool` = the current activity's tool name or null)
 emitted on transitions INTO those states (working only on UserPromptSubmit).
 
-Pending permission object: `{ id /* random */, sessionId, project, tool, kind, target, input /* small
-safe summary: command | file_path | url | description, max 400 chars */, createdAt, expiresAt }`.
+Pending permission object: `{ id /* random */, sessionId, project, tool, kind, target, input, truncated,
+suspicious, createdAt, expiresAt }`. `input` is what Allow approves: Bash/PowerShell → full `command`;
+Read/Write/Edit/MultiEdit/NotebookEdit → file path; WebFetch → url; WebSearch → query; Grep/Glob → pattern;
+any other tool (MCP, Task, unknown) → pretty JSON of the whole `tool_input`. CRLF → LF; C0/C1 controls
+(except tab/newline), zero-width and bidi formatting characters are replaced by visible `\u{XXXX}`
+escapes. Max 8000 chars; `truncated: true` when cut, `suspicious: true` when bidi controls were present.
+The island never offers Allow for a truncated or suspicious request (Deny and the terminal still work).
 State returned by `getState()`: `{ sessions: [...sorted: waiting first, then working, then by updatedAt],
 pending: [...oldest first], history: [...] }`.
 
@@ -134,8 +147,9 @@ stop(), decide(id, behavior) → boolean, port }`.
   from a background context we still show it — rule: if `answerPermissions` false ⇒ respond 200 empty
   immediately (just shows "waiting" status). Otherwise create pending, hold the HTTP response until
   `decide(id, 'allow'|'deny')` or `permissionWaitSeconds` elapses (then 200 empty ⇒ terminal prompt
-  takes over) or the client disconnects (then drop pending). After answering, remove pending and set
-  session back to 'working'.
+  takes over) or the client disconnects (then drop pending and set the session to 'idle': Claude Code
+  sends no Stop after an interrupt). After answering, remove pending and set session back to 'working'.
+  `resolvePending(id, { keepWaiting?, toStatus?: 'working'|'idle' })`.
 - If start(port) hits EADDRINUSE, try port+1 … port+20 and resolve with the port actually used.
 
 ## hook-installer.js (INSTALLER)
@@ -146,7 +160,9 @@ stop(), decide(id, behavior) → boolean, port }`.
 never touch the real file).
 - Vortex entries are identified by a hook whose `url` contains `/vortex-hook`. Never modify or reorder
   anyone else's hooks or any other settings key. Preserve all unknown keys.
-- install: read file (missing ⇒ `{}`); if JSON parse fails ⇒ throw a clear error and write nothing.
+- install: read file (missing ⇒ `{}`); the file must be strict UTF-8 (optional BOM): invalid UTF-8
+  (e.g. an ANSI/cp1254 file) or a UTF-16 BOM ⇒ throw a clear error and write nothing (never re-encode
+  with U+FFFD). If JSON parse fails ⇒ throw a clear error and write nothing. Backups are byte-exact copies.
   Backup the original once per install to `settings.json.vortex-backup-<YYYYMMDD-HHMMSS>` (keep max 5
   newest Vortex backups). Remove old Vortex entries, then for each event in the table append
   `{ "matcher": "", "hooks": [{ "type":"http", "url":"http://127.0.0.1:<port>/vortex-hook",
@@ -168,8 +184,12 @@ never touch the real file).
   toggles ignore accordingly. Everything outside the island shape is click-through.
 - **The island must NOT expand on hover** (explicit user requirement). Double-click the pill toggles
   expanded/compact. Global shortcut (config.shortcut, default Ctrl+Alt+V) toggles too. Esc or clicking
-  outside (window blur) collapses. A PermissionRequest auto-expands to show Allow/Deny.
-  Hover may only give a subtle highlight.
+  outside (window blur) collapses. A PermissionRequest auto-expands to show Allow/Deny (main sends
+  `{name:'expand', auto:true}` without focusing the window); if the user has not used the panel since
+  (pointer press other than Allow/Deny, wheel, key), the island collapses again once no request is
+  pending. Allow/Deny ignore clicks for 700 ms after a card or the panel appears, and a pointer click
+  only counts if its press started after that. Hover may only give a subtle highlight.
+- After a renderer (re)load main resets the window to click-through and `expanded=false`.
 - Pill states (compact ~ 200–340×36 px, rounded 18px, near-black #0b0b10 with 1px subtle border):
   idle (Lumo + "Vortex"), working (Lumo focused + project + short activity text + animated swirl
   ring), waiting (amber glow, "Needs your OK"), done (green flash 6 s then idle look, Lumo happy),
@@ -185,8 +205,8 @@ never touch the real file).
   `prefers-reduced-motion`. Expand/collapse ≤ 260 ms. No layout thrash; no window resizing.
 - Sound: WebAudio synthesized short chimes (done = two rising notes, permission = soft double ping,
   error = low tone). No audio files. Respect `sound` setting.
-- Windows notification (Electron `Notification`) on done/permission/error only when the island is
-  not expanded and `notifications` is true. Click on notification ⇒ expand island.
+- Windows notification (Electron `Notification`) on done/permission/error when `notifications` is true,
+  unless the island is expanded AND its window has focus. Click on notification ⇒ expand island.
 - Tray: icon + tooltip "Vortex"; menu: Show/Hide island, Expand, Settings, Connect/Disconnect Claude
   Code, Language ▸ (Auto/English/Türkçe), Quit. Localized.
 - Single instance lock; second launch ⇒ expand island.
@@ -201,7 +221,9 @@ never touch the real file).
 - `vortex.onState(cb)` ← main sends `vortex:state` `{ sessions, pending, history, settings, connection:
   { installed, upToDate, port, error } , expanded }` on every change (throttle 30 ms).
 - `vortex.onSignal(cb)` ← `vortex:signal` `{type, sessionId, project}` (renderer plays sound).
-- `vortex.onCommand(cb)` ← `vortex:command` `{ name: 'toggle'|'expand'|'collapse'|'settings' }`.
+- `vortex.onCommand(cb)` ← `vortex:command` `{ name: 'toggle'|'expand'|'collapse'|'settings', auto? }`.
+- State extras: `connection.error` combines server-start and hook-(re)install errors (a successful
+  Connect/Disconnect/repair clears the latter); `shortcutError: 'taken'|'invalid'|null` (renderer localizes).
 - `vortex.decide(id, behavior)` → invoke `vortex:decide` → boolean.
 - `vortex.setSettings(partial)` → invoke `vortex:set-settings` → new settings.
 - `vortex.connect()` / `vortex.disconnect()` → invoke `vortex:connect` / `vortex:disconnect` →

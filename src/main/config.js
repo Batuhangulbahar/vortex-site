@@ -19,8 +19,26 @@ function defaultConfig() {
     token: generateToken(),
     hooksInstalled: false,
     launchAtLogin: false,
-    shortcut: 'Control+Alt+V'
+    shortcut: 'Control+Alt+V',
+    // v0.2
+    weatherCity: null, // {name, country, latitude, longitude}
+    weatherAutoLocation: true,
+    pcNotifications: true,
+    notificationContent: true,
+    doNotDisturb: false,
+    mutedApps: [],
+    ytmusicClientId: null,
+    ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
+    spotifyClientId: '',
+    spotifyRefresh: null // written by spotify.js, encrypted with safeStorage ("safe:<base64>")
   };
+}
+
+// Config keys that hold secrets. They never reach the renderer.
+const SECRET_KEYS = ['token', 'ytmusicToken', 'spotifyRefresh'];
+
+function clone(value) {
+  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
 }
 
 function generateToken() {
@@ -103,16 +121,16 @@ function createConfig(dir) {
   return {
     path: file,
     get() {
-      return { ...current };
+      return clone(current);
     },
     set(partial) {
       if (isPlainObject(partial)) {
         for (const [key, value] of Object.entries(partial)) {
-          if (value !== undefined) current[key] = value;
+          if (value !== undefined) current[key] = clone(value);
         }
         save();
       }
-      return { ...current };
+      return clone(current);
     },
     get lastError() {
       return lastError;
@@ -120,4 +138,11 @@ function createConfig(dir) {
   };
 }
 
-module.exports = { createConfig, defaultConfig, generateToken };
+// The settings object the renderer may see (secrets removed).
+function publicView(cfg) {
+  const out = { ...cfg };
+  for (const key of SECRET_KEYS) delete out[key];
+  return out;
+}
+
+module.exports = { createConfig, defaultConfig, generateToken, publicView, SECRET_KEYS };

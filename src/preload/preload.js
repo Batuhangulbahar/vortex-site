@@ -1,5 +1,6 @@
 'use strict';
 // Exposes the small, typed `window.vortex` bridge. No Node APIs leak into the page.
+// Main validates every argument again; the coercions here only keep payloads small and typed.
 
 const { contextBridge, ipcRenderer } = require('electron');
 
@@ -10,7 +11,11 @@ function subscribe(channel, cb) {
   return () => ipcRenderer.removeListener(channel, handler);
 }
 
+const str = (v) => (v == null ? '' : String(v));
+const num = (v) => Number(v);
+
 contextBridge.exposeInMainWorld('vortex', {
+  // v0.1
   onState: (cb) => subscribe('vortex:state', cb),
   onSignal: (cb) => subscribe('vortex:signal', cb),
   onCommand: (cb) => subscribe('vortex:command', cb),
@@ -20,5 +25,36 @@ contextBridge.exposeInMainWorld('vortex', {
   disconnect: () => ipcRenderer.invoke('vortex:disconnect'),
   setInteractive: (on) => ipcRenderer.send('vortex:interactive', Boolean(on)),
   setExpanded: (on) => ipcRenderer.send('vortex:expanded', Boolean(on)),
-  ready: () => ipcRenderer.send('vortex:ready')
+  ready: () => ipcRenderer.send('vortex:ready'),
+
+  // v0.2: album art arrives once per track as {id, dataUrl}
+  onArt: (cb) => subscribe('vortex:art', cb),
+
+  // media + volume
+  media: (cmd, id) => ipcRenderer.invoke('vortex:media', str(cmd), id == null ? null : String(id)),
+  seek: (id, position) => ipcRenderer.invoke('vortex:seek', str(id), num(position)),
+  setVolume: (level) => ipcRenderer.invoke('vortex:set-volume', num(level)),
+  mute: (muted) => ipcRenderer.invoke('vortex:mute', Boolean(muted)),
+  stepVolume: (delta) => ipcRenderer.invoke('vortex:step-volume', num(delta)),
+
+  // weather
+  weatherSearch: (query) => ipcRenderer.invoke('vortex:weather-search', str(query)),
+  weatherRefresh: () => ipcRenderer.invoke('vortex:weather-refresh'),
+
+  // PC notifications
+  notificationOpen: (id) => ipcRenderer.invoke('vortex:notification-open', str(id)),
+  notificationDismiss: (id) => ipcRenderer.invoke('vortex:notification-dismiss', str(id)),
+  notificationsClear: () => ipcRenderer.invoke('vortex:notifications-clear'),
+  notificationsMarkRead: () => ipcRenderer.invoke('vortex:notifications-mark-read'),
+
+  // YouTube Music
+  ytmSearch: (q) => ipcRenderer.invoke('vortex:ytm-search', str(q)),
+  ytmPlay: (videoId) => ipcRenderer.invoke('vortex:ytm-play', str(videoId)),
+  ytmConnect: () => ipcRenderer.invoke('vortex:ytm-connect'),
+
+  // Spotify
+  spotifyConnect: () => ipcRenderer.invoke('vortex:spotify-connect'),
+  spotifyDisconnect: () => ipcRenderer.invoke('vortex:spotify-disconnect'),
+  spotifySearch: (q) => ipcRenderer.invoke('vortex:spotify-search', str(q)),
+  spotifyPlay: (uri) => ipcRenderer.invoke('vortex:spotify-play', str(uri))
 });

@@ -100,6 +100,32 @@ test('tray keys exist in both locales when the locale files are present', (t) =>
   }
 });
 
+const V01_BRIDGE = ['connect', 'decide', 'disconnect', 'onCommand', 'onSignal', 'onState', 'ready', 'setExpanded',
+  'setInteractive', 'setSettings'];
+const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume', 'weatherSearch', 'weatherRefresh',
+  'notificationOpen', 'notificationDismiss', 'notificationsClear', 'notificationsMarkRead', 'ytmSearch', 'ytmPlay',
+  'ytmConnect', 'spotifyConnect', 'spotifyDisconnect', 'spotifySearch', 'spotifyPlay'];
+
+function loadPreload() {
+  const sent = [];
+  const invoked = [];
+  const listeners = new Map();
+  let exposed = null;
+  const mock = {
+    contextBridge: { exposeInMainWorld: (name, api) => { exposed = { name, api }; } },
+    ipcRenderer: {
+      send: (ch, ...args) => sent.push([ch, ...args]),
+      invoke: async (ch, ...args) => { invoked.push([ch, ...args]); return true; },
+      on: (ch, fn) => listeners.set(ch, fn),
+      removeListener: (ch, fn) => { if (listeners.get(ch) === fn) listeners.delete(ch); }
+    }
+  };
+  const file = require.resolve('../src/preload/preload');
+  delete require.cache[file];
+  withMockElectron(mock, () => require(file));
+  return { api: exposed.api, name: exposed.name, sent, invoked, listeners };
+}
+
 test('preload exposes exactly the spec bridge over the spec channels', async () => {
   const sent = [];
   const invoked = [];
@@ -119,8 +145,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), ['connect', 'decide', 'disconnect', 'onCommand', 'onSignal', 'onState',
-    'ready', 'setExpanded', 'setInteractive', 'setSettings'].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -142,6 +167,69 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   api.setExpanded(0);
   api.ready();
   assert.deepEqual(sent, [['vortex:interactive', true], ['vortex:expanded', false], ['vortex:ready']]);
+});
+
+test('preload v0.2 bridge: art listener and typed invokes', async () => {
+  const { api, invoked, listeners } = loadPreload();
+  const art = [];
+  const off = api.onArt((a) => art.push(a));
+  listeners.get('vortex:art')({}, { id: 'Spotify.exe', dataUrl: 'data:image/png;base64,AA' });
+  assert.deepEqual(art, [{ id: 'Spotify.exe', dataUrl: 'data:image/png;base64,AA' }]);
+  off();
+  assert.equal(listeners.has('vortex:art'), false);
+
+  await api.media('toggle', 'Spotify.exe');
+  await api.media('next');
+  await api.seek('Spotify.exe', '42.5');
+  await api.setVolume(55);
+  await api.mute(1);
+  await api.stepVolume(-2);
+  await api.weatherSearch('Ankara');
+  await api.weatherRefresh();
+  await api.notificationOpen(7);
+  await api.notificationDismiss('n1');
+  await api.notificationsClear();
+  await api.notificationsMarkRead();
+  await api.ytmSearch('lofi');
+  await api.ytmPlay('dQw4w9WgXcQ');
+  await api.ytmConnect();
+  await api.spotifyConnect();
+  await api.spotifyDisconnect();
+  await api.spotifySearch(null);
+  await api.spotifyPlay('spotify:track:abc');
+  assert.deepEqual(invoked, [
+    ['vortex:media', 'toggle', 'Spotify.exe'],
+    ['vortex:media', 'next', null],
+    ['vortex:seek', 'Spotify.exe', 42.5],
+    ['vortex:set-volume', 55],
+    ['vortex:mute', true],
+    ['vortex:step-volume', -2],
+    ['vortex:weather-search', 'Ankara'],
+    ['vortex:weather-refresh'],
+    ['vortex:notification-open', '7'],
+    ['vortex:notification-dismiss', 'n1'],
+    ['vortex:notifications-clear'],
+    ['vortex:notifications-mark-read'],
+    ['vortex:ytm-search', 'lofi'],
+    ['vortex:ytm-play', 'dQw4w9WgXcQ'],
+    ['vortex:ytm-connect'],
+    ['vortex:spotify-connect'],
+    ['vortex:spotify-disconnect'],
+    ['vortex:spotify-search', ''],
+    ['vortex:spotify-play', 'spotify:track:abc']
+  ]);
+});
+
+test('main registers a fromIsland-checked handler for every preload invoke channel', () => {
+  const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
+  assert.equal(new Set(invokes).size, 22);
+  for (const ch of new Set(invokes)) {
+    assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
+  }
+  const sends = [...preload.matchAll(/ipcRenderer\.send\('([^']+)'/g)].map((m) => m[1]);
+  for (const ch of new Set(sends)) assert.ok(main.includes(`ipcMain.on('${ch}'`), `main.js does not listen on ${ch}`);
 });
 
 test('make-icons writes valid PNG and ICO assets with a transparent background', () => {

@@ -81,7 +81,10 @@ Commands:
 
 ### `notify.ps1` (NOTIFY)
 
-Polls UserNotificationListener every 700 ms. It emits:
+Polls UserNotificationListener every 2000 ms while idle, and every 700 ms for 10 s after a toast
+appeared or left (each `GetNotificationsAsync` call costs tens of ms of CPU, so the idle rate stays low).
+Commands: `{cmd:'pause'}` stops polling (main sends it on powerMonitor `lock-screen` / `suspend`) and
+`{cmd:'resume'}` polls again at once (`unlock-screen` / `resume`). It emits:
 - `{type:'status', access}`
 - `{type:'notification', id, appId, app, title, body, time, icon}`. `icon` is a data URL or null and is
   sent once per app.
@@ -118,6 +121,9 @@ Auth:
 - `POST /auth/<clientId>`, where clientId is `vortex-<random hex>`, stored in config as
   `ytmusicClientId`.
 - The Pear app may show a one-time "allow" dialog. The UI explains this.
+- Only `connect()` may trigger that dialog (60 s wait). `search`/`play`/`like` without a token never
+  ask: a read-only probe returns `not-running`/`api-disabled`, or `unauthorized` at once. An expired token
+  is replaced once with the normal 4 s limit.
 - Keep the token in memory. Also store it in config encrypted with `safeStorage` when that is
   available.
 
@@ -178,7 +184,9 @@ Location:
 - HTTPS only; no plain-http fallback.
 
 Refresh and cache:
-- Refresh every 15 min.
+- Refresh every 15 min. A failed refresh is retried after 30 s, 1 min, 2 min and 5 min, then only on the
+  15 min timer. Main calls `wake()` on powerMonitor `resume` / `unlock-screen` (skipped when the data is
+  under 5 min old).
 - Cache the last result in userData `weather.json`. Show it as stale when it is older than 2 h.
 - Use Electron `net.fetch` in main, which uses the system certificates. Accept an injectable fetch for
   tests.
@@ -229,7 +237,9 @@ Highest first:
   - A single click on the art toggles play/pause. A single click elsewhere does nothing, and a
     double-click still expands.
 - **Notification peek:**
-  - The pill briefly grows into a notification card for 5 s, then shrinks back. The card shows the app
+  - The pill briefly grows into a notification card for 5 s, then shrinks back. The 5 s start when the
+    card is actually drawn: while a higher-priority pill hides it, the peek waits (at most 60 s, then it
+    is dropped; the Notifications tab still lists it). The card shows the app
     icon, app name, title and at most 2 lines of body.
   - Clicking it opens the Notifications tab.
   - Several notifications queue up and show "+N".
@@ -299,7 +309,9 @@ The state object gains these fields:
   - `location`: `{name, country}`.
   - `current`: `{temp, feels, code, icon, isDay, wind, humidity}`.
   - `daily`: `[{date, icon, code, max, min}]`.
-- `notifications`: `{available, access, items, unread}`.
+- `notifications`: `{available, access, failed, items, unread}`. `access` is `'unknown'` until the helper
+  reports (the UI treats that as loading); `failed` is true when the helper gave up after repeated
+  crashes (the UI shows the "can't read notifications" notice).
 - `ytmusic`: `{status}`, where status is `'connected'`, `'not-running'`, `'unauthorized'`,
   `'api-disabled'` or `'unknown'`.
 - `spotify`: `{configured, connected, user, error}`.

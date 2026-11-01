@@ -1,7 +1,7 @@
 {
   "name": "vortex",
   "productName": "Vortex",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vortex — a dynamic island for Windows that shows what your AI coding agent is doing.",
   "main": "src/main/main.js",
   "private": true,

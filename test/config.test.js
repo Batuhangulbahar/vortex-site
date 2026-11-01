@@ -80,3 +80,48 @@ test('missing token in an existing file is generated and saved', () => {
   assert.match(cfg.get().token, /^[0-9a-f]{48}$/);
   assert.equal(JSON.parse(fs.readFileSync(cfg.path, 'utf8')).token, cfg.get().token);
 });
+
+// ---------- v0.2 ----------
+
+const { publicView, defaultConfig, SECRET_KEYS } = require('../src/main/config');
+
+test('v0.2 defaults are present', () => {
+  const value = createConfig(tempDir()).get();
+  assert.equal(value.weatherCity, null);
+  assert.equal(value.weatherAutoLocation, true);
+  assert.equal(value.pcNotifications, true);
+  assert.equal(value.notificationContent, true);
+  assert.equal(value.doNotDisturb, false);
+  assert.deepEqual(value.mutedApps, []);
+  assert.equal(value.ytmusicClientId, null);
+  assert.equal(value.ytmusicToken, null);
+  assert.equal(value.spotifyClientId, '');
+  assert.equal(value.spotifyRefresh, null);
+});
+
+test('v0.1 files gain the v0.2 defaults on load', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.equal(value.sound, false);
+  assert.equal(value.pcNotifications, true);
+  assert.deepEqual(value.mutedApps, []);
+});
+
+test('nested values are deep copies both ways', () => {
+  const cfg = createConfig(tempDir());
+  const muted = ['App.A'];
+  cfg.set({ mutedApps: muted, weatherCity: { name: 'Ankara', country: 'TR', latitude: 39.9, longitude: 32.8 } });
+  muted.push('App.B');
+  cfg.get().mutedApps.push('App.C');
+  cfg.get().weatherCity.name = 'X';
+  assert.deepEqual(cfg.get().mutedApps, ['App.A']);
+  assert.equal(cfg.get().weatherCity.name, 'Ankara');
+  assert.notEqual(defaultConfig().mutedApps, defaultConfig().mutedApps);
+});
+
+test('publicView strips every secret', () => {
+  const view = publicView({ token: 't', ytmusicToken: 'y', spotifyRefresh: 's', sound: true, spotifyClientId: 'id' });
+  assert.deepEqual(view, { sound: true, spotifyClientId: 'id' });
+  assert.deepEqual(SECRET_KEYS.sort(), ['spotifyRefresh', 'token', 'ytmusicToken']);
+});

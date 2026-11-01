@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const HOST = '127.0.0.1';
 const HOOK_PATH = '/vortex-hook';
 const HEALTH_PATH = '/vortex-health';
+const SPOTIFY_CALLBACK_PATH = '/spotify-callback';
+const CALLBACK_TIMEOUT_MS = 15000;
 const BODY_LIMIT = 1024 * 1024;
 const PORT_TRIES = 20;
 
@@ -45,13 +47,75 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
+// The Spotify OAuth redirect lands here in the user's browser. spotify.handleCallback(req.url) answers
+// with its own localized page ({status, html, headers}); these pages are only the fallback.
+// No page ever echoes request data.
+const CALLBACK_PAGES = {
+  ok: ['Spotify connected', 'Spotify is connected to Vortex. You can close this tab.', "Spotify Vortex'a bağlandı. Bu sekmeyi kapatabilirsin."],
+  fail: ['Spotify not connected', 'Vortex could not finish connecting Spotify. Try again from Vortex settings.',
+    'Vortex, Spotify bağlantısını tamamlayamadı. Vortex ayarlarından yeniden dene.']
+};
+
+const PAGE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'"
+};
+
+function sendHtml(res, status, html, extraHeaders) {
+  if (res.headersSent || res.writableEnded) return;
+  const headers = {};
+  if (extraHeaders && typeof extraHeaders === 'object') {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      if (typeof v === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(k) && !/[\r\n]/.test(v)) headers[k] = v;
+    }
+  }
+  // Our security headers always win over anything the handler returned.
+  Object.assign(headers, PAGE_HEADERS, { 'Content-Length': String(Buffer.byteLength(html)) });
+  res.writeHead(status, headers);
+  res.end(html);
+}
+
+function sendCallbackPage(res, status, kind) {
+  const [title, en, tr] = CALLBACK_PAGES[kind];
+  const body = `<!doctype html><html><head><meta charset="utf-8"><title>Vortex - ${title}</title>` +
+    '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<style>body{font:16px system-ui,sans-serif;background:#111;color:#eee;display:grid;place-items:center;' +
+    'min-height:90vh;margin:0}main{max-width:28rem;padding:1.5rem;text-align:center}p{opacity:.85}</style></head>' +
+    `<body><main><h1>Vortex</h1><p>${en}</p><p>${tr}</p></main></body></html>`;
+  sendHtml(res, status, body);
+}
+
+function hasState(rawUrl) {
+  try {
+    const state = new URL(rawUrl || '/', 'http://127.0.0.1').searchParams.get('state');
+    return typeof state === 'string' && state.length > 0 && state.length <= 4096;
+  } catch {
+    return false;
+  }
+}
+
+// Serves the handler's answer: a {status, html} page, or a plain ok/error result.
+function sendCallbackResult(res, result) {
+  if (result && typeof result === 'object' && typeof result.html === 'string' && result.html &&
+      Number.isInteger(result.status) && result.status >= 200 && result.status < 600) {
+    sendHtml(res, result.status, result.html, result.headers);
+    return;
+  }
+  const ok = result === true || (Boolean(result) && typeof result === 'object' && !result.error && result.ok !== false &&
+    !(Number.isInteger(result.status) && result.status >= 400));
+  sendCallbackPage(res, ok ? 200 : 400, ok ? 'ok' : 'fail');
+}
+
 function decisionBody(behavior) {
   const decision = { behavior };
   if (behavior === 'deny') decision.message = 'Denied from Vortex';
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
 }
 
-function createHookServer({ store, getConfig, onDecisionNeeded } = {}) {
+function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback } = {}) {
   const held = new Map(); // pending id -> { res, timer }
   let server = null;
   let port = null;
@@ -155,10 +219,39 @@ function createHookServer({ store, getConfig, onDecisionNeeded } = {}) {
     req.on('error', () => sendEmpty(res, 400));
   }
 
+  // GET /spotify-callback?code=..&state=.. (no token: the browser cannot send one). The Spotify
+  // module checks `state` against its own pending PKCE login; a request without a state never
+  // reaches it.
+  async function spotifyCallback(req, res) {
+    req.resume();
+    if (!hasState(req.url) || typeof onSpotifyCallback !== 'function') {
+      sendCallbackPage(res, 400, 'fail');
+      return;
+    }
+    let timer;
+    try {
+      const result = await Promise.race([
+        Promise.resolve().then(() => onSpotifyCallback(req.url)),
+        new Promise((resolve) => {
+          timer = setTimeout(() => resolve({ error: 'timeout' }), CALLBACK_TIMEOUT_MS);
+        })
+      ]);
+      sendCallbackResult(res, result);
+    } catch {
+      sendCallbackPage(res, 400, 'fail');
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   function onRequest(req, res) {
     const url = (req.url || '').split('?')[0];
     if (req.method === 'GET' && url === HEALTH_PATH) {
       sendJson(res, 200, { ok: true, app: 'vortex', version: VERSION });
+      return;
+    }
+    if (req.method === 'GET' && url === SPOTIFY_CALLBACK_PATH) {
+      spotifyCallback(req, res);
       return;
     }
     if (req.method !== 'POST' || url !== HOOK_PATH) {
@@ -249,4 +342,12 @@ function createHookServer({ store, getConfig, onDecisionNeeded } = {}) {
   };
 }
 
-module.exports = { createHookServer, tokenMatches, decisionBody, HOOK_PATH, HEALTH_PATH, BODY_LIMIT };
+module.exports = {
+  createHookServer,
+  tokenMatches,
+  decisionBody,
+  HOOK_PATH,
+  HEALTH_PATH,
+  SPOTIFY_CALLBACK_PATH,
+  BODY_LIMIT
+};

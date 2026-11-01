@@ -154,3 +154,36 @@ test('createDefault loads the bundled locales for main-process use', () => {
   assert.equal(inst.t('en', 'notify.permissionBody', { project: 'app', tool: 'Bash' }), 'app wants to use Bash.');
   assert.equal(inst.t('tr', 'notify.doneBody', { project: 'app' }), 'app hazır, sıra sende.');
 });
+
+test('v0.2 UI string families are complete', () => {
+  const required = [
+    'tab.home', 'tab.music', 'tab.notifications', 'tab.claude',
+    'music.spStep1', 'music.spStep2', 'music.spStep3',
+    'weather.feels', 'weather.wind', 'weather.humidity', 'weather.stale',
+    'notif.muteApp', 'notif.unmuteApp', 'notif.dnd', 'notif.clearAll', 'notif.deniedHelp',
+    'volume.level', 'volume.muted', 'settings.spotifyClientIdHint'
+  ];
+  for (const key of required) {
+    assert.ok(key in en, 'missing en key ' + key);
+    assert.ok(key in tr, 'missing tr key ' + key);
+  }
+  assert.equal(tr['tab.home'], 'Ana sayfa');
+  assert.equal(tr['tab.music'], 'Müzik');
+  assert.equal(tr['tab.notifications'], 'Bildirimler');
+  // Turkish puts the percent sign before the number.
+  assert.equal(i18nModule.createI18n({ tr }).t('tr', 'weather.humidity', { v: 68 }), 'Nem %68');
+});
+
+test('every weather code and icon family has a localized condition name', () => {
+  const Weather = require('../src/renderer/weather-icons.js');
+  const codes = [0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82, 85, 86, 95, 96, 99];
+  for (const code of codes) {
+    const key = Weather.conditionKey(code);
+    assert.ok(key in en && key in tr, 'condition key for code ' + code + ': ' + key);
+    assert.notEqual(key, 'weather.cond.unknown', 'code ' + code + ' is mapped');
+  }
+  for (const icon of ['clear', 'partly', 'cloudy', 'fog', 'drizzle', 'rain', 'snow', 'storm', 'bogus']) {
+    const key = Weather.conditionKey(null, icon);
+    assert.ok(key in en && key in tr, 'condition key for icon ' + icon);
+  }
+});

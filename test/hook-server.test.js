@@ -241,3 +241,103 @@ test('stop releases held requests with empty 200', async () => {
   assert.equal(store.getState().pending.length, 0);
   assert.equal(server.port, null);
 });
+
+// ---------- v0.2: Spotify OAuth callback route ----------
+
+async function setupCallback(handler) {
+  const store = createSessionStore();
+  const calls = [];
+  const server = createHookServer({
+    store,
+    getConfig: () => ({ token: TOKEN, answerPermissions: true }),
+    onSpotifyCallback: handler ? (reqUrl) => { calls.push(reqUrl); return handler(reqUrl); } : undefined
+  });
+  const port = await server.start(0);
+  return { server, port, calls };
+}
+
+const stateOf = (u) => new URL(u, 'http://127.0.0.1').searchParams.get('state');
+
+test('GET /spotify-callback passes req.url without a token and serves the handler page', async (t) => {
+  const { server, port, calls } = await setupCallback(async (u) => ({
+    status: stateOf(u) === 'good' ? 200 : 400,
+    html: '<!doctype html><p>handled</p>',
+    headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'public', 'X-Extra': 'yes', 'Bad\nName': 'x' }
+  }));
+  t.after(() => server.stop());
+  const res = await request(port, { method: 'GET', path: '/spotify-callback?code=abc123&state=good' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '<!doctype html><p>handled</p>');
+  assert.match(res.headers['content-type'], /^text\/html; charset=utf-8/, 'our security headers win');
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.match(res.headers['content-security-policy'], /default-src 'none'/);
+  assert.equal(res.headers['x-extra'], 'yes');
+  assert.deepEqual(calls, ['/spotify-callback?code=abc123&state=good']);
+  const bad = await request(port, { method: 'GET', path: '/spotify-callback?code=abc123&state=evil' });
+  assert.equal(bad.status, 400);
+});
+
+test('GET /spotify-callback without a state never reaches the handler', async (t) => {
+  const { server, port, calls } = await setupCallback(() => ({ ok: true }));
+  t.after(() => server.stop());
+  const none = await request(port, { method: 'GET', path: '/spotify-callback?code=x' });
+  assert.equal(none.status, 400);
+  assert.match(none.body, /Spotify/);
+  const empty = await request(port, { method: 'GET', path: '/spotify-callback?code=x&state=' });
+  assert.equal(empty.status, 400);
+  assert.equal(calls.length, 0);
+});
+
+test('GET /spotify-callback fallback pages never echo request data', async (t) => {
+  const plain = await setupCallback(() => ({ ok: true }));
+  t.after(() => plain.server.stop());
+  const ok = await request(plain.port, { method: 'GET', path: '/spotify-callback?code=SECRETCODE&state=s<script>' });
+  assert.equal(ok.status, 200);
+  assert.ok(!ok.body.includes('SECRETCODE') && !ok.body.includes('<script>'));
+  const failing = await setupCallback(() => ({ error: 'state' }));
+  t.after(() => failing.server.stop());
+  assert.equal((await request(failing.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 400);
+  const status400 = await setupCallback(() => ({ status: 400 }));
+  t.after(() => status400.server.stop());
+  assert.equal((await request(status400.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 400);
+});
+
+test('GET /spotify-callback fails safely when the handler throws or is missing', async (t) => {
+  const thrower = await setupCallback(() => { throw new Error('boom'); });
+  t.after(() => thrower.server.stop());
+  assert.equal((await request(thrower.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 400);
+  const rejecter = await setupCallback(() => Promise.reject(new Error('nope')));
+  t.after(() => rejecter.server.stop());
+  assert.equal((await request(rejecter.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 400);
+  const missing = await setupCallback(null);
+  t.after(() => missing.server.stop());
+  assert.equal((await request(missing.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 400);
+  const truthy = await setupCallback(() => true);
+  t.after(() => truthy.server.stop());
+  assert.equal((await request(truthy.port, { method: 'GET', path: '/spotify-callback?code=a&state=s' })).status, 200);
+});
+
+test('only the exact GET /spotify-callback path is served', async (t) => {
+  const { server, port, calls } = await setupCallback(() => ({ ok: true }));
+  t.after(() => server.stop());
+  assert.equal((await request(port, { method: 'POST', path: '/spotify-callback?code=a&state=s', body: {} })).status, 404);
+  assert.equal((await request(port, { method: 'GET', path: '/spotify-callback/x?code=a&state=s' })).status, 404);
+  assert.equal((await request(port, { method: 'GET', path: '/Spotify-Callback?code=a&state=s' })).status, 404);
+  assert.equal(calls.length, 0);
+});
+
+test('the real spotify module plugs into the callback route', async (t) => {
+  let spotifyMod;
+  try {
+    spotifyMod = require('../src/main/spotify');
+  } catch {
+    return t.skip('spotify module not written yet');
+  }
+  const sp = spotifyMod.createSpotify({ getConfig: () => ({ spotifyClientId: '0123456789abcdef0123456789abcdef' }) });
+  const { server, port } = await setupCallback((u) => sp.handleCallback(u));
+  t.after(() => server.stop());
+  // No login is pending, so any state is rejected by the module itself.
+  const res = await request(port, { method: 'GET', path: '/spotify-callback?code=a&state=guess' });
+  assert.equal(res.status, 400);
+  assert.match(res.headers['content-type'], /text\/html/);
+});

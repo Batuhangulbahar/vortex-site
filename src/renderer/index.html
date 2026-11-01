@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="island.css">
 </head>
 <body>
-  <div id="island" class="island" data-view="compact" data-tone="idle">
+  <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle">
 
     <!-- Compact pill -->
     <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
@@ -16,11 +16,52 @@
       <span class="pill__face" aria-hidden="true"></span>
       <span id="pillBody" class="pill__body">
         <span id="pillLumo" class="pill__lumo"></span>
+        <!-- Claude modes -->
         <span class="pill__text">
           <span id="pillTitle" class="pill__title">Vortex</span>
           <span id="pillSub" class="pill__sub"></span>
         </span>
+        <!-- Idle: clock + weather -->
+        <span id="pillClock" class="pill__clock"></span>
+        <span id="pillWeather" class="pill__weather" hidden>
+          <span id="pillWxIcon" class="pill__wx-icon" aria-hidden="true"></span>
+          <span id="pillWxTemp" class="pill__wx-temp"></span>
+        </span>
+        <!-- Music -->
+        <span id="pillArtBtn" class="pill__art" data-i18n-title="music.artToggle">
+          <img id="pillArt" class="pill__art-img" alt="" hidden>
+          <span class="pill__art-ph" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
+          </span>
+          <span class="pill__art-state" aria-hidden="true">
+            <svg class="pill__art-play" viewBox="0 0 16 16"><path d="M5.5 3.8v8.4L12 8z"/></svg>
+            <svg class="pill__art-pause" viewBox="0 0 16 16"><path d="M5 3.8h2v8.4H5zM9 3.8h2v8.4H9z"/></svg>
+          </span>
+        </span>
+        <span id="pillMarquee" class="pill__marquee"><span id="pillSong" class="pill__song"></span></span>
+        <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <!-- Volume OSD -->
+        <span class="pill__osd" aria-hidden="true">
+          <span id="osdIcon" class="osd__icon"></span>
+          <span class="osd__bar"><span id="osdFill" class="osd__fill"></span></span>
+          <span id="osdValue" class="osd__value"></span>
+        </span>
         <span id="pillBadge" class="pill__badge" hidden></span>
+      </span>
+      <!-- Notification peek card -->
+      <span id="peek" class="peek" aria-hidden="true">
+        <span id="peekCard" class="peek__card">
+          <span id="peekIcon" class="peek__icon"></span>
+          <span class="peek__main">
+            <span class="peek__head">
+              <span id="peekApp" class="peek__app"></span>
+              <span id="peekTime" class="peek__time"></span>
+              <span id="peekMore" class="peek__more" hidden></span>
+            </span>
+            <span id="peekTitle" class="peek__title"></span>
+            <span id="peekBody" class="peek__body"></span>
+          </span>
+        </span>
       </span>
     </div>
 
@@ -47,13 +88,200 @@
           </button>
         </header>
 
-        <!-- Main view: permissions, sessions, recent -->
-        <div id="viewMain" class="view view--main">
-          <section id="secPermissions" class="section" hidden>
-            <h2 class="section__title section__title--amber" data-i18n="section.permissions">Needs your OK</h2>
-            <div id="permList" class="stack"></div>
+        <nav id="tabBar" class="tabs" role="tablist" data-i18n-label="tab.label">
+          <button id="tabHome" class="tabs__tab" type="button" role="tab" data-tab="home" aria-controls="viewHome">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 7.2 8 3l5.2 4.2V13H9.6V9.6H6.4V13H2.8z"/></svg>
+            <span data-i18n="tab.home">Home</span>
+          </button>
+          <button id="tabMusic" class="tabs__tab" type="button" role="tab" data-tab="music" aria-controls="viewMusic">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
+            <span data-i18n="tab.music">Music</span>
+          </button>
+          <button id="tabNotifications" class="tabs__tab" type="button" role="tab" data-tab="notifications" aria-controls="viewNotifications">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>
+            <span data-i18n="tab.notifications">Notifications</span>
+            <span id="tabBadge" class="tabs__badge" hidden></span>
+          </button>
+          <button id="tabClaude" class="tabs__tab" type="button" role="tab" data-tab="claude" aria-controls="viewMain">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6l1.3 3.7 3.7 1.3-3.7 1.3L8 12.6l-1.3-3.7L3 7.6l3.7-1.3z"/></svg>
+            <span data-i18n="tab.claude">Claude</span>
+          </button>
+        </nav>
+
+        <!-- Pending permission cards: moved to the top of whichever view is open. -->
+        <section id="secPermissions" class="section section--perm" hidden>
+          <h2 class="section__title section__title--amber" data-i18n="section.permissions">Needs your OK</h2>
+          <div id="permList" class="stack"></div>
+        </section>
+
+        <!-- Home -->
+        <div id="viewHome" class="view view--home" role="tabpanel" aria-labelledby="tabHome" hidden>
+          <div class="hero card">
+            <div class="hero__top">
+              <div class="hero__time">
+                <div id="homeClock" class="hero__clock"></div>
+                <div id="homeDate" class="hero__date"></div>
+              </div>
+              <div id="homeWx" class="hero__wx">
+                <span id="homeWxIcon" class="hero__wx-icon" aria-hidden="true"></span>
+                <div class="hero__wx-text">
+                  <span id="homeWxTemp" class="hero__wx-temp"></span>
+                  <span id="homeWxCond" class="hero__wx-cond"></span>
+                </div>
+              </div>
+            </div>
+            <div id="homeWxMeta" class="hero__meta"></div>
+            <div id="homeWxNote" class="hero__note" hidden>
+              <span id="homeWxNoteText" class="hero__note-text"></span>
+              <button id="homeWxAction" class="link-btn" type="button"></button>
+            </div>
+            <div id="homeForecast" class="forecast"></div>
+          </div>
+
+          <div id="homeNow" class="mini card" hidden>
+            <span class="mini__art"><img id="homeNowArt" alt="" hidden><span class="mini__ph" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg></span></span>
+            <button id="homeNowOpen" class="mini__info" type="button">
+              <span id="homeNowTitle" class="mini__title"></span>
+              <span id="homeNowArtist" class="mini__artist"></span>
+            </button>
+            <button id="homeNowToggle" class="round-btn" type="button"></button>
+            <button id="homeNowNext" class="icon-btn icon-btn--sm" type="button" data-i18n-label="music.next">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path class="fill" d="M5 5.2v9.6l7-4.8zM13.6 5.2h1.8v9.6h-1.8z"/></svg>
+            </button>
+          </div>
+
+          <div class="volume card" data-volume>
+            <button class="icon-btn icon-btn--sm volume__mute" type="button" data-volume-mute></button>
+            <input class="range" type="range" min="0" max="100" step="1" data-volume-range data-i18n-label="volume.label">
+            <span class="volume__value" data-volume-value></span>
+          </div>
+
+          <section class="section">
+            <div class="section__row">
+              <h2 class="section__title" data-i18n="home.notifications">Notifications</h2>
+              <button id="homeNotifAll" class="link-btn" type="button" data-i18n="home.seeAll">See all</button>
+            </div>
+            <ul id="homeNotifList" class="nlist nlist--compact"></ul>
+            <p id="homeNotifEmpty" class="history__empty"></p>
           </section>
 
+          <button id="homeClaude" class="summary" type="button">
+            <span id="homeClaudeDot" class="dot"></span>
+            <span id="homeClaudeText" class="summary__text"></span>
+            <svg class="summary__chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+
+        <!-- Music -->
+        <div id="viewMusic" class="view view--music" role="tabpanel" aria-labelledby="tabMusic" hidden>
+          <div id="npCard" class="np card">
+            <div class="np__art"><img id="npArt" alt="" hidden><span class="np__ph" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg></span></div>
+            <div class="np__info">
+              <span id="npSource" class="chip np__source"></span>
+              <span id="npTitle" class="np__title"></span>
+              <span id="npArtist" class="np__artist"></span>
+              <div class="np__progress">
+                <span id="npPos" class="np__time"></span>
+                <input id="npSeek" class="range range--progress" type="range" min="0" max="100" step="1" data-i18n-label="music.seek">
+                <span id="npDur" class="np__time np__time--end"></span>
+              </div>
+              <div class="np__controls">
+                <button id="npPrev" class="icon-btn" type="button" data-i18n-label="music.prev">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path class="fill" d="M15 5.2v9.6L8 10zM4.6 5.2h1.8v9.6H4.6z"/></svg>
+                </button>
+                <button id="npToggle" class="round-btn round-btn--lg" type="button"></button>
+                <button id="npNext" class="icon-btn" type="button" data-i18n-label="music.next">
+                  <svg viewBox="0 0 20 20" aria-hidden="true"><path class="fill" d="M5 5.2v9.6l7-4.8zM13.6 5.2h1.8v9.6h-1.8z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+          <div id="npEmpty" class="np-empty card" hidden>
+            <span class="np-empty__icon" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg></span>
+            <div class="np-empty__text">
+              <p class="np-empty__title" data-i18n="music.nothing">Nothing is playing</p>
+              <p class="np-empty__hint" data-i18n="music.nothingHint"></p>
+            </div>
+          </div>
+
+          <div class="volume card" data-volume>
+            <button class="icon-btn icon-btn--sm volume__mute" type="button" data-volume-mute></button>
+            <input class="range" type="range" min="0" max="100" step="1" data-volume-range data-i18n-label="volume.label">
+            <span class="volume__value" data-volume-value></span>
+          </div>
+
+          <section class="section">
+            <h2 class="section__title" data-i18n="music.search">Search</h2>
+            <div id="srcSeg" class="segmented segmented--2" role="radiogroup" data-i18n-label="music.source">
+              <button type="button" role="radio" data-source="ytm" data-i18n="music.ytm">YouTube Music</button>
+              <button type="button" role="radio" data-source="spotify" data-i18n="music.spotify">Spotify</button>
+            </div>
+            <form id="searchForm" class="search" autocomplete="off">
+              <svg class="search__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM9.6 10.1l3 3"/></svg>
+              <input id="searchInput" class="input search__input" type="search" maxlength="120" spellcheck="false">
+              <button id="searchGo" class="btn btn--small" type="submit" data-i18n="music.searchGo">Search</button>
+            </form>
+            <p id="searchStatus" class="search__status" role="status" hidden></p>
+            <ul id="searchResults" class="results"></ul>
+          </section>
+
+          <section class="section">
+            <h2 class="section__title" data-i18n="music.connections">Connections</h2>
+            <div class="stack">
+              <div class="svc card">
+                <div class="svc__row">
+                  <span id="ytmDot" class="conn__dot"></span>
+                  <span class="svc__name" data-i18n="music.ytm">YouTube Music</span>
+                  <span id="ytmStatus" class="svc__status"></span>
+                  <button id="ytmConnect" class="btn btn--small" type="button" data-i18n="music.connect">Connect</button>
+                </div>
+                <p id="ytmGuide" class="svc__guide"></p>
+              </div>
+              <div class="svc card">
+                <div class="svc__row">
+                  <span id="spDot" class="conn__dot"></span>
+                  <span class="svc__name" data-i18n="music.spotify">Spotify</span>
+                  <span id="spStatus" class="svc__status"></span>
+                  <button id="spConnect" class="btn btn--small" type="button"></button>
+                </div>
+                <ol id="spGuide" class="svc__steps"></ol>
+                <p id="spError" class="setting__error svc__error" hidden></p>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Notifications -->
+        <div id="viewNotifications" class="view view--notifications" role="tabpanel" aria-labelledby="tabNotifications" hidden>
+          <div class="ntools">
+            <div class="ntools__dnd">
+              <svg class="ntools__moon" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.8 2.8a5.4 5.4 0 1 0 2.6 7.6 4.6 4.6 0 0 1-2.6-7.6z"/></svg>
+              <span class="ntools__label" data-i18n="notif.dnd">Do not disturb</span>
+              <button type="button" class="switch switch--sm" role="switch" data-setting="doNotDisturb" data-i18n-label="notif.dnd"><span class="switch__knob"></span></button>
+            </div>
+            <button id="btnClearAll" class="btn btn--small" type="button" data-i18n="notif.clearAll">Clear all</button>
+          </div>
+          <div id="notifDenied" class="notice" hidden>
+            <p class="notice__title" data-i18n="notif.deniedTitle">Vortex can't read notifications</p>
+            <p class="notice__text" data-i18n="notif.deniedHelp"></p>
+          </div>
+          <div id="notifOff" class="notice" hidden>
+            <p class="notice__title" data-i18n="notif.offTitle">PC notifications are off</p>
+            <p class="notice__text" data-i18n="notif.offHelp"></p>
+            <button id="notifTurnOn" class="btn btn--small btn--primary" type="button" data-i18n="notif.turnOn">Turn on</button>
+          </div>
+          <div id="notifUnavailable" class="notice" hidden>
+            <p class="notice__text" data-i18n="notif.unavailable"></p>
+          </div>
+          <ul id="notifList" class="nlist"></ul>
+          <div id="notifEmpty" class="nempty" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>
+            <p data-i18n="notif.empty">No notifications yet</p>
+          </div>
+        </div>
+
+        <!-- Claude: sessions and recent history (the v0.1 main view) -->
+        <div id="viewMain" class="view view--main" role="tabpanel" aria-labelledby="tabClaude" hidden>
           <div id="emptyState" class="empty" hidden>
             <span id="emptyLumo" class="empty__lumo"></span>
             <p class="empty__greeting" data-i18n="empty.greeting">Hi, I'm Lumo.</p>
@@ -77,6 +305,7 @@
 
         <!-- Settings view -->
         <div id="viewSettings" class="view view--settings" hidden>
+          <h2 class="settings__group settings__group--first" data-i18n="settings.general">General</h2>
           <div class="setting setting--column">
             <div class="setting__text">
               <span id="langLabel" class="setting__label" data-i18n="settings.language">Language</span>
@@ -139,6 +368,87 @@
             </div>
             <kbd id="shortcutKey" class="kbd"></kbd>
           </div>
+
+          <!-- Weather -->
+          <h2 id="setWeather" class="settings__group" data-i18n="settings.weather">Weather</h2>
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.weatherAuto">Find my location automatically</span>
+              <span class="setting__hint" data-i18n="settings.weatherAutoHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="weatherAutoLocation" data-i18n-label="settings.weatherAuto"><span class="switch__knob"></span></button>
+          </div>
+          <div class="setting setting--column">
+            <div class="setting__inline">
+              <div class="setting__text">
+                <span class="setting__label" data-i18n="settings.city">City</span>
+                <span id="cityCurrent" class="setting__hint"></span>
+              </div>
+              <button id="cityClear" class="btn btn--small" type="button" data-i18n="settings.cityClear" hidden>Clear</button>
+            </div>
+            <form id="cityForm" class="search search--compact" autocomplete="off">
+              <svg class="search__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM9.6 10.1l3 3"/></svg>
+              <input id="cityInput" class="input search__input" type="search" maxlength="80" spellcheck="false">
+              <button class="btn btn--small" type="submit" data-i18n="settings.citySearch">Search</button>
+            </form>
+            <p id="cityStatus" class="search__status" role="status" hidden></p>
+            <ul id="cityResults" class="places"></ul>
+          </div>
+
+          <!-- PC notifications -->
+          <h2 id="setNotifications" class="settings__group" data-i18n="settings.pcNotificationsGroup">PC notifications</h2>
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.pcNotifications">Show PC notifications</span>
+              <span class="setting__hint" data-i18n="settings.pcNotificationsHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="pcNotifications" data-i18n-label="settings.pcNotifications"><span class="switch__knob"></span></button>
+          </div>
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.notificationContent">Show message content</span>
+              <span class="setting__hint" data-i18n="settings.notificationContentHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="notificationContent" data-i18n-label="settings.notificationContent"><span class="switch__knob"></span></button>
+          </div>
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="notif.dnd">Do not disturb</span>
+              <span class="setting__hint" data-i18n="settings.dndHint"></span>
+            </div>
+            <button type="button" class="switch" role="switch" data-setting="doNotDisturb" data-i18n-label="notif.dnd"><span class="switch__knob"></span></button>
+          </div>
+          <div id="mutedRow" class="setting setting--column" hidden>
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="settings.mutedApps">Muted apps</span>
+              <span class="setting__hint" data-i18n="settings.mutedAppsHint"></span>
+            </div>
+            <div id="mutedList" class="chips"></div>
+          </div>
+
+          <!-- Music -->
+          <h2 id="setMusic" class="settings__group" data-i18n="settings.music">Music</h2>
+          <div class="setting">
+            <div class="setting__text">
+              <span class="setting__label" data-i18n="music.ytm">YouTube Music</span>
+              <span id="setYtmStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setYtmText"></span></span>
+            </div>
+            <button id="setYtmConnect" class="btn btn--small" type="button" data-i18n="music.connect">Connect</button>
+          </div>
+          <div class="setting setting--column">
+            <div class="setting__inline">
+              <div class="setting__text">
+                <span class="setting__label" data-i18n="music.spotify">Spotify</span>
+                <span id="setSpStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setSpText"></span></span>
+              </div>
+              <button id="setSpConnect" class="btn btn--small" type="button"></button>
+            </div>
+            <form id="spIdForm" class="search search--compact" autocomplete="off">
+              <input id="spIdInput" class="input search__input input--mono" type="text" maxlength="64" spellcheck="false" data-i18n-label="settings.spotifyClientId">
+              <button class="btn btn--small" type="submit" data-i18n="settings.save">Save</button>
+            </form>
+            <span id="spIdHint" class="setting__hint"></span>
+          </div>
         </div>
       </section>
     </div>
@@ -147,6 +457,7 @@
   <script src="../shared/i18n.js"></script>
   <script src="lumo.js"></script>
   <script src="sound.js"></script>
+  <script src="weather-icons.js"></script>
   <script src="island.js"></script>
 </body>
 </html>

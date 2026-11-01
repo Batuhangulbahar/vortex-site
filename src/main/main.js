@@ -8,12 +8,15 @@ const path = require('node:path');
 const http = require('node:http');
 const electron = require('electron');
 
-const { app, ipcMain, Notification, globalShortcut, screen } = electron;
+const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage } = electron;
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
 const LOCALES_DIR = path.join(ROOT, 'src', 'shared', 'locales');
+const HELPERS_DIR = path.join(ROOT, 'src', 'helpers');
 const BROADCAST_MS = 30;
+const MEDIA_THROTTLE_MS = 500;
+const YTM_POLL_MS = 30 * 1000;
 const CLEAR_STALE_MS = 60 * 1000;
 const NOTIFY_TYPES = new Set(['done', 'permission', 'error']);
 
@@ -65,7 +68,21 @@ const ctx = {
   timers: [],
   notifications: new Set(),
   readyResolve: null,
-  ready: null
+  ready: null,
+  // v0.2 services (null in smoke mode or when a module is missing/failed)
+  media: null,
+  audio: null,
+  pcNotify: null,
+  weather: null,
+  ytmusic: null,
+  spotify: null,
+  mediaSnapshot: { available: false, featured: null, sessions: [] },
+  mediaAt: 0,
+  mediaTimer: null,
+  artSent: new Map(), // session id -> key of the art last sent on vortex:art
+  lastVolume: null, // {level, muted} last seen, for the volume OSD signal
+  ytmStatus: 'unknown',
+  fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
   ctx.readyResolve = resolve;
@@ -184,8 +201,7 @@ function t(key, params) {
 // ---------- State broadcast ----------
 
 function publicSettings() {
-  const { token, ...rest } = ctx.config.get();
-  return rest;
+  return require('./config').publicView(ctx.config.get());
 }
 
 function buildState() {
@@ -202,6 +218,13 @@ function buildState() {
     settings: publicSettings(),
     connection: { ...ctx.connection },
     expanded: ctx.expanded,
+    // v0.2
+    media: ctx.fake ? ctx.fake.media : ctx.mediaSnapshot,
+    volume: volumeState(),
+    weather: weatherState(),
+    notifications: notificationsState(),
+    ytmusic: { status: ctx.fake ? ctx.fake.ytmusic : ytmusicStatus() },
+    spotify: spotifyState(),
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -331,6 +354,512 @@ function onSignal(sig) {
   notifyFor(sig);
 }
 
+// Renderer-only signals (no Windows toast): {type:'notification', ...item} and {type:'volume', level, muted}.
+function signalRenderer(sig) {
+  if (winAlive()) ctx.win.webContents.send('vortex:signal', sig);
+}
+
+// ---------- v0.2 services: media, volume, PC notifications, weather, YouTube Music, Spotify ----------
+// Each service module is optional: when it is missing or throws, its state reads as unavailable and
+// the rest of Vortex keeps working. Services never run in smoke mode (fake data is used instead).
+
+const isObj = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+
+function safeCall(fn, fallback) {
+  try {
+    const value = fn();
+    return value === undefined ? fallback : value;
+  } catch {
+    return fallback;
+  }
+}
+
+function pickMethod(svc, names) {
+  if (!svc) return null;
+  for (const name of names) {
+    if (typeof svc[name] === 'function') return svc[name].bind(svc);
+  }
+  return null;
+}
+
+// Calls the first method the service has. Errors are logged by label only (never with content).
+async function callService(svc, names, args, label) {
+  const fn = pickMethod(svc, names);
+  if (!fn) return { error: 'unavailable' };
+  try {
+    const result = await fn(...(args || []));
+    return result === undefined ? { ok: true } : result;
+  } catch (err) {
+    console.warn(`[vortex] ${label} failed:`, errMessage(err));
+    return { error: 'failed' };
+  }
+}
+
+function loadService(file, factoryNames, opts, events) {
+  let mod;
+  try {
+    mod = require(`./${file}`);
+  } catch (err) {
+    console.warn(`[vortex] ${file} module unavailable:`, errMessage(err));
+    return null;
+  }
+  const factory = factoryNames.map((n) => mod && mod[n]).find((f) => typeof f === 'function') ||
+    (typeof mod === 'function' ? mod : null);
+  if (!factory) {
+    console.warn(`[vortex] ${file} module has no factory (${factoryNames.join(', ')})`);
+    return null;
+  }
+  let svc;
+  try {
+    svc = factory(opts);
+  } catch (err) {
+    console.warn(`[vortex] ${file} could not be created:`, errMessage(err));
+    return null;
+  }
+  if (!svc || typeof svc !== 'object') return null;
+  if (typeof svc.on === 'function' && events) {
+    for (const [name, fn] of Object.entries(events)) {
+      try {
+        svc.on(name, fn);
+      } catch {
+        // not an emitter for this event
+      }
+    }
+  }
+  return svc;
+}
+
+function startService(svc, label) {
+  const fn = pickMethod(svc, ['start']);
+  if (!fn) return;
+  try {
+    const result = fn();
+    if (result && typeof result.catch === 'function') {
+      result.catch((err) => console.warn(`[vortex] ${label} start failed:`, errMessage(err)));
+    }
+  } catch (err) {
+    console.warn(`[vortex] ${label} start failed:`, errMessage(err));
+  }
+}
+
+function stopService(svc) {
+  const fn = pickMethod(svc, ['stop', 'dispose', 'destroy']);
+  if (!fn) return;
+  try {
+    const result = fn();
+    if (result && typeof result.catch === 'function') result.catch(() => {});
+  } catch {
+    // ignore: quitting
+  }
+}
+
+const netFetch = (...args) => net.fetch(...args);
+
+function openExternalSafe(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    return Promise.resolve(false);
+  }
+  if (parsed.protocol !== 'https:') return Promise.resolve(false);
+  return shell.openExternal(parsed.toString()).then(() => true, () => false);
+}
+
+function spotifyRedirectUri() {
+  const port = serverPort();
+  return port ? `http://127.0.0.1:${port}/spotify-callback` : null;
+}
+
+function serviceOptions(extra) {
+  const userData = app.getPath('userData');
+  return {
+    userData,
+    dataDir: userData,
+    helpersDir: HELPERS_DIR,
+    parentPid: process.pid,
+    config: ctx.config,
+    getConfig: () => ctx.config.get(),
+    setConfig: (partial) => ctx.config.set(partial),
+    safeStorage,
+    fetch: netFetch,
+    fetchImpl: netFetch,
+    getLanguage: () => currentLang(),
+    onChange: () => scheduleBroadcast(),
+    ...extra
+  };
+}
+
+// --- media (throttled to one state update per 500 ms; art goes out once per track) ---
+
+function artFingerprint(dataUrl) {
+  return `${dataUrl.length}:${dataUrl.slice(22, 86)}:${dataUrl.slice(-64)}`;
+}
+
+function sendArt(id, dataUrl) {
+  if (typeof id !== 'string' || !id || id.length > 512) return;
+  if (typeof dataUrl !== 'string' || dataUrl.length > 450 * 1024) return;
+  if (!/^data:image\/(png|jpe?g|webp|gif|bmp);base64,/i.test(dataUrl)) return;
+  const key = artFingerprint(dataUrl);
+  if (ctx.artSent.get(id) === key) return;
+  ctx.artSent.delete(id);
+  ctx.artSent.set(id, key);
+  if (ctx.artSent.size > 32) ctx.artSent.delete(ctx.artSent.keys().next().value);
+  if (winAlive()) ctx.win.webContents.send('vortex:art', { id, dataUrl });
+}
+
+function withoutArt(session) {
+  if (!isObj(session)) return null;
+  const { artDataUrl, ...rest } = session;
+  rest.hasArt = Boolean(rest.hasArt || (typeof artDataUrl === 'string' && artDataUrl.length > 0));
+  return rest;
+}
+
+function normalizeMedia(raw) {
+  const src = isObj(raw) ? raw : {};
+  const sessions = Array.isArray(src.sessions) ? src.sessions.map(withoutArt).filter(Boolean) : [];
+  let featured = null;
+  if (isObj(src.featured)) {
+    if (typeof src.featured.artDataUrl === 'string') sendArt(src.featured.id, src.featured.artDataUrl);
+    featured = withoutArt(src.featured);
+  }
+  return { available: Boolean(src.available), featured, sessions };
+}
+
+function flushMedia() {
+  if (ctx.mediaTimer) {
+    clearTimeout(ctx.mediaTimer);
+    ctx.mediaTimer = null;
+  }
+  ctx.mediaAt = Date.now();
+  ctx.mediaSnapshot = normalizeMedia(safeCall(() => ctx.media && ctx.media.getState(), null));
+  scheduleBroadcast();
+}
+
+function onMediaChange() {
+  const wait = MEDIA_THROTTLE_MS - (Date.now() - ctx.mediaAt);
+  if (wait <= 0) {
+    flushMedia();
+  } else if (!ctx.mediaTimer) {
+    ctx.mediaTimer = setTimeout(flushMedia, wait);
+  }
+}
+
+function onArtEvent(art) {
+  if (isObj(art)) sendArt(art.id, art.dataUrl);
+}
+
+// --- volume ---
+
+function clampInt(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+}
+
+function volumeState() {
+  if (ctx.fake) return ctx.fake.volume;
+  const raw = safeCall(() => ctx.audio && ctx.audio.getState(), null);
+  const src = isObj(raw) ? raw : {};
+  return {
+    available: Boolean(src.available),
+    level: clampInt(src.level, 0, 100, 0),
+    muted: Boolean(src.muted),
+    device: typeof src.device === 'string' ? src.device : null
+  };
+}
+
+function onVolumeChange() {
+  const v = volumeState();
+  const prev = ctx.lastVolume;
+  if (v.available) {
+    ctx.lastVolume = { level: v.level, muted: v.muted };
+    // The first reading is not a change; the OSD only shows for real changes.
+    if (prev && (prev.level !== v.level || prev.muted !== v.muted)) {
+      signalRenderer({ type: 'volume', level: v.level, muted: v.muted });
+    }
+  }
+  scheduleBroadcast();
+}
+
+// --- PC notifications ---
+// notifications.js applies pcNotifications / notificationContent / mutedApps / DND itself; main
+// re-applies the visibility rules once more (defense in depth) and gates the peek signal.
+
+function mutedSet(cfg) {
+  return new Set(Array.isArray(cfg.mutedApps) ? cfg.mutedApps.filter((a) => typeof a === 'string') : []);
+}
+
+function presentNotification(item, cfg) {
+  const out = { ...item };
+  if (!cfg.notificationContent) {
+    out.title = '';
+    out.body = '';
+    out.contentHidden = true;
+  }
+  return out;
+}
+
+function notificationsState() {
+  if (ctx.fake) return ctx.fake.notifications;
+  const cfg = ctx.config.get();
+  const raw = ctx.pcNotify ? safeCall(() => ctx.pcNotify.getState(), null) : null;
+  const src = isObj(raw) ? raw : {};
+  const muted = mutedSet(cfg);
+  const all = Array.isArray(src.items) ? src.items.filter(isObj) : [];
+  const items = cfg.pcNotifications ? all.filter((n) => !muted.has(n.appId)).map((n) => presentNotification(n, cfg)) : [];
+  const unread = items.some((n) => typeof n.read === 'boolean')
+    ? items.filter((n) => n.read === false).length
+    : Math.min(clampInt(src.unread, 0, 1e6, 0), items.length);
+  return {
+    available: Boolean(cfg.pcNotifications && ctx.pcNotify && src.available),
+    access: typeof src.access === 'string' ? src.access : 'unknown',
+    failed: Boolean(cfg.pcNotifications && ctx.pcNotify && src.failed === true),
+    items,
+    unread
+  };
+}
+
+// A new PC notification: peek on the pill unless DND, muted, disabled or a permission card is up.
+function onNotificationPeek(item) {
+  scheduleBroadcast();
+  if (!isObj(item)) return;
+  const cfg = ctx.config.get();
+  if (!cfg.pcNotifications || cfg.doNotDisturb || mutedSet(cfg).has(item.appId)) return;
+  const pending = safeCall(() => ctx.store.getState().pending, []);
+  if (Array.isArray(pending) && pending.length) return;
+  signalRenderer({ type: 'notification', ...presentNotification(item, cfg) });
+}
+
+function applyNotificationConfig() {
+  if (!ctx.pcNotify) return;
+  callService(ctx.pcNotify, ['applyConfig'], [], 'notifications config').then(() => scheduleBroadcast());
+}
+
+// --- weather ---
+
+const WEATHER_STATUS = new Set(['ok', 'loading', 'no-location', 'error']);
+
+function weatherState() {
+  if (ctx.fake) return ctx.fake.weather;
+  const raw = safeCall(() => ctx.weather && ctx.weather.getState(), null);
+  const src = isObj(raw) ? raw : {};
+  return {
+    status: WEATHER_STATUS.has(src.status) ? src.status : ctx.weather ? 'loading' : 'error',
+    updatedAt: Number.isFinite(src.updatedAt) ? src.updatedAt : null,
+    stale: Boolean(src.stale),
+    location: isObj(src.location) ? { name: src.location.name || '', country: src.location.country || '' } : null,
+    current: isObj(src.current) ? src.current : null,
+    daily: Array.isArray(src.daily) ? src.daily.filter(isObj) : []
+  };
+}
+
+// --- YouTube Music ---
+
+const YTM_STATUS = new Set(['connected', 'not-running', 'unauthorized', 'api-disabled', 'unknown']);
+
+function normalizeYtmStatus(result) {
+  if (typeof result === 'string') return result;
+  if (!isObj(result)) return null;
+  if (typeof result.status === 'string') return result.status;
+  if (result.connected === true) return 'connected';
+  if (typeof result.error === 'string') return result.error === 'failed' ? 'unknown' : result.error;
+  return null;
+}
+
+function ytmusicStatus() {
+  const getter = pickMethod(ctx.ytmusic, ['getStatus', 'getState']);
+  const own = getter ? normalizeYtmStatus(safeCall(getter, null)) : null;
+  const status = own || ctx.ytmStatus;
+  return YTM_STATUS.has(status) ? status : 'unknown';
+}
+
+async function refreshYtm() {
+  const fn = pickMethod(ctx.ytmusic, ['status']);
+  if (!fn) return;
+  try {
+    const status = normalizeYtmStatus(await fn());
+    if (status && status !== ctx.ytmStatus) {
+      ctx.ytmStatus = status;
+      scheduleBroadcast();
+    }
+  } catch {
+    // keep the last known status
+  }
+}
+
+function noteYtmResult(result) {
+  const status = isObj(result) && typeof result.error === 'string' ? result.error : null;
+  if (status && YTM_STATUS.has(status) && status !== ctx.ytmStatus) {
+    ctx.ytmStatus = status;
+    scheduleBroadcast();
+  }
+}
+
+// --- Spotify ---
+
+function spotifyState() {
+  if (ctx.fake) return ctx.fake.spotify;
+  const cfg = ctx.config.get();
+  const raw = ctx.spotify && typeof ctx.spotify.getState === 'function' ? safeCall(() => ctx.spotify.getState(), null) : null;
+  const src = isObj(raw) && typeof raw.then !== 'function' ? raw : {};
+  const user = typeof src.user === 'string' || isObj(src.user) ? src.user : null;
+  return {
+    configured: typeof src.configured === 'boolean' ? src.configured : Boolean(cfg.spotifyClientId),
+    connected: Boolean(src.connected),
+    user,
+    error: typeof src.error === 'string' ? src.error : null
+  };
+}
+
+// --- search thumbnails ---
+// The island's CSP only allows data: images, so YouTube Music / Spotify result thumbnails (https on
+// their image CDNs) are fetched here and inlined. Only known image hosts, small images, short timeout.
+
+const THUMB_HOSTS = /(^|\.)(ytimg\.com|googleusercontent\.com|ggpht\.com|scdn\.co|spotifycdn\.com)$/i;
+const THUMB_MAX_BYTES = 200 * 1024;
+const thumbCache = new Map(); // url -> { value: data URL or '', until: expiry ms }
+const THUMB_RETRY_MS = 60 * 1000; // a timeout / network error / server error is only cached briefly
+
+function rememberThumb(key, value, until) {
+  thumbCache.delete(key);
+  thumbCache.set(key, { value, until });
+  if (thumbCache.size > 120) thumbCache.delete(thumbCache.keys().next().value);
+}
+
+async function thumbDataUrl(url) {
+  let parsed;
+  try {
+    parsed = new URL(String(url));
+  } catch {
+    return '';
+  }
+  if (parsed.protocol !== 'https:' || !THUMB_HOSTS.test(parsed.hostname)) return '';
+  const key = parsed.toString();
+  const hit = thumbCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  let out = '';
+  let transient = false;
+  try {
+    const res = await net.fetch(key, { signal: AbortSignal.timeout(3000) });
+    const type = String(res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (res.ok && /^image\/(jpeg|png|webp)$/.test(type)) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 0 && buf.length <= THUMB_MAX_BYTES) out = `data:${type};base64,${buf.toString('base64')}`;
+    } else if (!res.ok && (res.status >= 500 || res.status === 429 || res.status === 408)) {
+      transient = true;
+    }
+  } catch {
+    out = '';
+    transient = true; // offline, slow (timeout) or reset: try again on a later search
+  }
+  // Successes and permanent misses (wrong type, too big, 4xx) stay; transient misses expire.
+  rememberThumb(key, out, transient ? Date.now() + THUMB_RETRY_MS : Infinity);
+  return out;
+}
+
+async function inlineThumbs(result) {
+  if (SMOKE) return result;
+  const list = Array.isArray(result) ? result : isObj(result) && Array.isArray(result.items) ? result.items : null;
+  if (!list) return result;
+  const items = await Promise.all(list.slice(0, 10).map(async (r) => {
+    if (!isObj(r)) return r;
+    const src = typeof r.thumbnail === 'string' ? r.thumbnail : '';
+    if (!src || src.startsWith('data:')) return r;
+    return { ...r, thumbnail: await thumbDataUrl(src) };
+  }));
+  return Array.isArray(result) ? items : { ...result, items };
+}
+
+// Called by the hook server for GET /spotify-callback; spotify.js answers with its own page.
+async function onSpotifyCallback(reqUrl) {
+  const fn = pickMethod(ctx.spotify, ['handleCallback']);
+  if (!fn) return { error: 'unavailable' };
+  try {
+    return await fn(reqUrl);
+  } finally {
+    scheduleBroadcast();
+  }
+}
+
+// --- lifecycle ---
+
+function startServices() {
+  if (SMOKE) return;
+  ctx.media = loadService('media', ['createMedia', 'createMediaService'],
+    serviceOptions({ onChange: onMediaChange, onArt: onArtEvent }), { change: onMediaChange, art: onArtEvent });
+  startService(ctx.media, 'media');
+  flushMedia();
+
+  ctx.audio = loadService('audio', ['createAudio', 'createAudioService'],
+    serviceOptions({ onChange: onVolumeChange }), { change: onVolumeChange });
+  startService(ctx.audio, 'audio');
+
+  ctx.pcNotify = loadService('notifications', ['createNotifications', 'createNotificationService'],
+    serviceOptions(), { change: () => scheduleBroadcast(), peek: onNotificationPeek });
+  startService(ctx.pcNotify, 'notifications'); // does nothing while pcNotifications is off
+
+  ctx.weather = loadService('weather', ['createWeather', 'createWeatherService'],
+    serviceOptions(), { change: () => scheduleBroadcast() });
+  startService(ctx.weather, 'weather');
+
+  ctx.ytmusic = loadService('ytmusic', ['createYtMusic', 'createYTMusic', 'createYtmusic', 'createYouTubeMusic'],
+    serviceOptions({ openExternal: openExternalSafe }), { change: () => scheduleBroadcast() });
+  startService(ctx.ytmusic, 'ytmusic');
+  if (ctx.ytmusic) {
+    // Read-only status check (never triggers Pear's allow dialog), so the Music tab stays current.
+    refreshYtm();
+    ctx.timers.push(setInterval(refreshYtm, YTM_POLL_MS));
+  }
+
+  ctx.spotify = loadService('spotify', ['createSpotify', 'createSpotifyService'],
+    serviceOptions({ getRedirectUri: spotifyRedirectUri, getPort: serverPort, openExternal: openExternalSafe }),
+    { change: () => scheduleBroadcast() });
+  startService(ctx.spotify, 'spotify');
+  if (spotifyState().connected) {
+    // Fills in the profile name (and notices a revoked login) without opening anything.
+    callService(ctx.spotify, ['refreshProfile'], [], 'spotify profile').then(() => scheduleBroadcast());
+  }
+  watchPower();
+  scheduleBroadcast();
+}
+
+// Lock screen / sleep: notify.ps1 stops polling (each poll costs CPU), weather refreshes on wake.
+function watchPower() {
+  if (ctx.powerWatched || !electron.powerMonitor) return;
+  ctx.powerWatched = true;
+  const pm = electron.powerMonitor;
+  const power = { locked: false, suspended: false };
+  const applyPause = () => {
+    const svc = ctx.pcNotify;
+    if (!svc) return;
+    const name = power.locked || power.suspended ? 'pause' : 'resume';
+    if (typeof svc[name] === 'function') safeCall(() => svc[name](), null);
+  };
+  const wakeWeather = () => {
+    if (ctx.weather) callService(ctx.weather, ['wake', 'refresh'], [], 'weather wake').then(() => scheduleBroadcast());
+  };
+  const on = (event, fn) => {
+    try { pm.on(event, fn); } catch { /* event not supported on this platform */ }
+  };
+  on('lock-screen', () => { power.locked = true; applyPause(); });
+  on('unlock-screen', () => { power.locked = false; applyPause(); wakeWeather(); });
+  on('suspend', () => { power.suspended = true; applyPause(); });
+  on('resume', () => { power.suspended = false; applyPause(); wakeWeather(); });
+}
+
+function stopServices() {
+  if (ctx.mediaTimer) {
+    clearTimeout(ctx.mediaTimer);
+    ctx.mediaTimer = null;
+  }
+  for (const key of ['media', 'audio', 'pcNotify', 'weather', 'ytmusic', 'spotify']) {
+    const svc = ctx[key];
+    ctx[key] = null;
+    if (svc) stopService(svc);
+  }
+}
+
 // ---------- Store + hook server ----------
 
 function createPipeline(historyFile) {
@@ -346,6 +875,7 @@ function createPipeline(historyFile) {
   const server = createHookServer({
     store,
     getConfig: () => ctx.config.get(),
+    onSpotifyCallback,
     onDecisionNeeded: () => {
       if (store !== ctx.store) return;
       // Show Allow/Deny without stealing keyboard focus from the user's app. 'auto' lets the
@@ -459,7 +989,37 @@ const SETTABLE = {
   // Claude Code gives up on our PermissionRequest hook after 130 s, so waiting longer is useless.
   permissionWaitSeconds: (v) => Number.isInteger(v) && v >= 5 && v <= 125,
   launchAtLogin: isBool,
-  shortcut: (v) => typeof v === 'string' && v.length <= 64
+  shortcut: (v) => typeof v === 'string' && v.length <= 64,
+  // v0.2
+  weatherCity: (v) => v === null || validCity(v),
+  weatherAutoLocation: isBool,
+  pcNotifications: isBool,
+  notificationContent: isBool,
+  doNotDisturb: isBool,
+  mutedApps: (v) => Array.isArray(v) && v.length <= 200 && v.every((a) => typeof a === 'string' && a.length > 0 && a.length <= 512),
+  // Spotify Client IDs are 32 hex characters; '' clears it.
+  spotifyClientId: (v) => typeof v === 'string' && /^[A-Za-z0-9]{0,64}$/.test(v.trim())
+};
+
+function validCity(v) {
+  if (!isObj(v)) return false;
+  const lat = Number(v.latitude);
+  const lon = Number(v.longitude);
+  return typeof v.name === 'string' && v.name.trim().length > 0 && v.name.length <= 120 &&
+    (v.country == null || (typeof v.country === 'string' && v.country.length <= 120)) &&
+    Number.isFinite(lat) && lat >= -90 && lat <= 90 && Number.isFinite(lon) && lon >= -180 && lon <= 180;
+}
+
+// Stores only the fields Vortex uses, in a fixed shape.
+const NORMALIZE = {
+  weatherCity: (v) => (v === null ? null : {
+    name: v.name.trim(),
+    country: typeof v.country === 'string' ? v.country : '',
+    latitude: Number(v.latitude),
+    longitude: Number(v.longitude)
+  }),
+  mutedApps: (v) => [...new Set(v)],
+  spotifyClientId: (v) => v.trim()
 };
 
 function applyLoginItem(on) {
@@ -506,7 +1066,9 @@ function setSettings(partial) {
   const patch = {};
   if (partial && typeof partial === 'object') {
     for (const [key, value] of Object.entries(partial)) {
-      if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && SETTABLE[key](value)) patch[key] = value;
+      if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && SETTABLE[key](value)) {
+        patch[key] = NORMALIZE[key] ? NORMALIZE[key](value) : value;
+      }
     }
   }
   if (Object.keys(patch).length) {
@@ -514,6 +1076,12 @@ function setSettings(partial) {
     if ('launchAtLogin' in patch) applyLoginItem(patch.launchAtLogin);
     if ('shortcut' in patch) registerShortcut();
     if ('language' in patch) updateTray();
+    if (('weatherCity' in patch || 'weatherAutoLocation' in patch) && ctx.weather) {
+      callService(ctx.weather, ['applyConfig', 'refresh'], [], 'weather config').then(() => scheduleBroadcast());
+    }
+    if (['pcNotifications', 'notificationContent', 'doNotDisturb', 'mutedApps'].some((k) => k in patch)) {
+      applyNotificationConfig();
+    }
     scheduleBroadcast();
   }
   return publicSettings();
@@ -529,6 +1097,7 @@ function registerIpc() {
   ipcMain.on('vortex:ready', (event) => {
     if (!fromIsland(event)) return;
     sendStateNow();
+    resendArt();
     ctx.readyResolve();
   });
   ipcMain.on('vortex:interactive', (event, on) => {
@@ -557,6 +1126,142 @@ function registerIpc() {
   });
   ipcMain.handle('vortex:connect', (event) => (fromIsland(event) ? connectClaude() : { error: 'denied' }));
   ipcMain.handle('vortex:disconnect', (event) => (fromIsland(event) ? disconnectClaude() : { error: 'denied' }));
+  registerIpcV2();
+}
+
+// ---------- IPC v0.2 ----------
+
+const INVALID = Object.freeze({ error: 'invalid' });
+const MEDIA_CMDS = new Set(['play', 'pause', 'toggle', 'next', 'prev']);
+const isId = (v, max = 512) => typeof v === 'string' && v.length > 0 && v.length <= max;
+const isQuery = (v, max = 200) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;
+const VIDEO_ID = /^[A-Za-z0-9_-]{4,64}$/;
+const SPOTIFY_URI = /^spotify:(track|episode):[A-Za-z0-9]{8,64}$/;
+
+// Every v0.2 invoke: island webContents only, arguments validated, errors become {error}.
+function handleIsland(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!fromIsland(event)) return { error: 'denied' };
+    try {
+      return await fn(...args);
+    } catch (err) {
+      console.warn(`[vortex] ${channel} failed:`, errMessage(err));
+      return { error: 'failed' };
+    }
+  });
+}
+
+function resendArt() {
+  ctx.artSent.clear();
+  if (ctx.fake) {
+    const f = ctx.fake.media && ctx.fake.media.featured;
+    if (f && ctx.fake.art) sendArt(f.id, ctx.fake.art);
+  } else if (ctx.media) {
+    flushMedia();
+  }
+}
+
+function afterChange(result) {
+  scheduleBroadcast();
+  return result;
+}
+
+function normalizePlaces(result) {
+  if (!Array.isArray(result)) return isObj(result) && result.error ? { error: String(result.error) } : [];
+  return result.filter(isObj).slice(0, 10).map((p) => ({
+    ...p,
+    name: String(p.name || ''),
+    country: typeof p.country === 'string' ? p.country : '',
+    latitude: Number(p.latitude),
+    longitude: Number(p.longitude)
+  })).filter((p) => p.name && Number.isFinite(p.latitude) && Number.isFinite(p.longitude));
+}
+
+function registerIpcV2() {
+  // media + volume
+  handleIsland('vortex:media', (cmd, id) => {
+    if (!MEDIA_CMDS.has(cmd) || (id != null && !isId(id))) return INVALID;
+    return callService(ctx.media, ['control'], id == null ? [cmd] : [cmd, id], 'media control').then(afterChange);
+  });
+  handleIsland('vortex:seek', (id, position) => {
+    if (!isId(id) || typeof position !== 'number' || !Number.isFinite(position) || position < 0 || position > 86400) return INVALID;
+    if (pickMethod(ctx.media, ['seek'])) return callService(ctx.media, ['seek'], [id, position], 'media seek').then(afterChange);
+    return callService(ctx.media, ['control'], ['seek', id, position], 'media seek').then(afterChange);
+  });
+  handleIsland('vortex:set-volume', (level) => {
+    if (typeof level !== 'number' || !Number.isFinite(level) || level < 0 || level > 100) return INVALID;
+    return callService(ctx.audio, ['set', 'setLevel'], [Math.round(level)], 'volume set');
+  });
+  handleIsland('vortex:mute', (muted) => {
+    if (typeof muted !== 'boolean') return INVALID;
+    return callService(ctx.audio, ['mute', 'setMuted'], [muted], 'volume mute');
+  });
+  handleIsland('vortex:step-volume', (delta) => {
+    if (typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) > 100) return INVALID;
+    const step = Math.round(delta);
+    if (!step) return INVALID;
+    return callService(ctx.audio, ['step'], [step], 'volume step');
+  });
+
+  // weather
+  handleIsland('vortex:weather-search', async (query) => {
+    if (!isQuery(query, 100)) return INVALID;
+    const result = await callService(ctx.weather, ['search'], [query.trim(), currentLang()], 'weather search');
+    return normalizePlaces(result);
+  });
+  handleIsland('vortex:weather-refresh', () => callService(ctx.weather, ['refresh'], [], 'weather refresh').then(afterChange));
+
+  // PC notifications
+  handleIsland('vortex:notification-open', (id) => {
+    if (!isId(id, 256)) return INVALID;
+    return callService(ctx.pcNotify, ['open', 'openApp', 'activate'], [id], 'notification open').then(afterChange);
+  });
+  handleIsland('vortex:notification-dismiss', (id) => {
+    if (!isId(id, 256)) return INVALID;
+    return callService(ctx.pcNotify, ['dismiss', 'remove'], [id], 'notification dismiss').then(afterChange);
+  });
+  handleIsland('vortex:notifications-clear', () =>
+    callService(ctx.pcNotify, ['clear', 'clearAll'], [], 'notifications clear').then(afterChange));
+  handleIsland('vortex:notifications-mark-read', () =>
+    callService(ctx.pcNotify, ['markRead', 'markAllRead'], [], 'notifications mark read').then(afterChange));
+
+  // YouTube Music
+  handleIsland('vortex:ytm-search', async (q) => {
+    if (!isQuery(q)) return INVALID;
+    const result = await callService(ctx.ytmusic, ['search'], [q.trim()], 'ytmusic search');
+    noteYtmResult(result);
+    return inlineThumbs(result);
+  });
+  handleIsland('vortex:ytm-play', async (videoId) => {
+    if (typeof videoId !== 'string' || !VIDEO_ID.test(videoId)) return INVALID;
+    const result = await callService(ctx.ytmusic, ['play'], [videoId], 'ytmusic play');
+    noteYtmResult(result);
+    return result;
+  });
+  handleIsland('vortex:ytm-connect', async () => {
+    const result = await callService(ctx.ytmusic, ['connect', 'auth', 'authorize'], [], 'ytmusic connect');
+    noteYtmResult(result);
+    await refreshYtm();
+    return afterChange(result);
+  });
+
+  // Spotify
+  handleIsland('vortex:spotify-connect', () => {
+    if (!spotifyRedirectUri()) return { error: 'no-server' };
+    return callService(ctx.spotify, ['connect'], [], 'spotify connect').then(afterChange);
+  });
+  handleIsland('vortex:spotify-disconnect', () =>
+    callService(ctx.spotify, ['disconnect'], [], 'spotify disconnect').then(afterChange));
+  handleIsland('vortex:spotify-search', async (q) => {
+    if (!isQuery(q)) return INVALID;
+    const result = await callService(ctx.spotify, ['search'], [q.trim()], 'spotify search');
+    scheduleBroadcast(); // an expired login changes the Spotify state
+    return inlineThumbs(result);
+  });
+  handleIsland('vortex:spotify-play', (uri) => {
+    if (typeof uri !== 'string' || !SPOTIFY_URI.test(uri)) return INVALID;
+    return callService(ctx.spotify, ['play'], [uri], 'spotify play').then(afterChange);
+  });
 }
 
 // ---------- Window + tray ----------
@@ -593,6 +1298,7 @@ function createWindow() {
   };
   win.webContents.on('did-finish-load', () => {
     resetInteraction();
+    ctx.artSent.clear();
     sendStateNow();
   });
   win.webContents.on('render-process-gone', (_e, details) => {
@@ -664,6 +1370,7 @@ async function start() {
   await startServer();
   await refreshConnection();
   await healHooks();
+  startServices(); // after the server: Spotify's redirect URI needs its port
 
   ctx.timers.push(
     setInterval(() => {
@@ -681,6 +1388,7 @@ async function start() {
 function shutdown() {
   ctx.quitting = true;
   for (const timer of ctx.timers) clearInterval(timer);
+  stopServices();
   try {
     globalShortcut.unregisterAll();
   } catch {
@@ -719,6 +1427,8 @@ if (!app.requestSingleInstanceLock()) {
     // Tray app: stay alive until Quit.
   });
   app.on('before-quit', shutdown);
+  // Last resort: helper processes must never outlive Vortex.
+  process.on('exit', stopServices);
   app.whenReady().then(start).catch((err) => {
     if (SMOKE) return failSmoke(err);
     console.error('[vortex] startup failed:', err);
@@ -890,6 +1600,7 @@ const SCENE = {
 
 async function smokeLanguage(lang, written) {
   await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
   ctx.config.set({ language: lang });
   updateTray();
   sendStateNow();
@@ -991,6 +1702,245 @@ async function smokeLanguage(lang, written) {
   await setView('compact');
 }
 
+// ---------- Smoke: v0.2 scenes (fake data only; no helper process, no network) ----------
+
+const SMOKE_NOW = new Date(2026, 10, 1, 14, 32, 0).getTime(); // a fixed clock for stable screenshots
+
+// A small BGRA bitmap rendered by `paint(x, y) -> [r, g, b, a]`, as a PNG data URL.
+function bitmapDataUrl(size, paint) {
+  const buf = Buffer.alloc(size * size * 4);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const [r, g, b, a] = paint(x, y);
+      const i = (y * size + x) * 4;
+      buf[i] = b;
+      buf[i + 1] = g;
+      buf[i + 2] = r;
+      buf[i + 3] = a;
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size }).toDataURL();
+}
+
+// Fake album art: a violet-to-coral gradient with a soft sun.
+function smokeArt() {
+  const n = 96;
+  return bitmapDataUrl(n, (x, y) => {
+    const t = (x + y) / (2 * n);
+    let r = Math.round(88 + (255 - 88) * t);
+    let g = Math.round(60 + (120 - 60) * t);
+    let b = Math.round(200 + (110 - 200) * t);
+    const d = Math.hypot(x - n * 0.62, y - n * 0.42);
+    if (d < n * 0.2) {
+      r = 255;
+      g = 214;
+      b = 140;
+    }
+    if (y > n * 0.72) {
+      r = Math.round(r * 0.55);
+      g = Math.round(g * 0.55);
+      b = Math.round(b * 0.7);
+    }
+    return [r, g, b, 255];
+  });
+}
+
+// Fake app icon: a colored circle (generic, no real logos).
+function smokeIcon([cr, cg, cb]) {
+  const n = 32;
+  return bitmapDataUrl(n, (x, y) => {
+    const d = Math.hypot(x - 15.5, y - 15.5);
+    const a = d <= 14 ? 255 : d <= 15 ? Math.round(255 * (15 - d)) : 0;
+    return [cr, cg, cb, a];
+  });
+}
+
+function smokeWeather(lang) {
+  const tr = lang === 'tr';
+  const fake = {
+    location: { name: tr ? 'İstanbul' : 'Istanbul', country: tr ? 'Türkiye' : 'Türkiye' },
+    current: { temp: 14, feels: 12, code: 2, isDay: true, wind: 18, humidity: 72 },
+    daily: [
+      { date: '2026-11-01', code: 2, max: 16, min: 9 },
+      { date: '2026-11-02', code: 61, max: 13, min: 8 },
+      { date: '2026-11-03', code: 3, max: 12, min: 7 },
+      { date: '2026-11-04', code: 0, max: 15, min: 6 }
+    ],
+    updatedAt: SMOKE_NOW - 5 * 60 * 1000
+  };
+  // Prefer the real module's shaping (icons derived from WMO codes) without starting it.
+  try {
+    const w = require('./weather').createWeather({ getConfig: () => ({}), getLanguage: () => lang });
+    if (typeof w.setData === 'function') {
+      w.setData(fake);
+      const st = w.getState();
+      if (st && st.status === 'ok') return { ...st, stale: false };
+    }
+  } catch (err) {
+    console.warn('[vortex-smoke] weather module shaping unavailable:', errMessage(err));
+  }
+  const iconFor = (code, day) => ({ 0: day ? 'clear-day' : 'clear-night', 2: day ? 'partly-day' : 'partly-night', 3: 'cloudy', 61: 'rain' })[code] || 'cloudy';
+  return {
+    status: 'ok',
+    updatedAt: fake.updatedAt,
+    stale: false,
+    location: fake.location,
+    current: { ...fake.current, icon: iconFor(fake.current.code, true) },
+    daily: fake.daily.map((d) => ({ ...d, icon: iconFor(d.code, true) }))
+  };
+}
+
+// The state every smoke scene starts from: clock + weather, a volume reading, no music, no toasts.
+function smokeBaseline(lang) {
+  return {
+    media: { available: true, featured: null, sessions: [] },
+    volume: { available: true, level: 42, muted: false, device: lang === 'tr' ? 'Hoparlör (Realtek Audio)' : 'Speakers (Realtek Audio)' },
+    weather: smokeWeather(lang),
+    notifications: { available: true, access: 'Allowed', items: [], unread: 0 },
+    ytmusic: 'connected',
+    spotify: { configured: true, connected: true, user: 'Batu', error: null },
+    art: null
+  };
+}
+
+function smokeTrack(lang) {
+  const tr = lang === 'tr';
+  return {
+    id: 'Spotify.exe',
+    app: 'Spotify',
+    title: tr ? 'Gece Yarısı Sahil Yolu' : 'Midnight Coastline Drive',
+    artist: 'Lumo & The Night Owls',
+    album: tr ? 'Mavi Saatler' : 'Blue Hours',
+    status: 'playing',
+    position: 72,
+    duration: 214,
+    updatedAt: Date.now(),
+    canPrev: true,
+    canNext: true,
+    canPlayPause: true,
+    canSeek: true,
+    hasArt: true
+  };
+}
+
+function smokeNotifications(lang) {
+  const tr = lang === 'tr';
+  // Ids differ per language (the renderer never peeks an id twice); times are relative to the real
+  // clock because "6 min ago" is computed from it.
+  const base = tr ? 9100 : 9000;
+  const now = Date.now();
+  const icon = {
+    chat: smokeIcon([37, 211, 102]),
+    voice: smokeIcon([88, 101, 242]),
+    mail: smokeIcon([0, 120, 212])
+  };
+  return [
+    {
+      id: base + 3, appId: '5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App', app: 'WhatsApp',
+      title: 'Efe', body: tr ? 'Akşam maça geliyor musun? 7 gibi sahadayız.' : 'Coming to the match tonight? We will be at the pitch around 7.',
+      time: now - 40 * 1000, icon: icon.chat, read: false
+    },
+    {
+      id: base + 2, appId: 'com.squirrel.Discord.Discord', app: 'Discord',
+      title: tr ? 'Selim • #proje' : 'Selim • #project', body: tr ? 'Yeni sürüm hazır, bir göz atar mısın?' : 'The new build is ready, can you take a look?',
+      time: now - 6 * 60 * 1000, icon: icon.voice, read: false
+    },
+    {
+      id: base + 1, appId: 'microsoft.windowscommunicationsapps_8wekyb3d8bbwe!microsoft.windowslive.mail', app: tr ? 'Posta' : 'Mail',
+      title: tr ? 'Okul duyurusu' : 'School announcement', body: tr ? 'Proje teslim tarihi 22 Ekim Perşembe.' : 'The project is due on Thursday, 22 October.',
+      time: now - 52 * 60 * 1000, icon: icon.mail, read: true
+    }
+  ];
+}
+
+async function smokeTestHook(name, ...args) {
+  return testHook(`(() => {
+    const t = window.__vortexTest;
+    const fn = t && t[${JSON.stringify(name)}];
+    if (typeof fn !== 'function') return 'absent';
+    const r = fn.apply(t, ${JSON.stringify(args)});
+    return r && typeof r.then === 'function' ? r.then(() => 'ok') : 'ok';
+  })()`);
+}
+
+// Switches the expanded panel's tab: the renderer hook when present, else a click on the tab button.
+async function smokeTab(tab) {
+  const via = await testHook(`(() => {
+    const tab = ${JSON.stringify(tab)};
+    const t = window.__vortexTest;
+    if (t && typeof t.setTab === 'function') { t.setTab(tab); return 'setTab'; }
+    const el = document.querySelector('[data-tab="' + tab + '"]');
+    if (el) { el.click(); return 'click'; }
+    return 'absent';
+  })()`);
+  if (via === 'absent') console.warn(`[vortex-smoke] no way to open the ${tab} tab (setTab hook / [data-tab])`);
+  await delay(120);
+}
+
+async function smokeScrollSettingsV2() {
+  const via = await testHook(`(() => {
+    const t = window.__vortexTest;
+    if (t && typeof t.scrollSettings === 'function') { t.scrollSettings('v2'); return 'hook'; }
+    const target = document.querySelector('[data-section="weather"], [data-settings-section="weather"], #settingsWeather');
+    if (target) { target.scrollIntoView({ block: 'start' }); return 'section'; }
+    const root = document.getElementById('viewSettings') || document.body;
+    const all = [root, ...root.querySelectorAll('*')].filter((n) => n.scrollHeight > n.clientHeight + 4);
+    if (!all.length) return 'none';
+    const box = all.sort((a, b) => (b.scrollHeight - b.clientHeight) - (a.scrollHeight - a.clientHeight))[0];
+    box.scrollTop = box.scrollHeight;
+    return 'bottom';
+  })()`);
+  if (via === 'none') console.warn('[vortex-smoke] settings view does not scroll; capturing as is');
+  await delay(120);
+}
+
+async function smokeV2(lang, written) {
+  await resetPipeline(); // no Claude sessions: the v0.2 pills are not outranked by agent states
+  ctx.fake = smokeBaseline(lang);
+  ctx.artSent.clear();
+  sendStateNow();
+  await setView('compact');
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await capture('idle-clock', lang, written);
+
+  const track = smokeTrack(lang);
+  ctx.fake.art = smokeArt();
+  ctx.fake.media = { available: true, featured: track, sessions: [{ ...track }] };
+  sendArt(track.id, ctx.fake.art);
+  await capture('music-pill', lang, written);
+
+  ctx.fake.volume = { ...ctx.fake.volume, level: 64 };
+  sendStateNow();
+  signalRenderer({ type: 'volume', level: 64, muted: false });
+  await capture('volume-osd', lang, written);
+  await delay(1700); // let the 1.5 s OSD end so the peek is not hidden behind it
+
+  const items = smokeNotifications(lang);
+  const [latest, second] = items;
+  ctx.fake.notifications = { available: true, access: 'Allowed', items: [latest, second], unread: 2 };
+  sendStateNow();
+  signalRenderer({ type: 'notification', ...second });
+  signalRenderer({ type: 'notification', ...latest });
+  await capture('notification-peek', lang, written);
+  await smokeTestHook('clearPeek');
+
+  ctx.fake.notifications = { available: true, access: 'Allowed', items, unread: 2 };
+  await setView('expanded');
+  await smokeTab('home');
+  await capture('home-tab', lang, written);
+  await smokeTab('music');
+  await capture('music-tab', lang, written);
+  await smokeTab('notifications');
+  await capture('notifications-tab', lang, written);
+  await smokeTab('home');
+
+  await setView('settings');
+  await smokeScrollSettingsV2();
+  await capture('settings-v2', lang, written);
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -1005,8 +1955,11 @@ async function runSmoke() {
   console.log(`[vortex-smoke] userData=${app.getPath('userData')} port=${serverPort()} __vortexTest=${JSON.stringify(hook)}`);
 
   const written = [];
-  for (const lang of SMOKE_LANGS) await smokeLanguage(lang, written);
-  const expected = 8 * SMOKE_LANGS.length;
+  for (const lang of SMOKE_LANGS) {
+    await smokeLanguage(lang, written);
+    await smokeV2(lang, written);
+  }
+  const expected = 16 * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

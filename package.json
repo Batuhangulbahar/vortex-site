@@ -1,0 +1,17 @@
+{
+  "name": "vortex",
+  "productName": "Vortex",
+  "version": "0.1.0",
+  "description": "Vortex — a dynamic island for Windows that shows what your AI coding agent is doing.",
+  "main": "src/main/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/"
+  },
+  "author": "Batu",
+  "license": "UNLICENSED",
+  "devDependencies": {
+    "electron": "^45.2.1"
+  }
+}

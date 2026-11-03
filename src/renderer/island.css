@@ -3717,3 +3717,194 @@ button.hchip:hover,
   font-weight: 500;
 }
 .segmented--preview button[aria-checked="true"] .seg__name { color: var(--dim); }
+
+/* =====================================================================
+   v0.6 motion: calmer, shorter, smoother.
+   - Open / close: the panel grows out of the notch with a soft settle
+     (no wobble) and its content follows a beat later.
+   - Frame changes while open (Settings in or out, Classic <-> Large):
+     the panel glides to its new size. --island-w and --panel-h are
+     registered below so they can transition; island.js adds
+     .is-resizing for exactly one transition (see syncFrame).
+   - Tab switch: the old view fades out where it was while the new one
+     slides in from the side of its tab (island.js leaveView/enterView).
+   - Press feedback on buttons, tabs and chips.
+   - The music level dots ripple gently, only while music plays and the
+     panel is open. Nothing animates while the window is hidden.
+   All of it is off under prefers-reduced-motion and in smoke mode.
+   (Overrides the rules above.)
+   ===================================================================== */
+
+@property --island-w { syntax: "<length>"; inherits: true; initial-value: 560px; }
+@property --panel-h { syntax: "<length>"; inherits: true; initial-value: 218px; }
+
+:root {
+  --open-ease: cubic-bezier(0.3, 1.06, 0.4, 1); /* settles with a hint of give, no visible bounce */
+  --close-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --fade-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --size-ease: cubic-bezier(0.35, 0.5, 0.15, 1); /* soft start, long gentle landing */
+  --spring: cubic-bezier(0.3, 1.06, 0.4, 1);
+  --size-dur: 320ms; /* keep in step with SIZE_MS in island.js */
+}
+
+/* ---------- Notch ---------- */
+
+.pill {
+  transition:
+    width 320ms var(--open-ease),
+    height 320ms var(--open-ease),
+    border-radius 260ms var(--close-ease),
+    opacity 160ms ease,
+    transform 280ms var(--open-ease);
+}
+.island.is-expanded .pill { transform: scale(1.015); transition-duration: 180ms; }
+.pill:active { transform: scale(0.98); transition-duration: 120ms; }
+
+/* ---------- Open / close ---------- */
+
+/* The closed shape is the notch in the middle of whatever frame the panel has, in percent, so
+   opening straight into another frame (Settings) still starts from the notch. */
+.panel { --clip-x: calc(50% - var(--pill-w) / 2); }
+.panel {
+  transition:
+    clip-path 260ms var(--close-ease),
+    opacity 140ms ease 110ms,
+    visibility 0s linear 260ms;
+}
+.island.is-expanded .panel {
+  transition:
+    clip-path 340ms var(--open-ease),
+    opacity 80ms ease,
+    visibility 0s;
+}
+.panel > * {
+  transform: translateY(-3px) scale(0.985);
+  transition: opacity 100ms ease, transform 240ms var(--close-ease);
+}
+.island.is-expanded .panel > * {
+  transition: opacity 240ms var(--fade-ease) 70ms, transform 300ms var(--fade-ease) 50ms;
+}
+.island.is-expanded .panel > .tabs,
+.island.is-expanded .panel > .dock { transition-delay: 120ms, 100ms; }
+/* A view that was hidden until now has no transition to run, so it gets the same fade-in as an
+   animation (island.js adds the class on open). */
+.view.is-entering-open { animation: v6-view-open 240ms var(--fade-ease) 70ms backwards; }
+@keyframes v6-view-open {
+  from { opacity: 0; transform: translateY(-3px) scale(0.985); }
+}
+
+/* ---------- Frame change while open ---------- */
+
+.island.is-resizing {
+  transition:
+    --island-w var(--size-dur) var(--size-ease),
+    --panel-h var(--size-dur) var(--size-ease);
+}
+.island.is-resizing.is-expanded .panel {
+  transition:
+    clip-path var(--size-dur) var(--size-ease),
+    border-radius var(--size-dur) var(--size-ease),
+    opacity 80ms ease,
+    visibility 0s;
+}
+/* The new view is laid out at the new size from the start; it stays out of sight for the first
+   moments of the glide, while the frame is furthest from its final size, then fades up. */
+.view.is-entering-frame { animation: v6-view-frame var(--size-dur) var(--size-ease); }
+@keyframes v6-view-frame {
+  0% { opacity: 0; transform: translateY(4px); }
+  20% { opacity: 0; }
+  100% { opacity: 1; transform: none; }
+}
+
+/* ---------- Tab switch ---------- */
+
+/* Fade through: the old view is nearly gone before the new one shows, so the two never read as
+   one jumble; the new one slides in from the side of its tab meanwhile. */
+.view.is-entering { animation: v6-view-in 260ms var(--fade-ease); }
+@keyframes v6-view-in {
+  0% { opacity: 0; transform: translateX(var(--enter-x, 12px)); }
+  30% { opacity: 0; }
+  100% { opacity: 1; transform: none; }
+}
+/* island.js pins the old view where it was (top / height) for one short fade. */
+.view.is-leaving {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  animation: v6-view-out 100ms var(--close-ease) forwards;
+}
+@keyframes v6-view-out {
+  to { opacity: 0; transform: translateX(var(--leave-x, -8px)); }
+}
+.hd__name.is-swap { animation: v6-title-in 220ms var(--fade-ease); }
+@keyframes v6-title-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+/* The label of the newly active tab fades in as its capsule appears. */
+.tabs__tab[aria-selected="true"] > span:not(.tabs__badge) { animation: v6-label-in 200ms var(--fade-ease); }
+@keyframes v6-label-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* ---------- Hover / press ---------- */
+
+.tabs__tab {
+  transition:
+    background 200ms var(--fade-ease),
+    color 160ms ease,
+    box-shadow 200ms var(--fade-ease),
+    transform 160ms var(--ease-out);
+}
+.tabs__tab:active { transform: scale(0.94); transition-duration: 100ms; }
+.icon-btn { transition: background 140ms ease, color 140ms ease, transform 160ms var(--ease-out); }
+.icon-btn:active { transition-duration: 100ms; }
+.round-btn { transition: background 140ms ease, transform 160ms var(--ease-out); }
+.round-btn:active { transition-duration: 100ms; }
+.btn { transition: background 140ms ease, color 140ms ease, opacity 140ms ease, transform 160ms var(--ease-out); }
+button.hchip { transition: background 140ms ease, color 140ms ease, transform 160ms var(--ease-out); }
+.mchip { transition: background 140ms ease, box-shadow 140ms ease, transform 160ms var(--ease-out); }
+.drawer__phone { transition: background 140ms ease, color 140ms ease, transform 160ms var(--ease-out); }
+.segmented button { transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 160ms var(--ease-out); }
+.segmented button:active { transform: scale(0.97); }
+.snav__item { transition: background 160ms ease, color 160ms ease, transform 160ms var(--ease-out); }
+.snav__item:active { transform: scale(0.98); }
+
+/* ---------- Music level dots ---------- */
+
+.np.is-playing .np__dots i { opacity: 0.9; animation: v6-dot 1.8s ease-in-out infinite; }
+@keyframes v6-dot {
+  0%, 100% { opacity: 0.4; transform: scale(0.82); }
+  50% { opacity: 0.95; transform: scale(1.06); }
+}
+/* No one sees the dots of a closed panel, nor the pill's bars behind an open one. */
+.island:not(.is-expanded) .np__dots i,
+.island.is-expanded .pill .eq i { animation-play-state: paused; }
+
+/* A window hidden from the tray stops every animation (shader.js stops its light the same way). */
+.island[data-visible="false"],
+.island[data-visible="false"] *,
+.island[data-visible="false"] *::before,
+.island[data-visible="false"] *::after { animation-play-state: paused !important; }
+
+/* ---------- Screenshots and reduced motion ---------- */
+
+.no-anim .view,
+.no-anim .hd__name,
+.no-anim .tabs__tab > span,
+.no-anim .np__dots i { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .island.is-resizing,
+  .island.is-resizing.is-expanded .panel { transition: none !important; }
+  .view.is-entering,
+  .view.is-entering-frame,
+  .view.is-entering-open,
+  .view.is-leaving,
+  .hd__name.is-swap,
+  .tabs__tab > span { animation: none !important; }
+  .tabs__tab:active, .segmented button:active, .snav__item:active, .pill:active { transform: none; }
+  .island.is-expanded .pill { transform: none; }
+}

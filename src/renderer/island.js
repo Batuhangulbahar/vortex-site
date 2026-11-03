@@ -250,6 +250,14 @@
   let minuteTimer = null;
   let interactive = false;
   let pillMode = 'idle';
+  // Motion (see "v0.6 motion" in island.css).
+  const SIZE_MS = 320; // the panel's glide to a new frame (--size-dur in island.css)
+  const LEAVE_MS = 110; // the old view's fade on a tab switch (.view.is-leaving, 100ms)
+  const VIEW_ORDER = [...TABS, 'settings']; // left to right, for the slide direction
+  let frameKey = null; // 'classic' | 'large' | 'settings': the frame the panel was last given
+  let resizeTimer = null;
+  let leaving = null; // the view fading out after a tab switch
+  let leaveTimer = null;
 
   const knownPending = new Set();
   const decisions = new Map(); // pending id -> 'sending' | 'failed'
@@ -1226,6 +1234,7 @@
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
     dom.island.dataset.size = islandSize();
+    syncFrame();
     // Also for shader.js; set on every render so it never stays 'true' after the music has gone.
     const song = featured();
     dom.island.dataset.playing = String(Boolean(song && song.status === 'playing'));
@@ -1456,7 +1465,7 @@
 
   function renderPanel() {
     const settings = panelView === 'settings';
-    for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== panelView;
+    for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== panelView && node !== leaving;
     dom.btnSettings.hidden = settings;
     dom.btnBack.hidden = !settings;
     dom.viewMain.classList.toggle('has-sessions', state.sessions.length > 0);
@@ -2937,8 +2946,7 @@
     const section = box.querySelector('.sgroup[data-group="' + group + '"]');
     if (!section) return;
     const top = section.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-    const still = document.documentElement.classList.contains('no-anim') ||
-      (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const still = motionOff();
     navPinned = true;
     markSettingsNav(group);
     box.scrollTo({ top: Math.max(0, top - 6), behavior: still ? 'auto' : 'smooth' });
@@ -3227,6 +3235,16 @@
       panelView = normalizeView(options.view) || contextTab();
       if (panelView !== 'settings') lastTab = panelView;
       else navPinned = false;
+      clearLeaving();
+      // Opening takes the frame at once: the open morph already grows the panel out of the notch.
+      frameKey = frameOf(panelView);
+      clearTimeout(resizeTimer);
+      dom.island.classList.remove('is-resizing');
+      // The content fades in with the panel. A view that was hidden gets no transition when it
+      // shows, so it fades in by animation instead (which also replaces a tab-switch slide left on
+      // it from before, which would replay and push it sideways).
+      for (const node of Object.values(VIEWS)) node.classList.remove('is-entering', 'is-entering-frame');
+      if (VIEWS[panelView]) VIEWS[panelView].classList.add('is-entering-open');
       dom.island.classList.add('is-expanded');
       dom.panel.setAttribute('aria-hidden', 'false');
       dom.pill.setAttribute('aria-expanded', 'true');
@@ -3244,6 +3262,7 @@
     } else {
       closeMenu();
       closePopovers();
+      clearLeaving();
       dom.island.classList.remove('is-expanded');
       dom.panel.setAttribute('aria-hidden', 'true');
       dom.pill.setAttribute('aria-expanded', 'false');
@@ -3267,6 +3286,81 @@
   function syncViewAttr() {
     dom.island.dataset.view = expanded ? (panelView === 'settings' ? 'settings' : 'expanded') : 'compact';
     dom.island.dataset.tab = panelView;
+    syncFrame();
+  }
+
+  // Smoke screenshots and the OS "reduce motion" setting skip every animation.
+  function motionOff() {
+    return document.documentElement.classList.contains('no-anim') ||
+      Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  // Settings has its own large frame; every other view uses the chosen island size.
+  function frameOf(view) {
+    return view === 'settings' ? 'settings' : islandSize();
+  }
+
+  // While the panel is open, a new frame (Settings in or out, Classic <-> Large) glides there:
+  // .is-resizing turns on the transition of --island-w / --panel-h for one glide. It stays on
+  // until the glide is over, because taking it off early would snap the panel to the end size;
+  // a second change during the glide just retargets it. A closed panel takes its frame at once.
+  // The window itself never resizes (fixed 780 x 480, see window.js), so nothing can flicker there.
+  function syncFrame() {
+    const next = frameOf(panelView);
+    if (next === frameKey) return;
+    const glide = frameKey !== null && expanded && !motionOff();
+    frameKey = next;
+    clearTimeout(resizeTimer);
+    if (!glide) {
+      dom.island.classList.remove('is-resizing'); // a closed panel (or reduced motion) just snaps
+      return;
+    }
+    dom.island.classList.add('is-resizing');
+    resizeTimer = setTimeout(() => dom.island.classList.remove('is-resizing'), SIZE_MS + 60);
+  }
+
+  // -1 when the new view sits left of the old one in the dock, 1 when right (Settings is last).
+  function slideDir(from, to) {
+    return Math.sign(VIEW_ORDER.indexOf(to) - VIEW_ORDER.indexOf(from)) || 1;
+  }
+
+  // The old view stays where it was (pinned with top / height over the new one) for one short
+  // fade, then hides. It takes no clicks or focus meanwhile.
+  function leaveView(node, dir) {
+    clearLeaving();
+    if (!node || node.hidden || motionOff()) return;
+    node.style.top = node.offsetTop + 'px';
+    node.style.height = node.offsetHeight + 'px';
+    node.style.setProperty('--leave-x', -dir * 8 + 'px');
+    node.inert = true;
+    node.classList.add('is-leaving');
+    leaving = node;
+    leaveTimer = setTimeout(clearLeaving, LEAVE_MS);
+  }
+
+  function clearLeaving() {
+    clearTimeout(leaveTimer);
+    const node = leaving;
+    if (!node) return;
+    leaving = null;
+    node.classList.remove('is-leaving');
+    node.style.removeProperty('top');
+    node.style.removeProperty('height');
+    node.style.removeProperty('--leave-x');
+    node.inert = false;
+    node.hidden = node !== VIEWS[panelView];
+  }
+
+  // Restarts the enter animation of the new view (and of the title in the top strip): a slide from
+  // the side of its tab, or, when the frame changes size too, a late fade while the panel glides.
+  function enterView(node, dir, frameChange) {
+    const title = dom.hdNameA.parentElement;
+    node.classList.remove('is-entering', 'is-entering-frame', 'is-entering-open');
+    title.classList.remove('is-swap');
+    node.style.setProperty('--enter-x', dir * 12 + 'px');
+    void node.offsetWidth; // restart the animations
+    node.classList.add(frameChange ? 'is-entering-frame' : 'is-entering');
+    title.classList.add('is-swap');
   }
 
   function showView(view) {
@@ -3274,13 +3368,16 @@
     closePopovers();
     if (next !== panelView) {
       closeMenu();
+      const prev = panelView;
+      const frameChange = frameOf(next) !== frameOf(prev);
+      const dir = slideDir(prev, next);
+      // A frame change has its own motion (the glide); the old view just goes.
+      if (expanded && !frameChange) leaveView(VIEWS[prev], dir);
+      else clearLeaving();
       panelView = next;
       if (next !== 'settings') lastTab = next;
       else navPinned = false;
-      const node = VIEWS[next];
-      node.classList.remove('is-entering');
-      void node.offsetWidth; // restart the enter animation
-      node.classList.add('is-entering');
+      enterView(VIEWS[next], dir, frameChange);
     }
     syncViewAttr();
     renderHeader(primary() ? primary().tone : 'idle');

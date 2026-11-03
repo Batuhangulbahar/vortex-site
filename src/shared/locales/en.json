@@ -345,6 +345,8 @@
   "notif.unreadMany": "{n} unread",
 
   "settings.general": "General",
+
+  "settings.sections": "Settings sections",
   "settings.weather": "Weather",
   "settings.weatherAuto": "Find my location automatically",
   "settings.weatherAutoHint": "Uses your approximate location from your internet connection",

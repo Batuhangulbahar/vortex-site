@@ -317,173 +317,210 @@
 
         <!-- Settings view -->
         <div id="viewSettings" class="view view--settings" hidden>
-          <h2 class="settings__group settings__group--first" data-i18n="settings.general">General</h2>
-          <div class="setting setting--column">
-            <div class="setting__text">
-              <span id="langLabel" class="setting__label" data-i18n="settings.language">Language</span>
-            </div>
-            <div id="langSeg" class="segmented" role="radiogroup" aria-labelledby="langLabel">
-              <button type="button" role="radio" data-lang="auto" data-i18n="settings.languageAuto">Auto</button>
-              <button type="button" role="radio" data-lang="en" data-i18n="settings.english">English</button>
-              <button type="button" role="radio" data-lang="tr" data-i18n="settings.turkish">Türkçe</button>
-            </div>
-          </div>
+          <!-- Left: the setting groups. Sticky while the right side scrolls; a click scrolls to the
+               group and the group in view is lit (island.js syncSettingsNav). -->
+          <nav id="setNav" class="snav" data-i18n-label="settings.sections">
+            <button type="button" class="snav__item" data-group="general">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.2v2.1M10 15.7v2.1M17.8 10h-2.1M4.3 10H2.2M15.5 4.5 14 6M6 14l-1.5 1.5M15.5 15.5 14 14M6 6 4.5 4.5"/></svg>
+              <span data-i18n="settings.general">General</span>
+            </button>
+            <button type="button" class="snav__item" data-group="weather">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.2 15.4h8.3a3.3 3.3 0 0 0 .3-6.6 4.6 4.6 0 0 0-8.9 1.2 2.7 2.7 0 0 0 .3 5.4z"/></svg>
+              <span data-i18n="settings.weather">Weather</span>
+            </button>
+            <button type="button" class="snav__item" data-group="notifications">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>
+              <span data-i18n="settings.pcNotificationsGroup">PC notifications</span>
+            </button>
+            <button type="button" class="snav__item" data-group="music">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
+              <span data-i18n="settings.music">Music</span>
+            </button>
+          </nav>
 
-          <div class="setting setting--column">
-            <div class="setting__text">
-              <span id="sizeLabel" class="setting__label" data-i18n="settings.islandSize">Island size</span>
-              <span class="setting__hint" data-i18n="settings.islandSizeHint"></span>
-            </div>
-            <div id="sizeSeg" class="segmented segmented--2" role="radiogroup" aria-labelledby="sizeLabel">
-              <button type="button" role="radio" data-size="classic" data-i18n="settings.sizeClassic">Classic</button>
-              <button type="button" role="radio" data-size="large" data-i18n="settings.sizeLarge">Large</button>
-            </div>
-          </div>
+          <!-- Right: each group is a heading over one rounded card of rows. -->
+          <div class="sbody">
+            <section class="sgroup" data-group="general">
+              <h2 id="setGeneral" class="settings__group settings__group--first" data-i18n="settings.general">General</h2>
+              <div class="sgroup__card">
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="langLabel" class="setting__label" data-i18n="settings.language">Language</span>
+                  </div>
+                  <div id="langSeg" class="segmented" role="radiogroup" aria-labelledby="langLabel">
+                    <button type="button" role="radio" data-lang="auto" data-i18n="settings.languageAuto">Auto</button>
+                    <button type="button" role="radio" data-lang="en" data-i18n="settings.english">English</button>
+                    <button type="button" role="radio" data-lang="tr" data-i18n="settings.turkish">Türkçe</button>
+                  </div>
+                </div>
 
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.sound">Sound</span>
-              <span class="setting__hint" data-i18n="settings.soundHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="sound" data-i18n-label="settings.sound"><span class="switch__knob"></span></button>
-          </div>
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="sizeLabel" class="setting__label" data-i18n="settings.islandSize">Island size</span>
+                    <span class="setting__hint" data-i18n="settings.islandSizeHint"></span>
+                  </div>
+                  <div id="sizeSeg" class="segmented segmented--2" role="radiogroup" aria-labelledby="sizeLabel">
+                    <button type="button" role="radio" data-size="classic" data-i18n="settings.sizeClassic">Classic</button>
+                    <button type="button" role="radio" data-size="large" data-i18n="settings.sizeLarge">Large</button>
+                  </div>
+                </div>
 
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.effects">Effects</span>
-              <span class="setting__hint" data-i18n="settings.effectsHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="effects" data-i18n-label="settings.effects"><span class="switch__knob"></span></button>
-          </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.sound">Sound</span>
+                    <span class="setting__hint" data-i18n="settings.soundHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="sound" data-i18n-label="settings.sound"><span class="switch__knob"></span></button>
+                </div>
 
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.notifications">Windows notifications</span>
-              <span class="setting__hint" data-i18n="settings.notificationsHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="notifications" data-i18n-label="settings.notifications"><span class="switch__knob"></span></button>
-          </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.effects">Effects</span>
+                    <span class="setting__hint" data-i18n="settings.effectsHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="effects" data-i18n-label="settings.effects"><span class="switch__knob"></span></button>
+                </div>
 
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.answerPermissions">Answer permissions here</span>
-              <span class="setting__hint" data-i18n="settings.answerPermissionsHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="answerPermissions" data-i18n-label="settings.answerPermissions"><span class="switch__knob"></span></button>
-          </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.notifications">Windows notifications</span>
+                    <span class="setting__hint" data-i18n="settings.notificationsHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="notifications" data-i18n-label="settings.notifications"><span class="switch__knob"></span></button>
+                </div>
 
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.launchAtLogin">Launch at login</span>
-              <span class="setting__hint" data-i18n="settings.launchAtLoginHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="launchAtLogin" data-i18n-label="settings.launchAtLogin"><span class="switch__knob"></span></button>
-          </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.answerPermissions">Answer permissions here</span>
+                    <span class="setting__hint" data-i18n="settings.answerPermissionsHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="answerPermissions" data-i18n-label="settings.answerPermissions"><span class="switch__knob"></span></button>
+                </div>
 
-          <div class="setting setting--connection">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.connection">Claude Code</span>
-              <span id="connStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="connText"></span></span>
-              <span id="connError" class="setting__error" hidden></span>
-            </div>
-            <div class="setting__actions">
-              <button id="btnConnUpdate" type="button" class="btn btn--small" data-i18n="settings.update" hidden>Update</button>
-              <button id="btnConn" type="button" class="btn btn--small"></button>
-            </div>
-          </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.launchAtLogin">Launch at login</span>
+                    <span class="setting__hint" data-i18n="settings.launchAtLoginHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="launchAtLogin" data-i18n-label="settings.launchAtLogin"><span class="switch__knob"></span></button>
+                </div>
 
-          <div class="setting setting--muted">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.shortcut">Shortcut</span>
-              <span id="shortcutHint" class="setting__hint"></span>
-            </div>
-            <kbd id="shortcutKey" class="kbd"></kbd>
-          </div>
+                <div class="setting setting--connection">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.connection">Claude Code</span>
+                    <span id="connStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="connText"></span></span>
+                    <span id="connError" class="setting__error" hidden></span>
+                  </div>
+                  <div class="setting__actions">
+                    <button id="btnConnUpdate" type="button" class="btn btn--small" data-i18n="settings.update" hidden>Update</button>
+                    <button id="btnConn" type="button" class="btn btn--small"></button>
+                  </div>
+                </div>
 
-          <!-- Weather -->
-          <h2 id="setWeather" class="settings__group" data-i18n="settings.weather">Weather</h2>
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.weatherAuto">Find my location automatically</span>
-              <span class="setting__hint" data-i18n="settings.weatherAutoHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="weatherAutoLocation" data-i18n-label="settings.weatherAuto"><span class="switch__knob"></span></button>
-          </div>
-          <div class="setting setting--column">
-            <div class="setting__inline">
-              <div class="setting__text">
-                <span class="setting__label" data-i18n="settings.city">City</span>
-                <span id="cityCurrent" class="setting__hint"></span>
+                <div class="setting setting--muted">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.shortcut">Shortcut</span>
+                    <span id="shortcutHint" class="setting__hint"></span>
+                  </div>
+                  <kbd id="shortcutKey" class="kbd"></kbd>
+                </div>
               </div>
-              <button id="cityClear" class="btn btn--small" type="button" data-i18n="settings.cityClear" hidden>Clear</button>
-            </div>
-            <form id="cityForm" class="search search--compact" autocomplete="off">
-              <svg class="search__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM9.6 10.1l3 3"/></svg>
-              <input id="cityInput" class="input search__input" type="search" maxlength="80" spellcheck="false">
-              <button class="btn btn--small" type="submit" data-i18n="settings.citySearch">Search</button>
-            </form>
-            <p id="cityStatus" class="search__status" role="status" hidden></p>
-            <ul id="cityResults" class="places"></ul>
-          </div>
+            </section>
 
-          <!-- PC notifications -->
-          <h2 id="setNotifications" class="settings__group" data-i18n="settings.pcNotificationsGroup">PC notifications</h2>
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.pcNotifications">Show PC notifications</span>
-              <span class="setting__hint" data-i18n="settings.pcNotificationsHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="pcNotifications" data-i18n-label="settings.pcNotifications"><span class="switch__knob"></span></button>
-          </div>
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.notificationContent">Show message content</span>
-              <span class="setting__hint" data-i18n="settings.notificationContentHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="notificationContent" data-i18n-label="settings.notificationContent"><span class="switch__knob"></span></button>
-          </div>
-          <div class="setting">
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="notif.dnd">Do not disturb</span>
-              <span class="setting__hint" data-i18n="settings.dndHint"></span>
-            </div>
-            <button type="button" class="switch" role="switch" data-setting="doNotDisturb" data-i18n-label="notif.dnd"><span class="switch__knob"></span></button>
-          </div>
-          <div id="mutedRow" class="setting setting--column" hidden>
-            <div class="setting__text">
-              <span class="setting__label" data-i18n="settings.mutedApps">Muted apps</span>
-              <span class="setting__hint" data-i18n="settings.mutedAppsHint"></span>
-            </div>
-            <div id="mutedList" class="chips"></div>
-          </div>
+            <section class="sgroup" data-group="weather">
+              <h2 id="setWeather" class="settings__group" data-i18n="settings.weather">Weather</h2>
+              <div class="sgroup__card">
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.weatherAuto">Find my location automatically</span>
+                    <span class="setting__hint" data-i18n="settings.weatherAutoHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="weatherAutoLocation" data-i18n-label="settings.weatherAuto"><span class="switch__knob"></span></button>
+                </div>
+                <div class="setting setting--column">
+                  <div class="setting__inline">
+                    <div class="setting__text">
+                      <span class="setting__label" data-i18n="settings.city">City</span>
+                      <span id="cityCurrent" class="setting__hint"></span>
+                    </div>
+                    <button id="cityClear" class="btn btn--small" type="button" data-i18n="settings.cityClear" hidden>Clear</button>
+                  </div>
+                  <form id="cityForm" class="search search--compact" autocomplete="off">
+                    <svg class="search__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM9.6 10.1l3 3"/></svg>
+                    <input id="cityInput" class="input search__input" type="search" maxlength="80" spellcheck="false">
+                    <button class="btn btn--small" type="submit" data-i18n="settings.citySearch">Search</button>
+                  </form>
+                  <p id="cityStatus" class="search__status" role="status" hidden></p>
+                  <ul id="cityResults" class="places"></ul>
+                </div>
+              </div>
+            </section>
 
-          <!-- Music -->
-          <h2 id="setMusic" class="settings__group" data-i18n="settings.music">Music</h2>
-          <div class="setting setting--column">
-            <div class="setting__inline">
-              <div class="setting__text">
-                <span class="setting__label" data-i18n="music.ytm">YouTube Music</span>
-                <span id="setYtmStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setYtmText"></span></span>
+            <section class="sgroup" data-group="notifications">
+              <h2 id="setNotifications" class="settings__group" data-i18n="settings.pcNotificationsGroup">PC notifications</h2>
+              <div class="sgroup__card">
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.pcNotifications">Show PC notifications</span>
+                    <span class="setting__hint" data-i18n="settings.pcNotificationsHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="pcNotifications" data-i18n-label="settings.pcNotifications"><span class="switch__knob"></span></button>
+                </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.notificationContent">Show message content</span>
+                    <span class="setting__hint" data-i18n="settings.notificationContentHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="notificationContent" data-i18n-label="settings.notificationContent"><span class="switch__knob"></span></button>
+                </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="notif.dnd">Do not disturb</span>
+                    <span class="setting__hint" data-i18n="settings.dndHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="doNotDisturb" data-i18n-label="notif.dnd"><span class="switch__knob"></span></button>
+                </div>
+                <div id="mutedRow" class="setting setting--column" hidden>
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.mutedApps">Muted apps</span>
+                    <span class="setting__hint" data-i18n="settings.mutedAppsHint"></span>
+                  </div>
+                  <div id="mutedList" class="chips"></div>
+                </div>
               </div>
-              <button id="setYtmConnect" class="btn btn--small" type="button" data-i18n="music.connect">Connect</button>
-            </div>
-            <p id="setYtmGuide" class="svc__guide"></p>
-          </div>
-          <div class="setting setting--column">
-            <div class="setting__inline">
-              <div class="setting__text">
-                <span class="setting__label" data-i18n="music.spotify">Spotify</span>
-                <span id="setSpStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setSpText"></span></span>
+            </section>
+
+            <section class="sgroup" data-group="music">
+              <h2 id="setMusic" class="settings__group" data-i18n="settings.music">Music</h2>
+              <div class="sgroup__card">
+                <div class="setting setting--column">
+                  <div class="setting__inline">
+                    <div class="setting__text">
+                      <span class="setting__label" data-i18n="music.ytm">YouTube Music</span>
+                      <span id="setYtmStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setYtmText"></span></span>
+                    </div>
+                    <button id="setYtmConnect" class="btn btn--small" type="button" data-i18n="music.connect">Connect</button>
+                  </div>
+                  <p id="setYtmGuide" class="svc__guide"></p>
+                </div>
+                <div class="setting setting--column">
+                  <div class="setting__inline">
+                    <div class="setting__text">
+                      <span class="setting__label" data-i18n="music.spotify">Spotify</span>
+                      <span id="setSpStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="setSpText"></span></span>
+                    </div>
+                    <button id="setSpConnect" class="btn btn--small" type="button"></button>
+                  </div>
+                  <form id="spIdForm" class="search search--compact" autocomplete="off">
+                    <input id="spIdInput" class="input search__input input--mono" type="text" maxlength="64" spellcheck="false" data-i18n-label="settings.spotifyClientId">
+                    <button class="btn btn--small" type="submit" data-i18n="settings.save">Save</button>
+                  </form>
+                  <span id="spIdHint" class="setting__hint"></span>
+                  <ol id="setSpGuide" class="svc__steps"></ol>
+                  <p id="setSpError" class="setting__error svc__error" hidden></p>
+                </div>
               </div>
-              <button id="setSpConnect" class="btn btn--small" type="button"></button>
-            </div>
-            <form id="spIdForm" class="search search--compact" autocomplete="off">
-              <input id="spIdInput" class="input search__input input--mono" type="text" maxlength="64" spellcheck="false" data-i18n-label="settings.spotifyClientId">
-              <button class="btn btn--small" type="submit" data-i18n="settings.save">Save</button>
-            </form>
-            <span id="spIdHint" class="setting__hint"></span>
-            <ol id="setSpGuide" class="svc__steps"></ol>
-            <p id="setSpError" class="setting__error svc__error" hidden></p>
+            </section>
           </div>
         </div>
 

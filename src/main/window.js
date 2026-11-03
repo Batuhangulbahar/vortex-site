@@ -4,9 +4,11 @@
 const path = require('node:path');
 const electron = require('electron');
 
-// The open panel is 476 x 194 (Classic) or 560 x 218 (Large); the extra room is for its shadow and the notch flares.
-const WIDTH = 640;
-const HEIGHT = 280;
+// The open panel is 476 x 194 (Classic) or 560 x 218 (Large), and Settings opens at 700 x 420 in
+// both sizes; the extra room is for its shadow and the notch flares. The window never resizes:
+// everything outside the pill/panel is transparent and click-through (see island.js syncInteractive).
+const WIDTH = 780;
+const HEIGHT = 480;
 
 // Pure: top-center of a work area, in DIP.
 function computeBounds(workArea, width = WIDTH, height = HEIGHT) {

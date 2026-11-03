@@ -345,6 +345,8 @@
   "notif.unreadMany": "{n} okunmamış",
 
   "settings.general": "Genel",
+
+  "settings.sections": "Ayar bölümleri",
   "settings.weather": "Hava durumu",
   "settings.weatherAuto": "Konumumu otomatik bul",
   "settings.weatherAutoHint": "İnternet bağlantından yaklaşık konumunu kullanır",

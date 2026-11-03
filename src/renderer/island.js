@@ -107,6 +107,7 @@
     drawerPhone: $('drawerPhone'),
     drawerPhoneMini: $('drawerPhoneMini'),
     viewSettings: $('viewSettings'),
+    setNav: $('setNav'),
     claudeStrip: $('claudeStrip'),
     secPermissions: $('secPermissions'),
     permList: $('permList'),
@@ -1442,6 +1443,7 @@
     renderVolumeCards();
     if (settings) {
       renderSettings();
+      if (!navPinned) syncSettingsNav();
       return;
     }
     const view = VIEWS[panelView];
@@ -2879,6 +2881,47 @@
     return state.settings && state.settings.islandSize === 'large' ? 'large' : 'classic';
   }
 
+  // ---------- settings: group list ----------
+
+  // The list on the left of Settings lights the group in view. A click on it scrolls there and
+  // keeps that entry lit (pinned) until the user scrolls the view themselves.
+  let navPinned = false;
+  let navFrame = 0;
+
+  function markSettingsNav(group) {
+    for (const b of dom.setNav.querySelectorAll('[data-group]')) {
+      if (b.dataset.group === group) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    }
+  }
+
+  // The group in view: the last one whose top has reached the top of the view, or the last group
+  // once the view is scrolled to its end (a short last group never reaches the top).
+  function syncSettingsNav() {
+    navFrame = 0;
+    if (panelView !== 'settings' || navPinned) return;
+    const box = dom.viewSettings;
+    const groups = box.querySelectorAll('.sgroup');
+    if (!groups.length) return;
+    const limit = box.getBoundingClientRect().top + 48;
+    let current = groups[0];
+    for (const g of groups) if (g.getBoundingClientRect().top <= limit) current = g;
+    if (box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) current = groups[groups.length - 1];
+    markSettingsNav(current.dataset.group);
+  }
+
+  function goToSettingsGroup(group) {
+    const box = dom.viewSettings;
+    const section = box.querySelector('.sgroup[data-group="' + group + '"]');
+    if (!section) return;
+    const top = section.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    const still = document.documentElement.classList.contains('no-anim') ||
+      (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    navPinned = true;
+    markSettingsNav(group);
+    box.scrollTo({ top: Math.max(0, top - 6), behavior: still ? 'auto' : 'smooth' });
+  }
+
   // ---------- render: settings ----------
 
   function renderSwitches() {
@@ -3144,6 +3187,7 @@
       panelArmedAt = performance.now() + ARM_MS;
       panelView = normalizeView(options.view) || contextTab();
       if (panelView !== 'settings') lastTab = panelView;
+      else navPinned = false;
       dom.island.classList.add('is-expanded');
       dom.panel.setAttribute('aria-hidden', 'false');
       dom.pill.setAttribute('aria-expanded', 'true');
@@ -3170,6 +3214,7 @@
       setTimeout(() => {
         if (!expanded && panelView === 'settings') {
           panelView = lastTab;
+          syncViewAttr(); // data-tab keeps the large Settings frame only while the panel closes
           renderHeader(dom.island.dataset.tone);
         }
       }, 300);
@@ -3192,6 +3237,7 @@
       closeMenu();
       panelView = next;
       if (next !== 'settings') lastTab = next;
+      else navPinned = false;
       const node = VIEWS[next];
       node.classList.remove('is-entering');
       void node.offsetWidth; // restart the enter animation
@@ -3282,6 +3328,22 @@
   function bindEvents() {
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
+
+    // Settings group list: click scrolls to the group; scrolling lights the group in view.
+    dom.setNav.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-group]');
+      if (b) goToSettingsGroup(b.dataset.group);
+    });
+    dom.viewSettings.addEventListener('scroll', () => {
+      if (!navFrame) navFrame = requestAnimationFrame(syncSettingsNav);
+    }, { passive: true });
+    const unpinNav = (e) => {
+      if (e && e.target && dom.setNav.contains(e.target)) return;
+      navPinned = false;
+    };
+    dom.viewSettings.addEventListener('wheel', unpinNav, { passive: true });
+    dom.viewSettings.addEventListener('pointerdown', unpinNav);
+    dom.viewSettings.addEventListener('keydown', unpinNav);
 
     // Real use of the panel keeps it open. Answering a request does not: an island that opened
     // itself for that request closes again once nothing is pending.

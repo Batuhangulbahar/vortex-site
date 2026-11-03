@@ -1,4 +1,4 @@
-/* Vortex island. The window is a fixed 640x280 transparent canvas; the island sits top-center.
+/* Vortex island. The window is a fixed 780x480 transparent canvas; the island sits top-center.
    Only the pill (compact) or the panel (expanded) take pointer events; the rest is click-through. */
 
 :root {
@@ -3404,120 +3404,122 @@ button.hchip:hover,
    Island sizes. "Large" is the 560 x 218 panel defined above; "Classic"
    (the default, data-size="classic" on .island) is smaller and narrower:
    476 x 194, with tighter paddings, smaller art and slightly smaller type
-   so every view still fits without clipping.
+   so every view still fits without clipping. Settings is not part of
+   either size: it opens in its own large frame (next section), so the
+   Classic rules skip it (:not([data-tab="settings"])).
    (Overrides the rules above.)
    ===================================================================== */
 
-.island[data-size="classic"] {
+.island[data-size="classic"]:not([data-tab="settings"]) {
   --island-w: 476px;
   --panel-h: 194px;
 }
-.island[data-size="classic"] .panel { border-radius: 0 0 26px 26px; }
-.island[data-size="classic"].is-expanded .panel { clip-path: inset(0 0 0 0 round 0 0 26px 26px); }
+.island[data-size="classic"]:not([data-tab="settings"]) .panel { border-radius: 0 0 26px 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]).is-expanded .panel { clip-path: inset(0 0 0 0 round 0 0 26px 26px); }
 
 /* Top strip and bottom strip: 4px shorter each. */
-.island[data-size="classic"] .panel__header { height: 34px; gap: 8px; padding: 5px 10px 0 15px; }
-.island[data-size="classic"] .panel__lumo { width: 20px; height: 20px; }
-.island[data-size="classic"] .hd__name { font-size: 13.5px; }
-.island[data-size="classic"] .hd__clock { gap: 5px; font-size: 12px; }
-.island[data-size="classic"] .hd__time { font-size: 12.5px; }
-.island[data-size="classic"] .hchip { max-width: 124px; height: 23px; padding: 0 9px; font-size: 11px; }
-.island[data-size="classic"] .hchip--icon { width: 26px; padding: 0; }
-.island[data-size="classic"] .hchip--static { padding: 0 4px 0 8px; }
-.island[data-size="classic"] .icon-btn--hd { width: 26px; height: 26px; }
-.island[data-size="classic"] .hd__menu { top: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .panel__header { height: 34px; gap: 8px; padding: 5px 10px 0 15px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .panel__lumo { width: 20px; height: 20px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hd__name { font-size: 13.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hd__clock { gap: 5px; font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hd__time { font-size: 12.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hchip { max-width: 124px; height: 23px; padding: 0 9px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hchip--icon { width: 26px; padding: 0; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hchip--static { padding: 0 4px 0 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .icon-btn--hd { width: 26px; height: 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hd__menu { top: 30px; }
 
-.island[data-size="classic"] .dock { height: 34px; margin: 0 12px; padding: 2px 0 6px; }
-.island[data-size="classic"] .dock .tabs { gap: 3px; }
-.island[data-size="classic"] .dock .tabs__tab { height: 24px; min-width: 30px; padding: 0 7px; border-radius: 12px; }
-.island[data-size="classic"] .dock .tabs__tab[aria-selected="true"] { padding: 0 11px 0 9px; }
-.island[data-size="classic"] .dock__vol { top: 1px; width: 26px; height: 26px; }
-.island[data-size="classic"] .volpop { bottom: 34px; width: 230px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock { height: 34px; margin: 0 12px; padding: 2px 0 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs { gap: 3px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab { height: 24px; min-width: 30px; padding: 0 7px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab[aria-selected="true"] { padding: 0 11px 0 9px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock__vol { top: 1px; width: 26px; height: 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .volpop { bottom: 34px; width: 230px; }
 
-.island[data-size="classic"] .view { padding: 2px 12px 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view { padding: 2px 12px 5px; }
 
 /* Home: a narrower weather tile; the side column keeps the player and two notifications. */
-.island[data-size="classic"] .view--home { grid-template-columns: 184px minmax(0, 1fr); gap: 6px 8px; }
-.island[data-size="classic"] .hero { min-height: 112px; padding: 7px 9px 7px 10px; border-radius: 16px; }
-.island[data-size="classic"] .hero__wx { gap: 6px; }
-.island[data-size="classic"] .hero__wx-icon { width: 32px; height: 32px; }
-.island[data-size="classic"] .hero__wx-temp { font-size: 19px; }
-.island[data-size="classic"] .hero__wx-cond { max-width: 128px; font-size: 11px; }
-.island[data-size="classic"] .hero__meta { margin-top: 2px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.island[data-size="classic"] .hero__note { margin-top: 4px; font-size: 11px; }
-.island[data-size="classic"] .forecast { gap: 4px; padding-top: 4px; }
-.island[data-size="classic"] .forecast__day { padding: 2px 1px 3px; border-radius: 9px; }
-.island[data-size="classic"] .forecast__name { font-size: 10px; }
-.island[data-size="classic"] .forecast__icon { width: 18px; height: 18px; }
-.island[data-size="classic"] .forecast__max { font-size: 10.5px; }
-.island[data-size="classic"] .forecast__min { font-size: 9.5px; }
-.island[data-size="classic"] .home__side { gap: 4px; }
-.island[data-size="classic"] .home__side .mini { gap: 8px; padding: 4px 6px 4px 4px; border-radius: 12px; }
-.island[data-size="classic"] .home__side .mini__art { width: 30px; height: 30px; border-radius: 7px; }
-.island[data-size="classic"] .home__side .mini__title { font-size: 12px; }
-.island[data-size="classic"] .home__side .mini__artist { font-size: 10.5px; }
-.island[data-size="classic"] .home__side .round-btn { width: 26px; height: 26px; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__hit { gap: 7px; padding: 3px 4px; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__icon { width: 20px; height: 20px; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__line { font-size: 11.5px; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__line .nitem__title { font-size: 11.5px; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__line .nitem__body { font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--home { grid-template-columns: 184px minmax(0, 1fr); gap: 6px 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero { min-height: 112px; padding: 7px 9px 7px 10px; border-radius: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx { gap: 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-icon { width: 32px; height: 32px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-temp { font-size: 19px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-cond { max-width: 128px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__meta { margin-top: 2px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__note { margin-top: 4px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast { gap: 4px; padding-top: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__day { padding: 2px 1px 3px; border-radius: 9px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__name { font-size: 10px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__icon { width: 18px; height: 18px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__max { font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__min { font-size: 9.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side { gap: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini { gap: 8px; padding: 4px 6px 4px 4px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__art { width: 30px; height: 30px; border-radius: 7px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__title { font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__artist { font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .round-btn { width: 26px; height: 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__hit { gap: 7px; padding: 3px 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__icon { width: 20px; height: 20px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__line { font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__line .nitem__title { font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__line .nitem__body { font-size: 11px; }
 /* The row is narrower: the app name stays whole and the time goes (the Notifications tab has it). */
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__head { flex: none; max-width: 38%; }
-.island[data-size="classic"] .home__notifs .nlist--compact .nitem__time { display: none; }
-.island[data-size="classic"] .forecast__day { padding-bottom: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__head { flex: none; max-width: 38%; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__time { display: none; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__day { padding-bottom: 4px; }
 
 /* Notifications */
-.island[data-size="classic"] .view--notifications .nitem__hit { gap: 9px; padding: 3px 4px 3px 8px; }
-.island[data-size="classic"] .view--notifications .nitem__icon { width: 24px; height: 24px; }
-.island[data-size="classic"] .nitem__line { font-size: 12px; }
-.island[data-size="classic"] .nitem__line .nitem__body { font-size: 11.5px; }
-.island[data-size="classic"] .nempty { padding: 14px 0 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--notifications .nitem__hit { gap: 9px; padding: 3px 4px 3px 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--notifications .nitem__icon { width: 24px; height: 24px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .nitem__line { font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .nitem__line .nitem__body { font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .nempty { padding: 14px 0 6px; }
 
 /* Claude: narrower session cards (the strip still scrolls sideways). */
-.island[data-size="classic"] .cstrip { gap: 6px; min-height: 110px; }
-.island[data-size="classic"] .card--session { flex-basis: 212px; padding: 8px 10px; border-radius: 16px; }
-.island[data-size="classic"] .card--session .session__prompt { margin-top: 3px; font-size: 11.5px; }
-.island[data-size="classic"] .card--session .session__activity,
-.island[data-size="classic"] .card--session .session__message { margin-top: 4px; font-size: 11px; }
-.island[data-size="classic"] .card--session .recent li { font-size: 10.5px; }
-.island[data-size="classic"] .card--session .session__footer { margin-top: 4px; }
-.island[data-size="classic"] .recent-card { flex-basis: 200px; padding: 7px 9px 5px; border-radius: 16px; }
-.island[data-size="classic"] .view--main.has-sessions .recent-card { flex-basis: 200px; }
-.island[data-size="classic"] .recent-card .history { max-height: 86px; }
-.island[data-size="classic"] .cstrip > .empty { grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
-.island[data-size="classic"] .empty__lumo { width: 44px; height: 44px; }
-.island[data-size="classic"] .empty__title { font-size: 13.5px; }
-.island[data-size="classic"] .empty__hint { margin-bottom: 6px; font-size: 11.5px; }
-.island[data-size="classic"] .empty .btn { height: 26px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .cstrip { gap: 6px; min-height: 110px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session { flex-basis: 212px; padding: 8px 10px; border-radius: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session .session__prompt { margin-top: 3px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session .session__activity,
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session .session__message { margin-top: 4px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session .recent li { font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session .session__footer { margin-top: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .recent-card { flex-basis: 200px; padding: 7px 9px 5px; border-radius: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-sessions .recent-card { flex-basis: 200px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .recent-card .history { max-height: 86px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .cstrip > .empty { grid-template-columns: 44px minmax(0, 1fr); column-gap: 10px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .empty__lumo { width: 44px; height: 44px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .empty__title { font-size: 13.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .empty__hint { margin-bottom: 6px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .empty .btn { height: 26px; font-size: 11.5px; }
 
 /* Permission card: tighter rows so the one-line session cards still fit under it. */
-.island[data-size="classic"] .view > .section--perm { margin-bottom: 6px; }
-.island[data-size="classic"] .card--perm { padding: 6px 10px 12px; border-radius: 16px; }
-.island[data-size="classic"] .card--perm .perm__kind,
-.island[data-size="classic"] .card--perm .perm__time { margin-top: 0; font-size: 11px; }
-.island[data-size="classic"] .card--perm .code { margin-top: 4px; max-height: 34px; padding: 4px 8px; }
-.island[data-size="classic"] .card--perm .btn { min-width: 64px; height: 26px; }
-.island[data-size="classic"] .card--perm .perm__bar { bottom: 5px; }
-.island[data-size="classic"] .view--main.has-perm .cstrip { min-height: 0; }
-.island[data-size="classic"] .view--main.has-perm .card--session { padding: 5px 10px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view > .section--perm { margin-bottom: 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm { padding: 6px 10px 12px; border-radius: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm .perm__kind,
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm .perm__time { margin-top: 0; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm .code { margin-top: 4px; max-height: 34px; padding: 4px 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm .btn { min-width: 64px; height: 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--perm .perm__bar { bottom: 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-perm .cstrip { min-height: 0; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-perm .card--session { padding: 5px 10px; border-radius: 12px; }
 
 /* Music: smaller cover and title; the control row stays on the bottom edge. */
-.island[data-size="classic"] .view--music { padding: 2px 14px 4px; }
-.island[data-size="classic"] .np__main { gap: 11px; }
-.island[data-size="classic"] .view--music .np__art { width: 50px; height: 50px; border-radius: 12px; }
-.island[data-size="classic"] .view--music .np__ph svg { width: 19px; height: 19px; }
-.island[data-size="classic"] .view--music .np__title { font-size: 14.5px; }
-.island[data-size="classic"] .view--music .np__artist { font-size: 12px; }
-.island[data-size="classic"] .view--music .np__progress { gap: 8px; margin-top: 5px; }
-.island[data-size="classic"] .np__bar { gap: 6px; padding-top: 4px; }
-.island[data-size="classic"] .np__bar-start { gap: 5px; }
-.island[data-size="classic"] .mchip { max-width: 124px; height: 24px; padding: 0 9px; font-size: 11.5px; }
-.island[data-size="classic"] .mchip--src { max-width: 140px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music { padding: 2px 14px 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .np__main { gap: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__art { width: 50px; height: 50px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__ph svg { width: 19px; height: 19px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__title { font-size: 14.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__artist { font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__progress { gap: 8px; margin-top: 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .np__bar { gap: 6px; padding-top: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .np__bar-start { gap: 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .mchip { max-width: 124px; height: 24px; padding: 0 9px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .mchip--src { max-width: 140px; }
 /* Search becomes a round icon button, so the source chip keeps its whole name
    ("YouTube Music"); the label stays for screen readers. */
-.island[data-size="classic"] #npSearch { position: relative; justify-content: center; width: 26px; padding: 0; border-radius: 13px; }
-.island[data-size="classic"] #npSearch > span {
+.island[data-size="classic"]:not([data-tab="settings"]) #npSearch { position: relative; justify-content: center; width: 26px; padding: 0; border-radius: 13px; }
+.island[data-size="classic"]:not([data-tab="settings"]) #npSearch > span {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -3525,41 +3527,136 @@ button.hchip:hover,
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.island[data-size="classic"] .view--music .np__controls { gap: 6px; }
-.island[data-size="classic"] .np__toggle { width: 28px; height: 28px; }
-.island[data-size="classic"] .search--music { height: 30px; }
-.island[data-size="classic"] .search--music .btn--small { height: 24px; padding: 0 9px; }
-.island[data-size="classic"] .segmented--src button { padding: 0 6px; font-size: 10.5px; }
-.island[data-size="classic"] .view--music .search__status { margin-top: 6px; font-size: 11.5px; }
-.island[data-size="classic"] .view--music .result { padding: 2px 6px 2px 3px; }
-.island[data-size="classic"] .view--music .result__thumb { width: 24px; height: 24px; }
-.island[data-size="classic"] .view--music .result__title { font-size: 12px; }
-.island[data-size="classic"] .view--music .result__artist { font-size: 11px; }
-.island[data-size="classic"] .src-menu { min-width: 216px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .np__controls { gap: 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .np__toggle { width: 28px; height: 28px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .search--music { height: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .search--music .btn--small { height: 24px; padding: 0 9px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .segmented--src button { padding: 0 6px; font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .search__status { margin-top: 6px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .result { padding: 2px 6px 2px 3px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .result__thumb { width: 24px; height: 24px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .result__title { font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--music .result__artist { font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .src-menu { min-width: 216px; }
 
 /* Drawer */
-.island[data-size="classic"] .view--drawer { padding: 2px 16px 4px; }
-.island[data-size="classic"] .drawer { gap: 16px; }
-.island[data-size="classic"] .drawer__drop { width: 62px; height: 62px; border-radius: 19px; }
-.island[data-size="classic"] .drawer__drop svg { width: 30px; height: 30px; }
-.island[data-size="classic"] .drawer__title { font-size: 15.5px; }
-.island[data-size="classic"] .drawer__hint { font-size: 11.5px; }
-.island[data-size="classic"] .drawer__phone { height: 26px; margin-top: 8px; padding: 0 11px 0 9px; font-size: 11.5px; }
-.island[data-size="classic"] .view--drawer.has-files .drawer { gap: 8px; }
-.island[data-size="classic"] .view--drawer.has-files .drawer__drop { width: 50px; height: 76px; border-radius: 14px; }
-.island[data-size="classic"] .view--drawer.has-files .drawer__drop svg { width: 24px; height: 24px; }
-.island[data-size="classic"] .view--drawer.has-files .drawer__list { gap: 6px; }
-.island[data-size="classic"] .dtile { width: 84px; }
-.island[data-size="classic"] .dtile__hit { height: 76px; padding: 7px 6px 6px; border-radius: 12px; }
-.island[data-size="classic"] .dtile__icon { width: 30px; height: 30px; margin-bottom: 2px; }
-.island[data-size="classic"] .dtile__img,
-.island[data-size="classic"] .dtile__icon svg { width: 28px; height: 28px; }
-.island[data-size="classic"] .dtile__ext { width: 24px; height: 30px; }
-.island[data-size="classic"] .dtile__name { font-size: 11px; }
-.island[data-size="classic"] .dtile__meta { font-size: 10px; }
-.island[data-size="classic"] .view--drawer.has-files .drawer__foot { height: 24px; margin-top: 4px; font-size: 11px; }
-.island[data-size="classic"] .drawer__phone--mini { height: 22px; margin-top: 0; padding: 0 9px 0 7px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer { padding: 2px 16px 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer { gap: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__drop { width: 62px; height: 62px; border-radius: 19px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__drop svg { width: 30px; height: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__title { font-size: 15.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__hint { font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__phone { height: 26px; margin-top: 8px; padding: 0 11px 0 9px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer { gap: 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer__drop { width: 50px; height: 76px; border-radius: 14px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer__drop svg { width: 24px; height: 24px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer__list { gap: 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile { width: 84px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__hit { height: 76px; padding: 7px 6px 6px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__icon { width: 30px; height: 30px; margin-bottom: 2px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__img,
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__icon svg { width: 28px; height: 28px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__ext { width: 24px; height: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__name { font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__meta { font-size: 10px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer__foot { height: 24px; margin-top: 4px; font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .drawer__phone--mini { height: 22px; margin-top: 0; padding: 0 9px 0 7px; font-size: 11px; }
 
-/* Settings keeps scrolling inside the panel. */
-.island[data-size="classic"] .view--settings .setting { padding: 6px 4px; }
-.island[data-size="classic"] .view--settings .setting__hint { font-size: 11px; }
+
+/* =====================================================================
+   Settings: a large panel (700 x 420) in both island sizes; leaving
+   Settings returns to the chosen size. The group list sits on the left
+   (sticky); the groups are headings over rounded cards on the right.
+   The whole view still scrolls when the content is taller.
+   The window (src/main/window.js) is 780 x 480 so this frame and its
+   shadow fit.
+   (Overrides the rules above.)
+   ===================================================================== */
+
+.island[data-tab="settings"] {
+  --island-w: 700px;
+  --panel-h: 420px;
+}
+.island[data-tab="settings"] .panel { border-radius: 0 0 30px 30px; }
+.island[data-tab="settings"].is-expanded .panel { clip-path: inset(0 0 0 0 round 0 0 30px 30px); }
+
+.view--settings {
+  display: grid;
+  grid-template-columns: 172px minmax(0, 1fr);
+  align-items: start;
+  column-gap: 18px;
+  padding: 8px 14px 22px 16px;
+}
+
+/* Group list */
+.snav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 23px; /* lines the first entry up with the first card */
+}
+.snav__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+.snav__item svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.snav__item:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
+.snav__item:active { background: rgba(255, 255, 255, 0.09); }
+.snav__item[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+  color: var(--text);
+}
+.snav__item[aria-current="true"] svg { color: var(--accent); }
+.snav__item:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.55); outline-offset: -2px; }
+
+/* Groups: a heading over one card of rows */
+.sbody { min-width: 0; }
+.sgroup + .sgroup { margin-top: 18px; }
+.view--settings .sgroup .settings__group {
+  margin: 0 6px 7px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.sgroup__card {
+  padding: 2px 16px;
+  border-radius: 18px;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+}
+
+/* Roomier rows than the old in-panel list */
+.view--settings .sgroup__card .setting { gap: 16px; padding: 12px 0; }
+.view--settings .sgroup__card .setting--column { gap: 9px; }
+.view--settings .setting__label { font-size: 13.5px; }
+.view--settings .setting__hint { font-size: 12px; line-height: 1.4; }
+.view--settings .segmented button { height: 30px; font-size: 12.5px; }
+.view--settings .svc__guide,
+.view--settings .svc__steps { margin-top: -2px; font-size: 12px; }

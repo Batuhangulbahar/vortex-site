@@ -110,7 +110,7 @@
   "settings.english": "English",
   "settings.turkish": "Türkçe",
   "settings.islandSize": "Ada boyutu",
-  "settings.islandSizeHint": "Klasik daha küçük ve dar; Büyük bir bakışta daha çok gösterir",
+  "settings.islandSizeHint": "Klasik daha küçük ve dar; Büyük bir bakışta daha çok gösterir. Ayarlar hep büyük açılır; yeni boyut geri dönünce görünür",
   "settings.sizeClassic": "Klasik",
   "settings.sizeLarge": "Büyük",
   "settings.pillDate": "Saatin yanında",

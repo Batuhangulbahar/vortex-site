@@ -29,15 +29,33 @@
     spoken: { weekday: 'long', day: 'numeric', month: 'long' }
   };
 
-  // Intl.DateTimeFormat objects are slow to build; one per language + format is enough.
+  // Intl.DateTimeFormat objects are slow to build; one per language + format + time zone is
+  // enough. Each one keeps the time zone it was built in, so the zone is part of the key: after
+  // the OS zone changes (travel, a manual change) the date follows the clock again. The zone is
+  // looked up at most once a minute (the pill is re-rendered on the minute).
   const cache = new Map();
+  let zone = '';
+  let zoneAt = -Infinity;
+
+  function currentZone() {
+    const now = Date.now();
+    if (now - zoneAt >= 60000 || now < zoneAt) {
+      zoneAt = now;
+      try {
+        zone = new Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      } catch {
+        zone = '';
+      }
+    }
+    return zone;
+  }
 
   function locale(lang) {
     return lang === 'tr' ? 'tr-TR' : 'en-GB';
   }
 
   function formatter(lang, format) {
-    const key = locale(lang) + '|' + format;
+    const key = locale(lang) + '|' + format + '|' + currentZone();
     let f = cache.get(key);
     if (!f) {
       f = new Intl.DateTimeFormat(locale(lang), OPTIONS[format]);

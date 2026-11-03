@@ -110,7 +110,7 @@
   "settings.english": "English",
   "settings.turkish": "Türkçe",
   "settings.islandSize": "Island size",
-  "settings.islandSizeHint": "Classic is smaller and narrower; Large shows more at once",
+  "settings.islandSizeHint": "Classic is smaller and narrower; Large shows more at once. Settings always opens large; the new size shows when you go back",
   "settings.sizeClassic": "Classic",
   "settings.sizeLarge": "Large",
   "settings.pillDate": "Next to the clock",

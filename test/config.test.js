@@ -204,6 +204,12 @@ test('pillDate persists every known format and rejects anything else', () => {
   assert.equal(next.sound, false);
 });
 
+test('set() does not trip over keys that exist on Object.prototype', () => {
+  const cfg = createConfig(tempDir());
+  assert.doesNotThrow(() => cfg.set({ toString: 'x', sound: false }));
+  assert.equal(cfg.get().sound, false);
+});
+
 test('an invalid pillDate on disk falls back to short and is rewritten', () => {
   const dir = tempDir();
   const file = path.join(dir, 'config.json');

@@ -244,7 +244,11 @@
   }
 
   // Sizes the drawing buffer to the canvas; true when it changed (the old frame is then gone).
+  // While the panel glides to a new frame (.is-resizing, about 320 ms) the buffer is left as it is
+  // and simply stretched with the canvas: setting canvas.width/height reallocates and clears it,
+  // which would happen on every frame of the glide. The observer below refits once it ends.
   function fit(layer) {
+    if (hasClass('is-resizing')) return false;
     const rect = layer.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     // getBoundingClientRect includes transforms (the pill scales while it opens); offset* do not.
@@ -405,7 +409,17 @@
 
   // Only a real change of what the island shows counts as activity; island.js rewrites the same
   // attribute values on every render.
+  let wasResizing = false;
   new MutationObserver(() => {
+    const resizing = hasClass('is-resizing');
+    if (wasResizing && !resizing) {
+      // The glide is over: size the buffers for the final frame once.
+      for (const l of layers) {
+        l.radius = l.opts.radius();
+        if (fit(l)) draw(l, still());
+      }
+    }
+    wasResizing = resizing;
     const next = [
       island.dataset.fx, island.dataset.tone, island.dataset.mode, island.dataset.playing,
       island.dataset.tab, hasClass('is-expanded'), hasClass('is-dragover'), island.dataset.visible

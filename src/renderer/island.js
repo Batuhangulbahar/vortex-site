@@ -551,9 +551,13 @@
   }
 
   // Top strip date: "Tue 3 Nov 2026" / "3 Kas 2026 Sal".
-  function stripDate(date) {
+  // The year is left out when the top strip is short of room (the Classic size), so the tab title
+  // keeps its full width.
+  function stripDate(date, withYear = true) {
     try {
-      return new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+      const opts = { weekday: 'short', day: 'numeric', month: 'short' };
+      if (withYear) opts.year = 'numeric';
+      return new Intl.DateTimeFormat(intlLocale(), opts)
         .format(date)
         .replace(/,/g, '');
     } catch {
@@ -1442,7 +1446,7 @@
     setText(dom.hdNameA, t(a));
     setText(dom.hdNameB, t(b));
     const now = clockNow();
-    setText(dom.hdDate, stripDate(now));
+    setText(dom.hdDate, stripDate(now, frameOf(panelView) !== 'classic'));
     setText(dom.hdTime, hhmm(now));
     renderClaudeSummary();
   }
@@ -1798,8 +1802,9 @@
       if (days.today) meta.push('↑' + temp(days.today.max) + ' ↓' + temp(days.today.min));
       if (c.wind != null && Number.isFinite(Number(c.wind))) meta.push(t('weather.wind', { v: Math.round(num(c.wind)) }));
       if (c.humidity != null && Number.isFinite(Number(c.humidity))) meta.push(t('weather.humidity', { v: Math.round(num(c.humidity)) }));
-      // The short home card has room for about three facts; the rest would be cut mid-word.
-      setText(dom.homeWxMeta, meta.slice(0, 3).join(' · '));
+      // The short home card has room for about three facts (two in the narrower Classic size); the
+      // rest would be cut mid-word. The full line stays in the tooltip.
+      setText(dom.homeWxMeta, meta.slice(0, islandSize() === 'large' ? 3 : 2).join(' · '));
       dom.homeWxMeta.title = meta.join(' · ');
       dom.homeWxMeta.hidden = meta.length === 0;
       renderForecast(days.next);
@@ -2926,7 +2931,7 @@
     }
   }
 
-  // The group in view: the last one whose top has reached the top of the view, or the last group
+  // The group in view: the last one whose top has reached the middle of the view, or the last group
   // once the view is scrolled to its end (a short last group never reaches the top).
   function syncSettingsNav() {
     navFrame = 0;
@@ -2934,7 +2939,8 @@
     const box = dom.viewSettings;
     const groups = box.querySelectorAll('.sgroup');
     if (!groups.length) return;
-    const limit = box.getBoundingClientRect().top + 48;
+    // A group counts as "in view" once its heading reaches the middle of the view.
+    const limit = box.getBoundingClientRect().top + box.clientHeight / 2;
     let current = groups[0];
     for (const g of groups) if (g.getBoundingClientRect().top <= limit) current = g;
     if (box.scrollTop > 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 2) current = groups[groups.length - 1];
@@ -3313,10 +3319,17 @@
     clearTimeout(resizeTimer);
     if (!glide) {
       dom.island.classList.remove('is-resizing'); // a closed panel (or reduced motion) just snaps
+      if (expanded) recheckHover();
       return;
     }
     dom.island.classList.add('is-resizing');
-    resizeTimer = setTimeout(() => dom.island.classList.remove('is-resizing'), SIZE_MS + 60);
+    resizeTimer = setTimeout(() => {
+      dom.island.classList.remove('is-resizing');
+      // The panel may have shrunk out from under a cursor that has not moved (Back from Settings):
+      // Chromium sends no pointerleave for that, so read :hover again or the transparent window
+      // around the smaller panel would keep catching clicks.
+      recheckHover();
+    }, SIZE_MS + 60);
   }
 
   // -1 when the new view sits left of the old one in the dock, 1 when right (Settings is last).

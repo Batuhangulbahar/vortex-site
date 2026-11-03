@@ -10,14 +10,18 @@ const electron = require('electron');
 const WIDTH = 780;
 const HEIGHT = 480;
 
-// Pure: top-center of a work area, in DIP.
+// Pure: top-center of a work area, in DIP. On a small or high-scale screen (e.g. 1280 x 720 at
+// 150% = 853 x 448 DIP) the window is cut to the work area, so it never covers the taskbar or
+// hangs off the side; the Settings frame shrinks with it (island.css, Settings section).
 function computeBounds(workArea, width = WIDTH, height = HEIGHT) {
   const wa = workArea || { x: 0, y: 0, width, height };
+  const w = Math.max(1, Math.min(width, Math.floor(wa.width)));
+  const h = Math.max(1, Math.min(height, Math.floor(wa.height)));
   return {
-    x: Math.round(wa.x + (wa.width - width) / 2),
+    x: Math.round(wa.x + (wa.width - w) / 2),
     y: Math.round(wa.y),
-    width,
-    height
+    width: w,
+    height: h
   };
 }
 

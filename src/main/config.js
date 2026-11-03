@@ -163,7 +163,9 @@ function createConfig(dir) {
       if (isPlainObject(partial)) {
         for (const [key, value] of Object.entries(partial)) {
           if (value === undefined) continue;
-          if (CHOICES[key] && !CHOICES[key].valid(value)) continue;
+          // Own keys only: 'constructor' or 'toString' must not reach Object.prototype.
+          const rule = Object.hasOwn(CHOICES, key) ? CHOICES[key] : null;
+          if (rule && !rule.valid(value)) continue;
           current[key] = clone(value);
         }
         save();

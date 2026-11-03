@@ -2264,6 +2264,7 @@ html, body { font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe 
 :root {
   --island-w: 560px;
   --panel-h: 218px;
+  --frame-w: 560px; /* the frame's final width; unlike --island-w it never glides (see v0.6 motion) */
   --c-purple: #b3a8e6;
 }
 
@@ -2688,11 +2689,11 @@ button.hchip:disabled { opacity: 0.4; pointer-events: none; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
+  gap: 6px; /* room for "YouTube Music" in the source chip */
   margin-top: auto;
   padding-top: 6px;
 }
-.np__bar-start { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.np__bar-start { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .np__bar-end { display: flex; justify-content: flex-end; min-width: 0; }
 .view--music .np__controls { justify-content: center; gap: 8px; margin: 0; }
 .view--music .np__controls .icon-btn { color: #fff; }
@@ -2739,7 +2740,7 @@ button.hchip:disabled { opacity: 0.4; pointer-events: none; }
   stroke-linejoin: round;
 }
 .mchip > span:not(.conn__dot), .mchip__text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mchip--src { flex: 0 1 auto; max-width: 150px; }
+.mchip--src { flex: 0 1 auto; max-width: 176px; gap: 5px; padding: 0 9px; }
 .mchip .conn__dot { width: 6px; height: 6px; }
 
 /* Source menu: opens upward from the source chip (placed by island.js). */
@@ -3350,10 +3351,15 @@ button.hchip:hover,
 }
 .view--music .range--progress::-webkit-slider-thumb { box-shadow: 0 0 4px rgba(255, 255, 255, 0.25); }
 
-/* Drawer: the drop tile sits on a soft shadow with a light top edge. */
+/* Drawer: the drop tile is dark glass like the other tiles, with a sand icon and edge; it only
+   turns gold while files are dragged over the island. */
 .drawer__drop {
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(240, 225, 180, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 0 rgba(120, 90, 30, 0.22);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--c-yellow) 16%, transparent), color-mix(in srgb, var(--c-yellow) 7%, transparent));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35), inset 0 0 0 1px color-mix(in srgb, var(--c-yellow) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
+.drawer__drop svg { stroke: var(--c-yellow); }
+.island.is-dragover .drawer__drop { background: linear-gradient(155deg, #e9dcb4 0%, #d9c38c 55%, #c4aa6c 100%); }
+.island.is-dragover .drawer__drop svg { stroke: #3a2d10; }
 
 /* Pill: the music ring picks up the song colour while it plays. */
 .island[data-mode="music"][data-playing="true"] .pill__ring { background: color-mix(in srgb, var(--c-pink) 22%, #000); }
@@ -3388,7 +3394,7 @@ button.hchip:hover,
 /* Claude, under a permission card: the session cards shrink to one line (name + status) so they
    end cleanly above the tab bar; Recent waits until the request is answered. */
 .view--main.has-perm .cstrip { min-height: 0; }
-.view--main.has-perm .card--session { padding: 7px 12px; border-radius: 14px; }
+.view--main.has-perm .card--session { flex: 1 1 0; min-width: 170px; padding: 7px 12px; border-radius: 14px; } /* the row ends with the permission card */
 .view--main.has-perm .card--session > :not(.card__row) { display: none; }
 .view--main.has-perm .recent-card { display: none; }
 
@@ -3405,6 +3411,7 @@ button.hchip:hover,
 .island[data-size="classic"]:not([data-tab="settings"]) {
   --island-w: 476px;
   --panel-h: 194px;
+  --frame-w: 476px;
 }
 .island[data-size="classic"]:not([data-tab="settings"]) .panel { border-radius: 0 0 26px 26px; }
 .island[data-size="classic"]:not([data-tab="settings"]).is-expanded .panel { clip-path: inset(0 0 0 0 round 0 0 26px 26px); }
@@ -3428,30 +3435,31 @@ button.hchip:hover,
 .island[data-size="classic"]:not([data-tab="settings"]) .dock__vol { top: 1px; width: 26px; height: 26px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .volpop { bottom: 34px; width: 230px; }
 
-.island[data-size="classic"]:not([data-tab="settings"]) .view { padding: 2px 12px 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view { padding: 2px 12px 8px; } /* some room above the dock line */
 
 /* Home: a narrower weather tile; the side column keeps the player and two notifications. */
 .island[data-size="classic"]:not([data-tab="settings"]) .view--home { grid-template-columns: 184px minmax(0, 1fr); gap: 6px 8px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .hero { min-height: 112px; padding: 7px 9px 7px 10px; border-radius: 16px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx { gap: 6px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-icon { width: 32px; height: 32px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx { gap: 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-icon { width: 30px; height: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-icon > svg { width: 30px; height: 30px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-temp { font-size: 19px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .hero__wx-cond { max-width: 128px; font-size: 11px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .hero__meta { margin-top: 2px; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.island[data-size="classic"]:not([data-tab="settings"]) .hero__meta { margin-top: 2px; font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .island[data-size="classic"]:not([data-tab="settings"]) .hero__note { margin-top: 4px; font-size: 11px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .forecast { gap: 4px; padding-top: 4px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .forecast__day { padding: 2px 1px 3px; border-radius: 9px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .forecast__name { font-size: 10px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .forecast__icon { width: 18px; height: 18px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .forecast__max { font-size: 10.5px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .forecast__min { font-size: 9.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .forecast__min { font-size: 10px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__side { gap: 4px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini { gap: 8px; padding: 4px 6px 4px 4px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini { gap: 8px; padding: 3px 6px 3px 3px; border-radius: 12px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__art { width: 30px; height: 30px; border-radius: 7px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__title { font-size: 12px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__side .mini__artist { font-size: 10.5px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__side .round-btn { width: 26px; height: 26px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__hit { gap: 7px; padding: 3px 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__hit { gap: 7px; padding: 2px 4px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__icon { width: 20px; height: 20px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__line { font-size: 11.5px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .home__notifs .nlist--compact .nitem__line .nitem__title { font-size: 11.5px; }
@@ -3494,7 +3502,7 @@ button.hchip:hover,
 .island[data-size="classic"]:not([data-tab="settings"]) .card--perm .btn { min-width: 64px; height: 26px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .card--perm .perm__bar { bottom: 5px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-perm .cstrip { min-height: 0; }
-.island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-perm .card--session { padding: 5px 10px; border-radius: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .view--main.has-perm .card--session { flex: 1 1 0; min-width: 150px; padding: 5px 10px; border-radius: 12px; }
 
 /* Music: smaller cover and title; the control row stays on the bottom edge. */
 .island[data-size="classic"]:not([data-tab="settings"]) .view--music { padding: 2px 14px 4px; }
@@ -3548,7 +3556,7 @@ button.hchip:hover,
 .island[data-size="classic"]:not([data-tab="settings"]) .dtile__icon { width: 30px; height: 30px; margin-bottom: 2px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .dtile__img,
 .island[data-size="classic"]:not([data-tab="settings"]) .dtile__icon svg { width: 28px; height: 28px; }
-.island[data-size="classic"]:not([data-tab="settings"]) .dtile__ext { width: 24px; height: 30px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dtile__ext { width: 24px; height: 30px; font-size: 7px; letter-spacing: 0; }
 .island[data-size="classic"]:not([data-tab="settings"]) .dtile__name { font-size: 11px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .dtile__meta { font-size: 10px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .view--drawer.has-files .drawer__foot { height: 24px; margin-top: 4px; font-size: 11px; }
@@ -3566,8 +3574,10 @@ button.hchip:hover,
    ===================================================================== */
 
 .island[data-tab="settings"] {
-  --island-w: 700px;
-  --panel-h: 420px;
+  /* 700 x 420, or less when the window was cut to a small work area (window.js computeBounds). */
+  --island-w: min(700px, calc(100vw - 40px));
+  --panel-h: min(420px, calc(100vh - 40px));
+  --frame-w: min(700px, calc(100vw - 40px));
 }
 .island[data-tab="settings"] .panel { border-radius: 0 0 30px 30px; }
 .island[data-tab="settings"].is-expanded .panel { clip-path: inset(0 0 0 0 round 0 0 30px 30px); }
@@ -3718,6 +3728,27 @@ button.hchip:hover,
 }
 .segmented--preview button[aria-checked="true"] .seg__name { color: var(--dim); }
 
+/* Island size: each choice draws the open panel's outline at 1:10 (Classic 476 x 194, Large
+   560 x 218), so the pick shows right here even though Settings keeps its own large frame. */
+.segmented--size .seg__frame {
+  display: block;
+  width: 48px;
+  height: 19px;
+  margin-bottom: 4px;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  border-radius: 3px 3px 7px 7px;
+  background: rgba(255, 255, 255, 0.04);
+  transition: border-color 160ms ease, background 160ms ease, transform 220ms var(--fade-ease);
+}
+.segmented--size button[data-size="large"] .seg__frame { width: 56px; height: 22px; border-radius: 3px 3px 8px 8px; }
+.segmented--size button[aria-checked="true"] .seg__frame {
+  border-color: var(--c-accent);
+  background: color-mix(in srgb, var(--c-accent) 16%, transparent);
+}
+.segmented--size .seg__name { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.segmented--size button[aria-checked="true"] .seg__name { color: #fff; }
+.view--settings .segmented--size button { min-height: 56px; justify-content: flex-end; padding: 7px 4px 6px; }
+
 /* =====================================================================
    v0.6 motion: calmer, shorter, smoother.
    - Open / close: the panel grows out of the notch with a soft settle
@@ -3807,9 +3838,37 @@ button.hchip:hover,
     opacity 80ms ease,
     visibility 0s;
 }
-/* The new view is laid out at the new size from the start; it stays out of sight for the first
-   moments of the glide, while the frame is furthest from its final size, then fades up. */
+/* The new view is laid out once, at the frame's final width (--frame-w never glides), and stays
+   centred while the panel glides around it, so its text does not wrap again on every frame. It
+   stays out of sight for the first moments of the glide, while the frame is furthest from its
+   final size, then fades up. */
+.island.is-resizing .panel > .view:not(.is-leaving) {
+  flex-shrink: 0;
+  align-self: center;
+  width: var(--frame-w);
+}
 .view.is-entering-frame { animation: v6-view-frame var(--size-dur) var(--size-ease); }
+/* The top strip and the dock change size with the frame (Classic is a little tighter): they follow
+   the glide instead of jumping at its start. */
+.island.is-resizing.is-expanded .panel > .panel__header,
+.island.is-resizing.is-expanded .panel > .dock {
+  transition:
+    opacity 240ms var(--fade-ease), transform 300ms var(--fade-ease),
+    height var(--size-dur) var(--size-ease), padding var(--size-dur) var(--size-ease),
+    margin var(--size-dur) var(--size-ease), gap var(--size-dur) var(--size-ease);
+}
+.island.is-resizing .panel__lumo,
+.island.is-resizing .icon-btn--hd,
+.island.is-resizing .dock__vol { transition: width var(--size-dur) var(--size-ease), height var(--size-dur) var(--size-ease); }
+.island.is-resizing .hd__name,
+.island.is-resizing .hd__clock,
+.island.is-resizing .hd__time { transition: font-size var(--size-dur) var(--size-ease); }
+.island.is-resizing .dock .tabs__tab {
+  transition:
+    background 200ms var(--fade-ease), color 160ms ease, box-shadow 200ms var(--fade-ease),
+    height var(--size-dur) var(--size-ease), padding var(--size-dur) var(--size-ease),
+    min-width var(--size-dur) var(--size-ease);
+}
 @keyframes v6-view-frame {
   0% { opacity: 0; transform: translateY(4px); }
   20% { opacity: 0; }
@@ -3898,7 +3957,15 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 
 @media (prefers-reduced-motion: reduce) {
   .island.is-resizing,
-  .island.is-resizing.is-expanded .panel { transition: none !important; }
+  .island.is-resizing.is-expanded .panel,
+  .island.is-resizing .panel > *,
+  .island.is-resizing .panel__lumo,
+  .island.is-resizing .icon-btn--hd,
+  .island.is-resizing .dock__vol,
+  .island.is-resizing .hd__name,
+  .island.is-resizing .hd__clock,
+  .island.is-resizing .hd__time,
+  .island.is-resizing .dock .tabs__tab { transition: none !important; }
   .view.is-entering,
   .view.is-entering-frame,
   .view.is-entering-open,

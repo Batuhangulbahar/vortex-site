@@ -360,9 +360,11 @@
                     <span id="sizeLabel" class="setting__label" data-i18n="settings.islandSize">Island size</span>
                     <span class="setting__hint" data-i18n="settings.islandSizeHint"></span>
                   </div>
-                  <div id="sizeSeg" class="segmented segmented--2" role="radiogroup" aria-labelledby="sizeLabel">
-                    <button type="button" role="radio" data-size="classic" data-i18n="settings.sizeClassic">Classic</button>
-                    <button type="button" role="radio" data-size="large" data-i18n="settings.sizeLarge">Large</button>
+                  <!-- Each choice shows the open panel's outline at its real proportions (1:10), so the pick
+                       is visible here; Settings itself always opens in its own large frame. -->
+                  <div id="sizeSeg" class="segmented segmented--2 segmented--preview segmented--size" role="radiogroup" aria-labelledby="sizeLabel">
+                    <button type="button" role="radio" data-size="classic"><span class="seg__frame" aria-hidden="true"></span><span class="seg__name" data-i18n="settings.sizeClassic">Classic</span></button>
+                    <button type="button" role="radio" data-size="large"><span class="seg__frame" aria-hidden="true"></span><span class="seg__name" data-i18n="settings.sizeLarge">Large</span></button>
                   </div>
                 </div>
 

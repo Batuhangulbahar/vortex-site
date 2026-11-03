@@ -63,6 +63,9 @@ test('computeBounds centers the 780x480 island window at the top of the work are
   assert.deepEqual(computeBounds({ x: 0, y: 0, width: 1536, height: 824 }), { x: 378, y: 0, width: 780, height: 480 });
   // Secondary layout / taskbar on top: honor the work area origin.
   assert.deepEqual(computeBounds({ x: -1920, y: 40, width: 1920, height: 1040 }), { x: -1350, y: 40, width: 780, height: 480 });
+  // Small or high-scale screens: the window stays inside the work area.
+  assert.deepEqual(computeBounds({ x: 0, y: 0, width: 853, height: 448 }), { x: 37, y: 0, width: 780, height: 448 });
+  assert.deepEqual(computeBounds({ x: 0, y: 0, width: 720, height: 1232 }), { x: 0, y: 0, width: 720, height: 480 });
 });
 
 test('tray menu template is localized and reflects state', () => {

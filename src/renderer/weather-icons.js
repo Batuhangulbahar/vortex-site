@@ -102,17 +102,17 @@
   const BOLT = 'M17.6 18.2h-4.2l-2.2 6.4h3.4l-1.7 5.4 6.6-8h-3.6z';
 
   const COLORS = {
-    sun: '#fbbf24',
-    ray: '#fcd34d',
+    sun: '#f2c55c',
+    ray: '#f3d382',
     moon: '#e0e7ff',
     star: '#c7d2fe',
     cloud: '#e6eaf3',
     cloudBack: '#8e97ab',
     cloudDark: '#a3abbe',
-    rain: '#38bdf8',
+    rain: '#86b9de',
     snow: '#f1f5ff',
     fog: '#aeb6c8',
-    bolt: '#fbbf24'
+    bolt: '#f2c55c'
   };
 
   function el(name, attrs, parent) {

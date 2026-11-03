@@ -1,8 +1,9 @@
 'use strict';
 // Vortex light: a small WebGL fragment shader behind the open panel (slow aurora rising from the
 // bottom edge plus a thin travelling edge glow) and a thinner version of it inside the compact
-// pill. The tint follows the island's state (working violet, waiting amber, done green, error red,
-// idle cool blue, music pink while a song plays) and, on the panel, the open tab's colour.
+// pill. The tint follows the island's state (working lavender, waiting amber, done green, error red,
+// idle periwinkle, soft lilac while a song plays) mixed, on the panel, with the one calm accent.
+// All tints are soft and desaturated and the light stays low: a quiet glow, not a neon one.
 //
 // It reads everything it needs from #island (data-fx, data-tone, data-mode, data-playing,
 // data-tab, .is-expanded), so island.js only has to set data-fx from the "effects" setting.
@@ -19,22 +20,17 @@
   const STILL_TIME = 7.5; // shader time for still frames (reduced motion, smoke)
   const EASE = 0.06; // colour easing per frame
 
+  // Calm palette (matches --c-* in island.css): soft, desaturated tones.
   const STATE = {
-    idle: [0.30, 0.52, 1.0],
-    working: [0.58, 0.36, 1.0],
-    waiting: [1.0, 0.60, 0.08],
-    done: [0.19, 0.84, 0.40],
-    error: [1.0, 0.28, 0.24],
-    music: [1.0, 0.22, 0.42]
+    idle: [0.55, 0.60, 0.84],
+    working: [0.60, 0.55, 0.85],
+    waiting: [0.85, 0.65, 0.38],
+    done: [0.47, 0.74, 0.58],
+    error: [0.84, 0.50, 0.46],
+    music: [0.66, 0.61, 0.83]
   };
-  const TAB = {
-    home: [0.30, 0.74, 1.0],
-    music: [1.0, 0.22, 0.42],
-    notifications: [0.70, 0.36, 0.96],
-    claude: [0.88, 0.46, 0.32],
-    drawer: [1.0, 0.80, 0.06],
-    settings: [0.50, 0.57, 0.92]
-  };
+  // Every tab shares one calm periwinkle accent (--c-accent).
+  const ACCENT = [0.60, 0.64, 0.86];
 
   const VERT = [
     'attribute vec2 a_pos;',
@@ -95,8 +91,8 @@
     // Light rises from the bottom edge and fades out before the text in the upper half.
     '  float low = 1.0 - uv.y;',
     '  float rise = pow(clamp(1.0 - uv.y / u_rise, 0.0, 1.0), 2.4);',
-    '  float sides = pow(abs(uv.x - 0.5) * 2.0, 4.0) * 0.35 * smoothstep(0.2, 1.0, low);',
-    '  float glow = ribbon * (0.18 + 0.82 * rise) + 0.55 * rise * rise + sides;',
+    '  float sides = pow(abs(uv.x - 0.5) * 2.0, 4.0) * 0.16 * smoothstep(max(0.2, 1.0 - 1.6 * u_rise), 1.0, low);',
+    '  float glow = ribbon * (0.18 + 0.82 * rise) + 0.4 * rise * rise + sides;',
     '  float mixer = smoothstep(0.25, 0.75, q.x + 0.25 * sin(t * 0.11 + p.x * 1.7));',
     '  vec3 tint = mix(u_a, u_b, mixer);',
     '  vec3 col = vec3(0.010, 0.010, 0.016) + tint * glow * u_amt;',
@@ -107,7 +103,7 @@
     '  float ang = atan(px.y - size.y * 0.5, px.x - size.x * 0.5);',
     '  float run = pow(0.5 + 0.5 * sin(ang * 2.0 - t * 0.7), 6.0);',
     '  float edgeLight = (rim * (0.35 + 0.9 * run) + halo * (0.4 + 0.6 * run)) * (0.35 + 0.65 * smoothstep(0.0, 0.9, low));',
-    '  col += mix(tint, vec3(1.0), 0.25 * rim * run) * edgeLight * u_edge;',
+    '  col += mix(tint, vec3(1.0), 0.1 * rim * run) * edgeLight * u_edge;',
     // Dither: no banding in the dark gradients.
     '  col += (hash(gl_FragCoord.xy + fract(t)) - 0.5) / 255.0;',
     '  gl_FragColor = vec4(col, 1.0);',
@@ -147,7 +143,7 @@
   }
 
   function tabColour() {
-    return TAB[island.dataset.tab] || TAB.home;
+    return ACCENT;
   }
 
   function createLayer(canvas, opts) {
@@ -282,7 +278,7 @@
     gl.uniform1f(u.u_r, layer.radius);
     gl.uniform1f(u.u_amt, opts.amount());
     gl.uniform1f(u.u_edge, opts.edge());
-    gl.uniform1f(u.u_rise, opts.rise);
+    gl.uniform1f(u.u_rise, typeof opts.rise === 'function' ? opts.rise(layer) : opts.rise);
     gl.uniform3f(u.u_a, layer.a[0], layer.a[1], layer.a[2]);
     gl.uniform3f(u.u_b, layer.b[0], layer.b[1], layer.b[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -299,12 +295,14 @@
   const pillFace = pillCanvas ? pillCanvas.parentElement : null;
 
   const panel = createLayer(panelCanvas, {
-    rise: 0.62,
+    // The light reaches about 110px up (half of a short panel), so the tall Settings frame is not
+    // flooded with it.
+    rise: (layer) => Math.min(0.5, 110 / Math.max(1, layer.h / layer.dpr)),
     colourA: stateColour,
     colourB: tabColour,
     radius: () => radiusOf(panelBox, 28),
-    amount: () => 0.5,
-    edge: () => 0.85,
+    amount: () => 0.3,
+    edge: () => 0.45,
     // The panel animates only while it is open.
     live: () => hasClass('is-expanded')
   });
@@ -315,8 +313,8 @@
     colourB: stateColour,
     radius: () => (pillFace ? radiusOf(pillFace, 17) : 17),
     // Idle: barely there. Busy or playing: a little more light.
-    amount: () => (busyPill() ? 0.34 : 0.16),
-    edge: () => (busyPill() ? 0.9 : 0.45),
+    amount: () => (busyPill() ? 0.24 : 0.1),
+    edge: () => (busyPill() ? 0.55 : 0.28),
     // The pill moves only while something is happening (an agent at work or waiting, music).
     live: () => !hasClass('is-expanded') && busyPill()
   });

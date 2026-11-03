@@ -22,7 +22,12 @@ const NOTIFY_TYPES = new Set(['done', 'permission', 'error']);
 
 // ---------- Mode / data directory (must run before app 'ready') ----------
 
+// --demo: the smoke setup (fake data, temporary data folder, no services) with animations on and a
+// scripted tour of the features, for recording a promo video. Scene times go to demo-out/markers.json.
+const DEMO = process.argv.includes('--demo');
+
 function resolveSmokeDir() {
+  if (DEMO) return path.resolve(process.cwd(), 'demo-out');
   if (process.env.VORTEX_SMOKE) return path.resolve(process.env.VORTEX_SMOKE);
   const flag = process.argv.find((a) => a === '--smoke' || a.startsWith('--smoke='));
   if (!flag) return null;
@@ -1415,7 +1420,7 @@ function registerIpcDrawer() {
 function createWindow() {
   const { createIslandWindow, positionWindow } = require('./window');
   const win = createIslandWindow({
-    search: SMOKE ? 'smoke' : undefined,
+    search: DEMO ? 'demo' : SMOKE ? 'smoke' : undefined,
     onLoadError: (err) => {
       if (SMOKE) failSmoke(new Error(`island UI failed to load: ${errMessage(err)}`));
       else console.error('[vortex] island UI failed to load:', errMessage(err));
@@ -1536,7 +1541,8 @@ async function start() {
     }, CLEAR_STALE_MS)
   );
 
-  if (SMOKE) runSmoke().catch(failSmoke);
+  if (DEMO) require('./demo').runDemo(demoApi()).catch(failSmoke);
+  else if (SMOKE) runSmoke().catch(failSmoke);
 }
 
 function shutdown() {
@@ -2237,4 +2243,15 @@ async function runSmoke() {
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);
   shutdown();
   app.exit(0);
+}
+
+// ---------- Demo mode (--demo): the pieces of the smoke run that src/main/demo.js drives ----------
+
+function demoApi() {
+  return {
+    ctx, app, fs, path, delay, feed, postHook, waitForPending, resetPipeline, waitForRenderer, testHook,
+    setView, smokeTab, smokeTestHook, smokeScrollSettings, setSettings, sendStateNow, signalRenderer,
+    sendArt, smokeBaseline, smokeTrack, smokeArt, smokeNotifications, smokeSearchResults, smokeDrawerFiles,
+    serverPort, shutdown, dir: SMOKE_DIR
+  };
 }

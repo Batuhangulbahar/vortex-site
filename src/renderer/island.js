@@ -11,6 +11,7 @@
   const PillDate = window.VortexPillDate;
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
+  const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
 
   const DONE_FLASH_MS = 6000;
   const HISTORY_LIMIT = 10;
@@ -4098,7 +4099,7 @@
   }
 
   function installTestHooks() {
-    document.documentElement.classList.add('no-anim');
+    if (!DEMO) document.documentElement.classList.add('no-anim');
     window.__vortexTest = {
       scenes: SCENES.slice(),
       // view: 'compact' | 'expanded' | 'settings' (v0.1), a tab name, or a v0.2 smoke scene name
@@ -4217,7 +4218,7 @@
     render();
   });
 
-  if (SMOKE) installTestHooks();
+  if (SMOKE || DEMO) installTestHooks();
 
   api.onState((s) => applyState(s));
   api.onSignal(onSignal);

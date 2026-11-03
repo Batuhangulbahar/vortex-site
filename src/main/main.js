@@ -82,6 +82,9 @@ const ctx = {
   artSent: new Map(), // session id -> key of the art last sent on vortex:art
   lastVolume: null, // {level, muted} last seen, for the volume OSD signal
   ytmStatus: 'unknown',
+  drawer: null, // file drawer store (references to dropped files)
+  drawerIcons: new Map(), // drawer item path -> NativeImage (Windows file icon), for tiles and drags
+  drawerTimer: null,
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -218,6 +221,7 @@ function buildState() {
     settings: publicSettings(),
     connection: { ...ctx.connection },
     expanded: ctx.expanded,
+    visible: ctx.visible, // the renderer pauses its effects while the window is hidden
     // v0.2
     media: ctx.fake ? ctx.fake.media : ctx.mediaSnapshot,
     volume: volumeState(),
@@ -225,6 +229,7 @@ function buildState() {
     notifications: notificationsState(),
     ytmusic: { status: ctx.fake ? ctx.fake.ytmusic : ytmusicStatus() },
     spotify: spotifyState(),
+    drawer: drawerState(),
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -270,8 +275,10 @@ function updateTray() {
 function showIsland() {
   if (!winAlive()) return;
   if (!ctx.win.isVisible()) ctx.win.showInactive();
+  const was = ctx.visible;
   ctx.visible = true;
   updateTray();
+  if (!was) sendStateNow();
 }
 
 function hideIsland() {
@@ -280,6 +287,7 @@ function hideIsland() {
   ctx.win.hide();
   ctx.visible = false;
   updateTray();
+  sendStateNow();
 }
 
 function focusIsland() {
@@ -998,7 +1006,9 @@ const SETTABLE = {
   doNotDisturb: isBool,
   mutedApps: (v) => Array.isArray(v) && v.length <= 200 && v.every((a) => typeof a === 'string' && a.length > 0 && a.length <= 512),
   // Spotify Client IDs are 32 hex characters; '' clears it.
-  spotifyClientId: (v) => typeof v === 'string' && /^[A-Za-z0-9]{0,64}$/.test(v.trim())
+  spotifyClientId: (v) => typeof v === 'string' && /^[A-Za-z0-9]{0,64}$/.test(v.trim()),
+  // v0.4
+  effects: isBool
 };
 
 function validCity(v) {
@@ -1108,6 +1118,7 @@ function registerIpc() {
   ipcMain.on('vortex:expanded', (event, on) => {
     if (!fromIsland(event)) return;
     ctx.expanded = Boolean(on);
+    watchDrawer(ctx.expanded);
     scheduleBroadcast();
   });
   ipcMain.handle('vortex:decide', (event, id, behavior) => {
@@ -1127,6 +1138,7 @@ function registerIpc() {
   ipcMain.handle('vortex:connect', (event) => (fromIsland(event) ? connectClaude() : { error: 'denied' }));
   ipcMain.handle('vortex:disconnect', (event) => (fromIsland(event) ? disconnectClaude() : { error: 'denied' }));
   registerIpcV2();
+  registerIpcDrawer();
 }
 
 // ---------- IPC v0.2 ----------
@@ -1264,6 +1276,136 @@ function registerIpcV2() {
   });
 }
 
+// ---------- File drawer ----------
+// Files dropped on the open island are remembered by reference (path, name, size, time added);
+// nothing is copied. Paths only ever come from a real drop: the preload turns the dropped File
+// objects into paths with webUtils.getPathForFile, and main checks every one again here.
+
+const DRAWER_ID = /^[0-9a-f]{6,32}$/;
+const DRAWER_REFRESH_MS = 5000;
+// Programs, scripts and shortcuts are never run from the drawer (one click, or a click meant to
+// start a drag, would launch them): their folder opens with the file selected instead.
+const DRAWER_RUNNABLE = /\.(exe|msi|msp|bat|cmd|com|scr|pif|cpl|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|msix|msixbundle|appx|appxbundle|appref-ms|jar|reg|application|gadget|inf|scf)$/i;
+
+function drawerState() {
+  if (!ctx.drawer) return { available: false, items: [] };
+  return {
+    available: true,
+    items: ctx.drawer.list().map(({ id, name, path: p, size, kind, addedAt, missing }) => ({ id, name, path: p, size, kind, addedAt, missing }))
+  };
+}
+
+// While the panel is open the drawer re-checks its files now and then, so a file deleted or
+// moved in Explorer turns grey without a restart.
+function watchDrawer(on) {
+  clearInterval(ctx.drawerTimer);
+  ctx.drawerTimer = null;
+  if (!on || !ctx.drawer) return;
+  refreshDrawer();
+  ctx.drawerTimer = setInterval(refreshDrawer, DRAWER_REFRESH_MS);
+}
+
+// The existence checks run off the main thread (a file on a sleeping network drive can make a
+// stat hang); a check still running is joined, not repeated.
+function refreshDrawer() {
+  if (!ctx.drawer) return;
+  ctx.drawer.refreshAsync().then(
+    (changed) => {
+      if (changed) scheduleBroadcast();
+    },
+    (err) => console.warn('[vortex] drawer check failed:', errMessage(err))
+  );
+}
+
+// The Windows shell icon of a drawer file (cached per path); null when there is none.
+async function drawerIcon(p) {
+  if (ctx.drawerIcons.has(p)) return ctx.drawerIcons.get(p);
+  let image = null;
+  try {
+    image = await app.getFileIcon(p, { size: 'large' });
+    if (image && image.isEmpty()) image = null;
+  } catch {
+    image = null;
+  }
+  if (ctx.drawerIcons.size > 64) ctx.drawerIcons.clear();
+  ctx.drawerIcons.set(p, image);
+  return image;
+}
+
+let dragFallbackIcon = null;
+function fallbackDragIcon() {
+  if (!dragFallbackIcon) {
+    try {
+      dragFallbackIcon = nativeImage.createFromPath(ICON_PATH);
+      if (!dragFallbackIcon.isEmpty()) dragFallbackIcon = dragFallbackIcon.resize({ width: 32, height: 32 });
+    } catch {
+      dragFallbackIcon = nativeImage.createEmpty();
+    }
+  }
+  return dragFallbackIcon;
+}
+
+function registerIpcDrawer() {
+  handleIsland('vortex:drawer-add', (paths) => {
+    if (!ctx.drawer) return { error: 'unavailable' };
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > 200) return INVALID;
+    if (!paths.every((p) => typeof p === 'string')) return INVALID;
+    const { added, skipped } = ctx.drawer.add(paths);
+    return afterChange({ added: added.length, skipped: skipped.length });
+  });
+  handleIsland('vortex:drawer-remove', (id) => {
+    if (!ctx.drawer || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    return afterChange({ ok: ctx.drawer.remove(id) });
+  });
+  handleIsland('vortex:drawer-clear', () => {
+    if (!ctx.drawer) return INVALID;
+    ctx.drawerIcons.clear();
+    return afterChange({ ok: ctx.drawer.clear() });
+  });
+  handleIsland('vortex:drawer-open', async (id) => {
+    if (!ctx.drawer || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    const item = await ctx.drawer.checkAsync(id);
+    if (!item) return INVALID;
+    if (item.missing) return afterChange({ error: 'missing' });
+    if (item.kind === 'file' && DRAWER_RUNNABLE.test(item.path)) {
+      shell.showItemInFolder(item.path);
+      return { ok: true, revealed: true };
+    }
+    const failure = await shell.openPath(item.path);
+    return failure ? { error: 'failed' } : { ok: true };
+  });
+  handleIsland('vortex:drawer-icon', async (id) => {
+    if (!ctx.drawer || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    const item = ctx.drawer.get(id);
+    if (!item || item.missing || item.kind === 'dir') return { dataUrl: null };
+    const image = await drawerIcon(item.path);
+    return { dataUrl: image ? image.toDataURL() : null };
+  });
+  // Dragging a tile out of the island: a native file drag Explorer and other apps accept.
+  // ipcMain.on (not handle) so startDrag runs while the renderer's dragstart is still current.
+  // The last known state is used (no blocking stat here); the background check catches up.
+  // When the drag has ended (on Windows startDrag returns after the drop) the page is told, so
+  // its "a tile is being dragged out" flag cannot refuse the next drop from Explorer.
+  ipcMain.on('vortex:drawer-drag', (event, id) => {
+    if (!fromIsland(event) || !ctx.drawer || typeof id !== 'string' || !DRAWER_ID.test(id)) return;
+    const item = ctx.drawer.get(id);
+    if (!item || item.missing) {
+      sendCommand('drawer-drag-done');
+      scheduleBroadcast();
+      return;
+    }
+    const cached = ctx.drawerIcons.get(item.path);
+    const icon = cached && !cached.isEmpty() ? cached : fallbackDragIcon();
+    try {
+      event.sender.startDrag({ file: item.path, icon });
+    } catch (err) {
+      console.warn('[vortex] drawer drag failed:', errMessage(err));
+    }
+    sendCommand('drawer-drag-done');
+    refreshDrawer();
+  });
+}
+
 // ---------- Window + tray ----------
 
 function createWindow() {
@@ -1295,6 +1437,7 @@ function createWindow() {
     if (!winAlive()) return;
     ctx.win.setIgnoreMouseEvents(true, { forward: true });
     ctx.expanded = false;
+    watchDrawer(false); // the new page starts closed and will not report it
   };
   win.webContents.on('did-finish-load', () => {
     resetInteraction();
@@ -1354,6 +1497,13 @@ async function start() {
   const { createConfig } = require('./config');
   ctx.installer = require('./hook-installer');
   ctx.config = createConfig(app.getPath('userData'));
+  try {
+    // No blocking existence check at start; the first one runs off the main thread.
+    ctx.drawer = require('./drawer').createDrawer(app.getPath('userData'), { checkOnLoad: false });
+    refreshDrawer();
+  } catch (err) {
+    console.warn('[vortex] file drawer unavailable:', errMessage(err));
+  }
   if (SMOKE) {
     ctx.config.set({ sound: false, notifications: false, hooksInstalled: false, launchAtLogin: false });
   }
@@ -1388,6 +1538,7 @@ async function start() {
 function shutdown() {
   ctx.quitting = true;
   for (const timer of ctx.timers) clearInterval(timer);
+  watchDrawer(false);
   stopServices();
   try {
     globalShortcut.unregisterAll();
@@ -1604,6 +1755,7 @@ async function smokeLanguage(lang, written) {
   ctx.config.set({ language: lang });
   updateTray();
   sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW); // date and time are the same in every capture
   const text = SCENE[lang];
   const A = `smoke-a-${lang}`;
   const B = `smoke-b-${lang}`;
@@ -1701,6 +1853,12 @@ async function smokeLanguage(lang, written) {
 
   await setView('settings');
   await capture('settings', lang, written);
+  // The settings rows changed in v0.3: Effects, the Claude Code connection, PC notifications and
+  // the music connections that moved here from the Music tab.
+  for (const which of ['effects', 'claude', 'notifications', 'music']) {
+    await smokeScrollSettings(which);
+    await capture(`settings-${which}`, lang, written);
+  }
   await setView('compact');
 }
 
@@ -1825,6 +1983,17 @@ function smokeTrack(lang) {
   };
 }
 
+// Canned music search results (no network); the first one has a cover.
+function smokeSearchResults(lang) {
+  const tr = lang === 'tr';
+  return [
+    { videoId: 'smoke1', title: tr ? 'Gece Yarısı Sahil Yolu' : 'Midnight Coastline Drive', artist: 'Lumo & The Night Owls', duration: '3:34', thumbnail: ctx.fake && ctx.fake.art },
+    { videoId: 'smoke2', title: tr ? 'Gece Treni' : 'Midnight Train', artist: 'Velvet Static', duration: '4:05' },
+    { videoId: 'smoke3', title: tr ? 'Gece Mavisi' : 'Midnight Blue', artist: 'Mori & the Tide', duration: '2:48' },
+    { videoId: 'smoke4', title: tr ? 'Gece Lambası' : 'Midnight Lamp', artist: 'Paper Lanterns', duration: '3:12' }
+  ];
+}
+
 function smokeNotifications(lang) {
   const tr = lang === 'tr';
   // Ids differ per language (the renderer never peeks an id twice); times are relative to the real
@@ -1855,6 +2024,31 @@ function smokeNotifications(lang) {
   ];
 }
 
+// Real files in the smoke data folder, dropped into the real drawer store (as the preload would):
+// a PDF, a picture, a folder and a document that is deleted afterwards so it shows as missing.
+function smokeDrawerFiles(lang) {
+  if (!ctx.drawer) return;
+  const tr = lang === 'tr';
+  const dir = path.join(app.getPath('userData'), 'smoke-drawer', lang);
+  fs.mkdirSync(dir, { recursive: true });
+  const file = (name, bytes) => {
+    const p = path.join(dir, name);
+    fs.writeFileSync(p, Buffer.alloc(bytes, 32));
+    return p;
+  };
+  const folder = path.join(dir, tr ? 'Sunum' : 'Slides');
+  fs.mkdirSync(folder, { recursive: true });
+  const gone = file(tr ? 'eski-taslak.docx' : 'old-draft.docx', 18 * 1024);
+  ctx.drawer.add([
+    file(tr ? 'Proje-raporu.pdf' : 'Project-report.pdf', 1370 * 1024),
+    file(tr ? 'ekran-goruntusu.png' : 'screenshot.png', 248 * 1024),
+    folder,
+    gone
+  ]);
+  fs.unlinkSync(gone);
+  ctx.drawer.refresh();
+}
+
 async function smokeTestHook(name, ...args) {
   return testHook(`(() => {
     const t = window.__vortexTest;
@@ -1876,6 +2070,12 @@ async function smokeTab(tab) {
     return 'absent';
   })()`);
   if (via === 'absent') console.warn(`[vortex-smoke] no way to open the ${tab} tab (setTab hook / [data-tab])`);
+  await delay(120);
+}
+
+async function smokeScrollSettings(which) {
+  const via = await smokeTestHook('scrollSettings', which);
+  if (via !== 'ok') console.warn(`[vortex-smoke] could not scroll settings to ${which} (${JSON.stringify(via)})`);
   await delay(120);
 }
 
@@ -1933,8 +2133,36 @@ async function smokeV2(lang, written) {
   await capture('home-tab', lang, written);
   await smokeTab('music');
   await capture('music-tab', lang, written);
+  // Effects: the still CSS fallback (as without WebGL), then the Effects switch off.
+  await testHook("(() => { const i = document.getElementById('island'); i.classList.remove('fx-gl'); i.classList.add('fx-static'); return true; })()");
+  await capture('music-fx-static', lang, written);
+  await testHook("(() => { const i = document.getElementById('island'); i.classList.remove('fx-static'); i.classList.add('fx-gl'); return true; })()");
+  setSettings({ effects: false });
+  await capture('music-effects-off', lang, written);
+  setSettings({ effects: true });
+  await smokeTestHook('musicSourceMenu', true);
+  await capture('music-sources', lang, written);
+  await smokeTestHook('musicSourceMenu', false);
+  await smokeTestHook('musicSearch', lang === 'tr' ? 'gece' : 'midnight', smokeSearchResults(lang));
+  await capture('music-search', lang, written);
+  await smokeTestHook('musicSearchOff');
   await smokeTab('notifications');
   await capture('notifications-tab', lang, written);
+  if (ctx.drawer) ctx.drawer.clear();
+  await smokeTab('drawer');
+  await capture('drawer-tab', lang, written);
+  await smokeTestHook('drawerDragOver', true);
+  await capture('drawer-dragover', lang, written);
+  await smokeTestHook('drawerDragOver', false);
+  smokeDrawerFiles(lang);
+  sendStateNow();
+  await delay(300); // the tiles ask main for their Windows file icons
+  await capture('drawer-files', lang, written);
+  if (ctx.drawer) ctx.drawer.clear();
+  ctx.fake.media = { available: true, featured: null, sessions: [] };
+  sendStateNow();
+  await smokeTab('music');
+  await capture('music-empty', lang, written);
   await smokeTab('home');
 
   await setView('settings');
@@ -1961,7 +2189,7 @@ async function runSmoke() {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
   }
-  const expected = 17 * SMOKE_LANGS.length;
+  const expected = 29 * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

@@ -3,3 +3,4 @@ dist/
 out/
 *.log
 .vortex-dev/
+smoke-out/

@@ -36,7 +36,16 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'drawer'];
+  // Top strip title per view: two words, the second one in the tab colour.
+  const HEAD_NAMES = {
+    home: ['head.homeA', 'head.homeB'],
+    music: ['head.musicA', 'head.musicB'],
+    notifications: ['head.notificationsA', 'head.notificationsB'],
+    claude: ['head.claudeA', 'head.claudeB'],
+    drawer: ['head.drawerA', 'head.drawerB'],
+    settings: ['head.settingsA', 'head.settingsB']
+  };
   const YTM_STATUSES = ['connected', 'not-running', 'unauthorized', 'api-disabled', 'unknown'];
   const WEATHER_STATUSES = ['ok', 'loading', 'no-location', 'error'];
   const IMAGE_RE = /^data:image\/(png|jpe?g|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i;
@@ -70,17 +79,35 @@
     peekBody: $('peekBody'),
     panel: $('panel'),
     panelHeader: $('panelHeader'),
-    headerSub: $('headerSub'),
+    hdNameA: $('hdNameA'),
+    hdNameB: $('hdNameB'),
+    hdDate: $('hdDate'),
+    hdTime: $('hdTime'),
     btnBack: $('btnBack'),
+    btnMore: $('btnMore'),
+    hdMenu: $('hdMenu'),
     btnSettings: $('btnSettings'),
     btnCollapse: $('btnCollapse'),
+    chipPhone: $('chipPhone'),
+    chipPhoneText: $('chipPhoneText'),
     tabBar: $('tabBar'),
+    btnVolume: $('btnVolume'),
+    volPop: $('volPop'),
     tabBadge: $('tabBadge'),
     viewHome: $('viewHome'),
     viewMusic: $('viewMusic'),
     viewNotifications: $('viewNotifications'),
     viewMain: $('viewMain'),
+    viewDrawer: $('viewDrawer'),
+    drawerTitle: $('drawerTitle'),
+    drawerList: $('drawerList'),
+    drawerCount: $('drawerCount'),
+    drawerStatus: $('drawerStatus'),
+    drawerClear: $('drawerClear'),
+    drawerPhone: $('drawerPhone'),
+    drawerPhoneMini: $('drawerPhoneMini'),
     viewSettings: $('viewSettings'),
+    claudeStrip: $('claudeStrip'),
     secPermissions: $('secPermissions'),
     permList: $('permList'),
     secSessions: $('secSessions'),
@@ -92,8 +119,6 @@
     emptyConnect: $('emptyConnect'),
     emptyError: $('emptyError'),
     // home
-    homeClock: $('homeClock'),
-    homeDate: $('homeDate'),
     homeWx: $('homeWx'),
     homeWxIcon: $('homeWxIcon'),
     homeWxTemp: $('homeWxTemp'),
@@ -119,7 +144,14 @@
     // music
     npCard: $('npCard'),
     npArt: $('npArt'),
+    npSearch: $('npSearch'),
     npSource: $('npSource'),
+    npSourceText: $('npSourceText'),
+    npOutput: $('npOutput'),
+    srcMenu: $('srcMenu'),
+    srcYtmText: $('srcYtmText'),
+    srcSpText: $('srcSpText'),
+    srcSettings: $('srcSettings'),
     npTitle: $('npTitle'),
     npArtist: $('npArtist'),
     npPos: $('npPos'),
@@ -128,22 +160,15 @@
     npPrev: $('npPrev'),
     npToggle: $('npToggle'),
     npNext: $('npNext'),
-    npEmpty: $('npEmpty'),
     srcSeg: $('srcSeg'),
     searchForm: $('searchForm'),
+    searchClose: $('searchClose'),
     searchInput: $('searchInput'),
     searchGo: $('searchGo'),
     searchStatus: $('searchStatus'),
+    searchStatusText: $('searchStatusText'),
+    searchAction: $('searchAction'),
     searchResults: $('searchResults'),
-    ytmDot: $('ytmDot'),
-    ytmStatus: $('ytmStatus'),
-    ytmConnect: $('ytmConnect'),
-    ytmGuide: $('ytmGuide'),
-    spDot: $('spDot'),
-    spStatus: $('spStatus'),
-    spConnect: $('spConnect'),
-    spGuide: $('spGuide'),
-    spError: $('spError'),
     // notifications
     btnClearAll: $('btnClearAll'),
     notifDenied: $('notifDenied'),
@@ -162,6 +187,7 @@
     shortcutKey: $('shortcutKey'),
     shortcutHint: $('shortcutHint'),
     setWeather: $('setWeather'),
+    setMusic: $('setMusic'),
     cityCurrent: $('cityCurrent'),
     cityClear: $('cityClear'),
     cityForm: $('cityForm'),
@@ -173,18 +199,21 @@
     setYtmStatus: $('setYtmStatus'),
     setYtmText: $('setYtmText'),
     setYtmConnect: $('setYtmConnect'),
+    setYtmGuide: $('setYtmGuide'),
     setSpStatus: $('setSpStatus'),
     setSpText: $('setSpText'),
     setSpConnect: $('setSpConnect'),
     spIdForm: $('spIdForm'),
     spIdInput: $('spIdInput'),
-    spIdHint: $('spIdHint')
+    spIdHint: $('spIdHint'),
+    setSpGuide: $('setSpGuide'),
+    setSpError: $('setSpError')
   };
 
   const lumos = {
     pill: Lumo.create($('pillLumo'), { size: 26 }),
-    header: Lumo.create($('headerLumo'), { size: 34 }),
-    empty: Lumo.create($('emptyLumo'), { size: 76 })
+    header: Lumo.create($('headerLumo'), { size: 22 }),
+    empty: Lumo.create($('emptyLumo'), { size: 52 })
   };
 
   const VIEWS = {
@@ -192,6 +221,7 @@
     music: dom.viewMusic,
     notifications: dom.viewNotifications,
     claude: dom.viewMain,
+    drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
 
@@ -209,6 +239,7 @@
   let connBusy = false;
   let historySig = '';
   let tickTimer = null;
+  let phoneSoonTimer = null;
   let doneTimer = null;
   let hoverTimer = null;
   let minuteTimer = null;
@@ -262,11 +293,21 @@
 
   // music search
   let searchSource = null; // 'ytm' | 'spotify' (null: pick from connection state)
+  let searchOpen = false; // the Music tab shows the search box instead of the cover and progress
   let searchBusy = false;
   let searchResults = [];
   let searchMessage = null; // { key, params, warn }
   let searchToken = 0;
   let playBusyKey = null; // the search result whose play request is running (no second request meanwhile)
+
+  // file drawer
+  const drawerIcons = new Map(); // item id -> validated data URL, or null while asked / when there is none
+  let drawerSig = '';
+  let drawerMessage = null; // { key, params } shown for a moment in the drawer's bottom line
+  let drawerMessageTimer = null;
+  let dragActive = false; // files from another app are being dragged over the island
+  let dragEndTimer = null;
+  let dragOutId = null; // a drawer tile being dragged out (its drag over the island is not a drop)
 
   // settings
   let cityResults = [];
@@ -332,7 +373,7 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      doNotDisturb: false, mutedApps: [], spotifyClientId: ''
+      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true
     }, src.settings || {});
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
@@ -350,8 +391,26 @@
       weather: normWeather(src.weather),
       notifications: normNotifications(src.notifications),
       ytmusic: { status: YTM_STATUSES.includes(src.ytmusic && src.ytmusic.status) ? src.ytmusic.status : 'unknown' },
-      spotify: normSpotify(src.spotify)
+      spotify: normSpotify(src.spotify),
+      drawer: normDrawer(src.drawer)
     };
+  }
+
+  function normDrawer(d) {
+    const src = isObj(d) ? d : {};
+    const items = arr(src.items)
+      .filter((x) => isObj(x) && typeof x.id === 'string' && x.id)
+      .slice(0, 60)
+      .map((x) => ({
+        id: x.id,
+        name: str(x.name) || '?',
+        path: str(x.path),
+        size: Number.isFinite(x.size) && x.size >= 0 ? x.size : null,
+        kind: x.kind === 'dir' ? 'dir' : 'file',
+        addedAt: num(x.addedAt, 0),
+        missing: x.missing === true
+      }));
+    return { available: src.available !== false, items };
   }
 
   function normMedia(m) {
@@ -477,9 +536,12 @@
     return lang === 'tr' ? 'tr-TR' : 'en-GB';
   }
 
-  function fullDate(date) {
+  // Top strip date: "Tue 3 Nov 2026" / "3 Kas 2026 Sal".
+  function stripDate(date) {
     try {
-      return new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
+      return new Intl.DateTimeFormat(intlLocale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        .format(date)
+        .replace(/,/g, '');
     } catch {
       return date.toDateString();
     }
@@ -735,6 +797,8 @@
       i18n = I18n.createI18n(dicts);
       render.didStatic = false;
     }
+    // Read by shader.js: a window hidden from the tray stops its effects (main sends visible).
+    dom.island.dataset.visible = effective.visible === false ? 'false' : 'true';
     trackDone(next.sessions);
     const before = state;
     state = next;
@@ -1146,6 +1210,7 @@
       notifSig = '';
       homeNotifSig = '';
       songSig = '';
+      drawerSig = '';
     }
     const top = primary();
     const tone = top ? top.tone : 'idle';
@@ -1153,6 +1218,10 @@
     pillMode = mode;
     dom.island.dataset.mode = mode;
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
+    dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
+    // Also for shader.js; set on every render so it never stays 'true' after the music has gone.
+    const song = featured();
+    dom.island.dataset.playing = String(Boolean(song && song.status === 'playing'));
     renderPill(top, tone, mode);
     renderHeader(tone);
     renderTabs();
@@ -1250,7 +1319,6 @@
   function renderMusicPill() {
     const f = featured();
     const playing = f && f.status === 'playing';
-    dom.island.dataset.playing = String(Boolean(playing));
     setImage(dom.pillArt, artFor(f));
     const title = oneLine(f && (f.title || f.artist), 160);
     dom.pillArtBtn.title = playing ? t('music.pause') : t('music.play');
@@ -1336,14 +1404,13 @@
 
   function renderHeader(tone) {
     lumos.header.setMood(LUMO_MOOD[tone]);
-    const n = state.sessions.length;
-    const p = state.pending.length;
-    let sub;
-    if (panelView === 'settings') sub = t('settings.title');
-    else if (p) sub = p === 1 ? t('header.pendingOne') : t('header.pendingMany', { n: p });
-    else if (n) sub = n === 1 ? t('header.sessionsOne') : t('header.sessionsMany', { n });
-    else sub = t('header.none');
-    setText(dom.headerSub, sub);
+    const [a, b] = HEAD_NAMES[panelView] || HEAD_NAMES.home;
+    setText(dom.hdNameA, t(a));
+    setText(dom.hdNameB, t(b));
+    const now = clockNow();
+    setText(dom.hdDate, stripDate(now));
+    setText(dom.hdTime, hhmm(now));
+    renderClaudeSummary();
   }
 
   function renderTabs() {
@@ -1365,9 +1432,12 @@
   function renderPanel() {
     const settings = panelView === 'settings';
     for (const [name, node] of Object.entries(VIEWS)) node.hidden = name !== panelView;
-    dom.tabBar.hidden = settings;
     dom.btnSettings.hidden = settings;
     dom.btnBack.hidden = !settings;
+    dom.viewMain.classList.toggle('has-sessions', state.sessions.length > 0);
+    // Under a permission card the session cards shrink to one line (name + status).
+    dom.viewMain.classList.toggle('has-perm', state.pending.length > 0);
+    renderVolumeCards();
     if (settings) {
       renderSettings();
       return;
@@ -1378,7 +1448,8 @@
     if (panelView === 'home') renderHome();
     else if (panelView === 'music') renderMusic();
     else if (panelView === 'notifications') renderNotifications();
-    else renderClaude();
+    else if (panelView === 'claude') renderClaude();
+    else if (panelView === 'drawer') renderDrawer();
   }
 
   function renderClaude() {
@@ -1659,13 +1730,9 @@
 
   function renderHome() {
     const now = clockNow();
-    setText(dom.homeClock, hhmm(now));
-    setText(dom.homeDate, fullDate(now));
     renderHomeWeather(now);
     renderNowMini();
-    renderVolumeCards();
     renderHomeNotifications();
-    renderClaudeSummary();
   }
 
   function forecastDays(w, now) {
@@ -1686,7 +1753,7 @@
     if (ok) {
       const c = w.current;
       const key = Weather.iconKey(c.icon, c.isDay, c.code);
-      weatherIconInto(dom.homeWxIcon, key, 46);
+      weatherIconInto(dom.homeWxIcon, key, 40);
       setText(dom.homeWxTemp, temp(c.temp));
       const place = w.location && w.location.name ? oneLine(w.location.name, 40) : '';
       setText(dom.homeWxCond, [t(Weather.conditionKey(c.code, key)), place].filter(Boolean).join(' · '));
@@ -1696,7 +1763,9 @@
       if (days.today) meta.push('↑' + temp(days.today.max) + ' ↓' + temp(days.today.min));
       if (c.wind != null && Number.isFinite(Number(c.wind))) meta.push(t('weather.wind', { v: Math.round(num(c.wind)) }));
       if (c.humidity != null && Number.isFinite(Number(c.humidity))) meta.push(t('weather.humidity', { v: Math.round(num(c.humidity)) }));
-      setText(dom.homeWxMeta, meta.join(' · '));
+      // The short home card has room for about three facts; the rest would be cut mid-word.
+      setText(dom.homeWxMeta, meta.slice(0, 3).join(' · '));
+      dom.homeWxMeta.title = meta.join(' · ');
       dom.homeWxMeta.hidden = meta.length === 0;
       renderForecast(days.next);
       if (w.stale) {
@@ -1735,7 +1804,7 @@
       const key = Weather.iconKey(d.icon, true, d.code);
       cell.append(make('span', 'forecast__name', shortDay(d.date)));
       const ic = make('span', 'forecast__icon');
-      ic.append(Weather.create(key, 26));
+      ic.append(Weather.create(key, 22));
       cell.append(ic);
       const range = make('span', 'forecast__temps');
       range.append(make('span', 'forecast__max', temp(d.max)), make('span', 'forecast__min', temp(d.min)));
@@ -1763,6 +1832,10 @@
 
   function renderVolumeCards() {
     const v = volume();
+    const vsig = 'v' + (v.muted ? 'm' : v.level === 0 ? 0 : v.level < 34 ? 1 : v.level < 67 ? 2 : 3);
+    setIcon(dom.btnVolume, vsig, () => speakerIcon(v.level, v.muted));
+    dom.btnVolume.classList.toggle('is-muted', v.muted);
+    dom.btnVolume.disabled = !v.available;
     for (const card of document.querySelectorAll('[data-volume]')) {
       card.classList.toggle('is-off', !v.available);
       card.classList.toggle('is-muted', v.muted);
@@ -1842,7 +1915,9 @@
   }
 
   function renderHomeNotifications() {
-    const items = state.settings.pcNotifications === false ? [] : visibleNotifications().slice(0, HOME_NOTIFS);
+    // The short panel fits three rows, or two under the now-playing card.
+    const max = dom.homeNow.hidden ? HOME_NOTIFS : HOME_NOTIFS - 1;
+    const items = state.settings.pcNotifications === false ? [] : visibleNotifications().slice(0, max);
     const sig = lang + '|' + JSON.stringify(items.map((n) => [n.id, n.title, n.body, n.app, n.time]));
     dom.homeNotifEmpty.hidden = items.length > 0;
     setText(dom.homeNotifEmpty, notifEmptyText());
@@ -1864,8 +1939,13 @@
       const main = make('span', 'nitem__main');
       const head = make('span', 'nitem__head');
       head.append(make('span', 'nitem__app', oneLine(item.app || appLabel(item.appId), 40)), timeNode(item));
-      main.append(head, make('span', 'nitem__title', text.title));
+      // Title and message share the rest of the row, cut with an ellipsis (as on the Notifications tab).
+      const line = make('span', 'nitem__line');
+      line.append(make('span', 'nitem__title', text.title));
+      if (text.body) line.append(make('span', 'nitem__body', text.body));
+      main.append(head, line);
       button.append(main);
+      button.title = text.body ? text.title + '\n' + text.body : t('notif.open');
       button.addEventListener('click', () => openNotification(item.id));
       li.append(button);
       dom.homeNotifList.append(li);
@@ -1877,65 +1957,104 @@
     const working = state.sessions.filter((s) => s.status === 'working').length;
     const waiting = state.pending.length || state.sessions.filter((s) => s.status === 'waiting').length;
     const total = state.sessions.length;
+    // The top-strip chip says it short; the full sentence is its tooltip.
     let text;
+    let chip;
     let dot = 'dot';
     if (waiting) {
       text = waiting === 1 ? t('header.pendingOne') : t('header.pendingMany', { n: waiting });
+      chip = t('chip.claudeWaiting');
       dot += ' dot--waiting';
     } else if (working) {
       text = working === 1 ? t('home.claudeWorkingOne') : t('home.claudeWorkingMany', { n: working });
+      chip = t('chip.claudeWorking', { n: working });
       dot += ' dot--working';
     } else if (total) {
       text = total === 1 ? t('home.claudeOpenOne') : t('home.claudeOpenMany', { n: total });
+      chip = t('chip.claudeOpen', { n: total });
       dot += ' dot--done';
     } else {
       text = state.connection.installed ? t('home.claudeNone') : t('home.claudeNotConnected');
+      chip = state.connection.installed ? t('chip.claudeIdle') : t('chip.claudeOff');
     }
     dom.homeClaudeDot.className = dot;
-    setText(dom.homeClaudeText, text);
+    setText(dom.homeClaudeText, chip);
+    dom.homeClaude.title = text;
+    dom.homeClaude.setAttribute('aria-label', text);
   }
 
   // ---------- render: music ----------
 
+  // One layout whether or not something plays (nothing playing: placeholder cover, hint, 0:00).
   function renderMusic() {
     const f = featured();
-    dom.npCard.hidden = !f;
-    dom.npEmpty.hidden = Boolean(f);
+    dom.viewMusic.classList.toggle('is-search', searchOpen);
+    dom.npSearch.setAttribute('aria-expanded', String(searchOpen));
+    dom.npSearch.classList.toggle('is-on', searchOpen);
+    dom.npCard.classList.toggle('is-empty', !f);
+    setImage(dom.npArt, artFor(f));
     if (f) {
-      setImage(dom.npArt, artFor(f));
-      setText(dom.npSource, oneLine(f.app || t('music.player'), 30));
-      setText(dom.npTitle, oneLine(f.title, 160) || t('music.unknownTitle'));
-      setText(dom.npArtist, [oneLine(f.artist, 100), oneLine(f.album, 80)].filter(Boolean).join(' — '));
-      const dur = num(f.duration);
-      const pos = mediaPosition(f);
-      const seekable = f.canSeek === true && dur > 0;
-      dom.npSeek.disabled = !seekable;
-      dom.npSeek.max = String(Math.max(1, Math.round(dur)));
-      if (!seekDragging) dom.npSeek.value = String(Math.round(pos));
-      const shown = seekDragging ? num(dom.npSeek.value) : pos;
-      dom.npSeek.style.setProperty('--pct', (dur > 0 ? clamp((shown / dur) * 100, 0, 100) : 0).toFixed(2) + '%');
-      setText(dom.npPos, dur > 0 ? duration(shown) : '');
-      setText(dom.npDur, dur > 0 ? duration(dur) : '');
-      if (dur > 0) dom.npSeek.setAttribute('aria-valuetext', duration(shown) + ' / ' + duration(dur));
-      else dom.npSeek.removeAttribute('aria-valuetext');
-      dom.npCard.classList.toggle('is-live', !(dur > 0));
-      const playing = f.status === 'playing';
-      dom.npCard.classList.toggle('is-playing', playing);
-      setIcon(dom.npToggle, playing ? 'pause' : 'play', () => playIcon(playing));
-      const label = playing ? t('music.pause') : t('music.play');
-      dom.npToggle.setAttribute('aria-label', label);
-      dom.npToggle.title = label;
-      dom.npToggle.disabled = f.canPlayPause === false;
-      dom.npPrev.disabled = f.canPrev === false;
-      dom.npNext.disabled = f.canNext === false;
+      const title = oneLine(f.title, 160) || t('music.unknownTitle');
+      const by = [oneLine(f.artist, 100), oneLine(f.album, 80)].filter(Boolean).join(' — ');
+      const app = oneLine(f.app || t('music.player'), 30);
+      setText(dom.npTitle, title);
+      setText(dom.npArtist, [by, app].filter(Boolean).join(' · '));
+      dom.npTitle.title = title;
+      dom.npArtist.title = [by, app].filter(Boolean).join('\n');
+    } else {
+      setText(dom.npTitle, t('music.nothing'));
+      setText(dom.npArtist, t('music.nothingHint'));
+      dom.npTitle.title = '';
+      dom.npArtist.title = t('music.nothingHint');
     }
-    renderVolumeCards();
+    const dur = f ? num(f.duration) : 0;
+    const pos = f ? mediaPosition(f) : 0;
+    const live = Boolean(f) && !(dur > 0);
+    const seekable = Boolean(f) && f.canSeek === true && dur > 0;
+    dom.npSeek.disabled = !seekable;
+    dom.npSeek.max = String(Math.max(1, Math.round(dur)));
+    if (!seekDragging) dom.npSeek.value = String(Math.round(pos));
+    const shown = seekDragging ? num(dom.npSeek.value) : pos;
+    dom.npSeek.style.setProperty('--pct', (dur > 0 ? clamp((shown / dur) * 100, 0, 100) : 0).toFixed(2) + '%');
+    setText(dom.npPos, duration(dur > 0 ? shown : 0));
+    setText(dom.npDur, duration(dur > 0 ? dur : 0));
+    if (dur > 0) dom.npSeek.setAttribute('aria-valuetext', duration(shown) + ' / ' + duration(dur));
+    else dom.npSeek.removeAttribute('aria-valuetext');
+    dom.npCard.classList.toggle('is-live', live);
+    const playing = Boolean(f) && f.status === 'playing';
+    dom.npCard.classList.toggle('is-playing', playing);
+    setIcon(dom.npToggle, playing ? 'pause' : 'play', () => playIcon(playing));
+    const label = playing ? t('music.pause') : t('music.play');
+    dom.npToggle.setAttribute('aria-label', label);
+    dom.npToggle.title = label;
+    dom.npToggle.disabled = !f || f.canPlayPause === false;
+    dom.npPrev.disabled = !f || f.canPrev === false;
+    dom.npNext.disabled = !f || f.canNext === false;
+    const v = volume();
+    const out = t('music.outputHint') + (v.device ? ' (' + oneLine(v.device, 60) + ')' : '');
+    dom.npOutput.title = out;
+    dom.npOutput.setAttribute('aria-label', out);
     renderSearch();
     renderServices();
   }
 
+  // Search box on the Music tab: open (focus the box) or close (back to the player).
+  function setMusicSearch(open, opts = {}) {
+    searchOpen = Boolean(open);
+    closeSrcMenu();
+    if (expanded && panelView === 'music') renderMusic();
+    if (opts.focus === false) return;
+    if (searchOpen) dom.searchInput.focus({ preventScroll: true });
+    else if (opts.returnFocus) dom.npSearch.focus({ preventScroll: true });
+  }
+
   function currentSource() {
     if (searchSource) return searchSource;
+    // Follow what is playing so the chip never says YouTube Music over a Spotify track.
+    const f = featured();
+    const app = f ? str(f.app).toLowerCase() : '';
+    if (app.includes('spotify')) return 'spotify';
+    if (app.includes('youtube')) return 'ytm';
     if (state.ytmusic.status === 'connected') return 'ytm';
     if (state.spotify.connected) return 'spotify';
     return 'ytm';
@@ -1950,13 +2069,22 @@
     }
     dom.searchGo.disabled = searchBusy;
     let message = searchMessage;
+    let action = null; // a one-click fix next to the message (connect / set up the source)
     if (!message && !searchResults.length) {
       const blocked = sourceBlocker(source);
-      if (blocked) message = { key: blocked, warn: false };
+      if (blocked) {
+        message = { key: blocked, warn: false };
+        action = blockerAction(source);
+      } else message = { key: 'music.searchHint', warn: false };
     }
     dom.searchStatus.hidden = !message;
     dom.searchStatus.classList.toggle('is-warn', Boolean(message && message.warn));
-    setText(dom.searchStatus, message ? t(message.key, message.params) : '');
+    setText(dom.searchStatusText, message ? t(message.key, message.params) : '');
+    dom.searchAction.hidden = !action;
+    if (action) {
+      setText(dom.searchAction, action.label);
+      dom.searchAction.dataset.action = action.action;
+    }
     const sig = lang + '|' + source + '|' + JSON.stringify(searchResults.map((r) => [r.key, r.title]));
     if (dom.searchResults.dataset.sig === sig) {
       applyPlayBusy();
@@ -2013,6 +2141,14 @@
     }
     if (!state.spotify.configured) return 'music.searchNeedsSpotifySetup';
     if (!state.spotify.connected) return 'music.searchNeedsSpotify';
+    return null;
+  }
+
+  // What the link next to a blocked-search message does: { label, action } or null.
+  function blockerAction(source) {
+    if (source === 'ytm') return { label: t('music.connect'), action: 'ytm' };
+    if (!state.spotify.configured) return { label: t('music.spSetUp'), action: 'setup' };
+    if (!state.spotify.connected) return { label: t('music.connect'), action: 'connect' };
     return null;
   }
 
@@ -2156,40 +2292,93 @@
     return ERROR_KEYS[err] ? t(ERROR_KEYS[err]) : t('music.spError', { error: oneLine(err, 120) });
   }
 
+  // The source chip names the search source with its connection dot; its menu switches the source.
   function renderServices() {
+    const source = currentSource();
     const y = ytmView();
-    connClass(dom.ytmDot.parentNode, y.kind);
-    dom.ytmDot.className = 'conn__dot';
-    setText(dom.ytmStatus, y.text);
-    dom.ytmConnect.hidden = y.connected;
-    setText(dom.ytmGuide, y.connected ? t('music.ytmReady') : t('music.ytmGuide'));
-
     const sp = spotifyView();
-    connClass(dom.spDot.parentNode, sp.kind);
-    setText(dom.spStatus, sp.text);
-    setText(dom.spConnect, sp.button);
-    dom.spConnect.dataset.action = sp.action;
-    dom.spConnect.classList.toggle('btn--primary', sp.action === 'connect');
+    const cur = source === 'ytm' ? y : sp;
+    connClass(dom.npSource, cur.kind);
+    const name = t(source === 'ytm' ? 'music.ytm' : 'music.spotify');
+    setText(dom.npSourceText, name);
+    const label = t('music.source') + ': ' + name + ' — ' + cur.text;
+    dom.npSource.title = label;
+    dom.npSource.setAttribute('aria-label', label);
+    setText(dom.srcYtmText, y.text);
+    setText(dom.srcSpText, sp.text);
+    for (const b of dom.srcMenu.querySelectorAll('[data-source]')) {
+      const view = b.dataset.source === 'ytm' ? y : sp;
+      connClass(b, view.kind);
+      b.setAttribute('aria-checked', String(b.dataset.source === source));
+    }
+  }
+
+  // Connection guides under Settings › Music (they used to be cards on the Music tab).
+  function renderServiceGuides() {
+    const y = ytmView();
+    setText(dom.setYtmGuide, y.connected ? t('music.ytmReady') : t('music.ytmGuide'));
     const steps = state.spotify.configured
       ? (state.spotify.connected ? ['music.spReady'] : ['music.spConnectHint'])
       : ['music.spStep1', 'music.spStep2', 'music.spStep3'];
     const sig = lang + steps.join() + hookPort();
-    if (dom.spGuide.dataset.sig !== sig) {
-      dom.spGuide.dataset.sig = sig;
-      clear(dom.spGuide);
-      dom.spGuide.classList.toggle('is-plain', steps.length === 1);
+    if (dom.setSpGuide.dataset.sig !== sig) {
+      dom.setSpGuide.dataset.sig = sig;
+      clear(dom.setSpGuide);
+      dom.setSpGuide.classList.toggle('is-plain', steps.length === 1);
       for (const key of steps) {
         const li = make('li');
         if (key === 'music.spStep2') {
           li.append(document.createTextNode(t('music.spStep2')));
           li.append(make('code', 'inline-code', redirectUri()));
         } else li.textContent = t(key);
-        dom.spGuide.append(li);
+        dom.setSpGuide.append(li);
       }
     }
     const err = spotifyErrorText();
-    dom.spError.hidden = !err;
-    setText(dom.spError, err);
+    dom.setSpError.hidden = !err;
+    setText(dom.setSpError, err);
+  }
+
+  function setSearchSource(source) {
+    if (source !== currentSource()) {
+      searchSource = source;
+      searchResults = [];
+      searchMessage = null;
+      searchToken++;
+      searchBusy = false;
+    }
+    if (expanded && panelView === 'music') renderMusic();
+  }
+
+  function toggleSrcMenu() {
+    const open = dom.srcMenu.hidden;
+    closePopovers();
+    setPopover(dom.npSource, dom.srcMenu, open);
+    if (open) {
+      renderServices();
+      placeSrcMenu();
+      const items = [...dom.srcMenu.querySelectorAll('button')];
+      const on = items.find((b) => b.getAttribute('aria-checked') === 'true') || items[0];
+      on.focus({ preventScroll: true });
+    }
+  }
+
+  // The menu lives outside the scrolling view: open it upward from the chip, inside the panel.
+  function placeSrcMenu() {
+    const host = dom.srcMenu.offsetParent;
+    if (!host) return;
+    const hr = host.getBoundingClientRect();
+    const cr = dom.npSource.getBoundingClientRect();
+    const left = clamp(cr.left - hr.left, 8, Math.max(8, hr.width - dom.srcMenu.offsetWidth - 8));
+    const top = Math.max(4, cr.top - hr.top - dom.srcMenu.offsetHeight - 6);
+    dom.srcMenu.style.left = Math.round(left) + 'px';
+    dom.srcMenu.style.top = Math.round(top) + 'px';
+  }
+
+  function closeSrcMenu() {
+    if (dom.srcMenu.hidden) return false;
+    setPopover(dom.npSource, dom.srcMenu, false);
+    return true;
   }
 
   function redirectUri() {
@@ -2253,15 +2442,18 @@
     const hit = make('button', 'nitem__hit');
     hit.type = 'button';
     hit.dataset.role = 'hit';
-    hit.title = t('notif.open');
     const text = notifTitle(item);
     hit.append(appIconNode(item, 'nitem__icon'));
     const main = make('span', 'nitem__main');
     const head = make('span', 'nitem__head');
     head.append(make('span', 'nitem__app', oneLine(item.app || appLabel(item.appId), 40)), timeNode(item));
-    main.append(head, make('span', 'nitem__title', text.title));
-    if (text.body) main.append(make('span', 'nitem__body', text.body));
+    // Title and body share one line so a row stays short; the full text is the tooltip.
+    const line = make('span', 'nitem__line');
+    line.append(make('span', 'nitem__title', text.title));
+    if (text.body) line.append(make('span', 'nitem__body', text.body));
+    main.append(head, line);
     hit.append(main);
+    hit.title = text.body ? text.title + '\n' + text.body : t('notif.open');
     hit.addEventListener('click', () => openNotification(item.id));
 
     const tools = make('span', 'nitem__tools');
@@ -2292,6 +2484,7 @@
     li.append(hit, tools);
     if (openMenu && openMenu.id === id) {
       openMenu.node = buildMenu(item);
+      openMenu.node.classList.toggle('menu--up', Boolean(openMenu.up));
       li.append(openMenu.node);
     }
     return li;
@@ -2316,18 +2509,367 @@
   }
 
   function showMenu(id) {
-    openMenu = { id, node: null };
+    openMenu = { id, node: null, up: false };
     notifSig = '';
     renderNotifications();
-    if (openMenu && openMenu.node) openMenu.node.querySelector('button').focus({ preventScroll: true });
+    if (openMenu && openMenu.node) {
+      placeMenu(openMenu);
+      openMenu.node.querySelector('button').focus({ preventScroll: true });
+    }
   }
 
-  function closeMenu() {
+  // The short panel fades its view out at the bottom: a menu that would end there opens upward
+  // (above its row) instead, and the view scrolls if it still does not fit.
+  function placeMenu(menu) {
+    const node = menu.node;
+    const view = node.closest('.view');
+    if (!view) return;
+    const FADE = 30; // the view's bottom fade (island.css .view mask)
+    const box = view.getBoundingClientRect();
+    if (node.getBoundingClientRect().bottom > box.bottom - FADE) {
+      menu.up = true;
+      node.classList.add('menu--up');
+    }
+    const r = node.getBoundingClientRect();
+    if (r.top < box.top) view.scrollTop -= box.top - r.top + 4;
+    else if (r.bottom > box.bottom - FADE) view.scrollTop += r.bottom - (box.bottom - FADE) + 4;
+  }
+
+  // Closes the per-notification menu; returnFocus puts the focus back on that row's ··· button.
+  function closeMenu(returnFocus) {
     if (!openMenu) return false;
+    const id = openMenu.id;
     openMenu = null;
     notifSig = '';
     if (expanded && panelView === 'notifications') renderNotifications();
+    if (returnFocus) {
+      const row = [...dom.notifList.children].find((li) => li.dataset.id === id);
+      const more = row && row.querySelector('[data-role="more"]');
+      if (more) more.focus({ preventScroll: true });
+    }
     return true;
+  }
+
+  // ---------- top strip menu and volume popover ----------
+
+  function setPopover(button, pop, open) {
+    pop.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    button.classList.toggle('is-open', open);
+  }
+
+  // The button that opened the volume popover: the speaker in the tab bar or the music tab's
+  // "This PC" chip.
+  let volTrigger = null;
+
+  function toggleHdMenu() {
+    const open = dom.hdMenu.hidden;
+    closePopovers();
+    setPopover(dom.btnMore, dom.hdMenu, open);
+    if (open) {
+      const first = [...dom.hdMenu.querySelectorAll('button')].find((b) => !b.hidden);
+      if (first) first.focus({ preventScroll: true });
+    }
+  }
+
+  function toggleVolPop(e) {
+    const button = e && e.currentTarget === dom.npOutput ? dom.npOutput : dom.btnVolume;
+    const open = dom.volPop.hidden || volTrigger !== button;
+    closePopovers();
+    volTrigger = open ? button : null;
+    setPopover(button, dom.volPop, open);
+    if (!open) return;
+    renderVolumeCards();
+    // From the chip the slider is far away in tab order: move the focus into the popover.
+    if (button === dom.npOutput) {
+      const range = dom.volPop.querySelector('[data-volume-range]');
+      if (range && !range.disabled) range.focus({ preventScroll: true });
+    }
+  }
+
+  // Closes the ··· menu, the volume popover and the music source menu; true when one was open.
+  // returnFocus: when the focus was inside the closing popover, it goes back to its button.
+  function closePopovers(returnFocus) {
+    const was = !dom.hdMenu.hidden || !dom.volPop.hidden || !dom.srcMenu.hidden;
+    const el = document.activeElement;
+    let back = null;
+    if (returnFocus && el) {
+      if (!dom.hdMenu.hidden && dom.hdMenu.contains(el)) back = dom.btnMore;
+      else if (!dom.srcMenu.hidden && dom.srcMenu.contains(el)) back = dom.npSource;
+      else if (!dom.volPop.hidden && dom.volPop.contains(el)) back = volTrigger || dom.btnVolume;
+    }
+    setPopover(dom.btnMore, dom.hdMenu, false);
+    setPopover(dom.btnVolume, dom.volPop, false);
+    setPopover(dom.npOutput, dom.volPop, false);
+    setPopover(dom.npSource, dom.srcMenu, false);
+    volTrigger = null;
+    if (back && back.getClientRects().length) back.focus({ preventScroll: true });
+    return was;
+  }
+
+  // The phone transfer comes later; for now the chip and the drawer's phone buttons only say so
+  // for a moment.
+  function phoneSoon() {
+    clearTimeout(phoneSoonTimer);
+    const buttons = [dom.drawerPhone, dom.drawerPhoneMini];
+    dom.chipPhone.classList.add('is-soon');
+    setText(dom.chipPhoneText, t('chip.soon'));
+    for (const b of buttons) {
+      b.classList.add('is-soon');
+      setText(b.querySelector('.drawer__phone-text'), t('chip.phoneSoon'));
+    }
+    phoneSoonTimer = setTimeout(() => {
+      dom.chipPhone.classList.remove('is-soon');
+      setText(dom.chipPhoneText, t('chip.phone'));
+      for (const b of buttons) {
+        b.classList.remove('is-soon');
+        setText(b.querySelector('.drawer__phone-text'), t('drawer.phone'));
+      }
+    }, 2200);
+  }
+
+  // ---------- file drawer ----------
+
+  const FILE_TYPES = [
+    ['image', /^(png|jpe?g|gif|webp|bmp|svg|heic|ico|tiff?|avif)$/],
+    ['video', /^(mp4|mkv|mov|avi|webm|wmv|m4v)$/],
+    ['audio', /^(mp3|wav|flac|ogg|m4a|aac|opus)$/],
+    ['doc', /^(pdf|docx?|odt|rtf|txt|md|pptx?|xlsx?|csv|epub)$/],
+    ['code', /^(js|cjs|mjs|ts|tsx|jsx|py|cpp|cc|h|hpp|c|cs|java|json|html?|css|go|rs|sh|ps1|ya?ml|xml)$/],
+    ['archive', /^(zip|rar|7z|tar|gz|bz2|xz)$/],
+    ['app', /^(exe|msi|bat|cmd|lnk|appx|msix)$/]
+  ];
+
+  function fileExt(name) {
+    const m = /\.([A-Za-z0-9]{1,6})$/.exec(name);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  function fileType(item) {
+    if (item.kind === 'dir') return 'folder';
+    const ext = fileExt(item.name);
+    for (const [type, re] of FILE_TYPES) if (re.test(ext)) return type;
+    return 'other';
+  }
+
+  function fileSize(bytes) {
+    if (!Number.isFinite(bytes)) return '';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let v = bytes;
+    let u = 0;
+    while (v >= 1024 && u < units.length - 1) {
+      v /= 1024;
+      u += 1;
+    }
+    const digits = u === 0 || v >= 10 ? 0 : 1;
+    try {
+      return new Intl.NumberFormat(intlLocale(), { maximumFractionDigits: digits }).format(v) + ' ' + units[u];
+    } catch {
+      return v.toFixed(digits) + ' ' + units[u];
+    }
+  }
+
+  function drawerMeta(item) {
+    if (item.missing) return t('drawer.missing');
+    if (item.kind === 'dir') return t('drawer.folder');
+    return fileSize(item.size);
+  }
+
+  // A short line under the tiles for a moment (an error, or what a drop did).
+  function flashDrawer(key, params) {
+    clearTimeout(drawerMessageTimer);
+    drawerMessage = { key, params };
+    drawerMessageTimer = setTimeout(() => {
+      drawerMessage = null;
+      if (expanded && panelView === 'drawer') renderDrawer();
+    }, 3500);
+    if (expanded && panelView === 'drawer') renderDrawer();
+  }
+
+  function renderDrawer() {
+    const items = state.drawer.items;
+    const has = items.length > 0;
+    dom.viewDrawer.classList.toggle('has-files', has);
+    setText(dom.drawerTitle, t(dragActive ? 'drawer.dropActive' : 'drawer.dropTitle'));
+    setText(dom.drawerCount, items.length === 1 ? t('drawer.countOne') : t('drawer.countMany', { n: items.length }));
+    let line = t('drawer.hintShort');
+    if (drawerMessage) line = t(drawerMessage.key, drawerMessage.params);
+    else if (dragActive) line = t('drawer.dropActive');
+    setText(dom.drawerStatus, line);
+    dom.drawerStatus.classList.toggle('is-warn', Boolean(drawerMessage));
+
+    const sig = lang + '|' + items.map((it) => [it.id, it.name, it.size, it.missing ? 1 : 0, it.kind, drawerIcons.get(it.id) ? 1 : 0].join(':')).join('/');
+    if (sig !== drawerSig) {
+      drawerSig = sig;
+      const saved = captureListFocus(dom.drawerList);
+      clear(dom.drawerList);
+      for (const item of items) dom.drawerList.appendChild(buildDrawerTile(item));
+      restoreListFocus(dom.drawerList, saved);
+    }
+    requestDrawerIcons(items);
+  }
+
+  function buildDrawerTile(item) {
+    const li = make('li', 'dtile');
+    li.dataset.id = item.id;
+    li.dataset.type = fileType(item);
+    li.classList.toggle('is-missing', item.missing);
+    const hit = make('button', 'dtile__hit');
+    hit.type = 'button';
+    hit.dataset.role = 'hit';
+    hit.draggable = !item.missing;
+    hit.title = item.missing ? item.name + '\n' + t('drawer.missing') : item.name + (item.path ? '\n' + item.path : '');
+    const iconBox = make('span', 'dtile__icon');
+    const url = drawerIcons.get(item.id);
+    if (url) {
+      const img = make('img', 'dtile__img');
+      img.alt = '';
+      img.draggable = false;
+      img.src = url;
+      iconBox.append(img);
+    } else if (item.kind === 'dir') {
+      iconBox.append(svgIcon(['M2 4.6c0-.6.5-1.1 1.1-1.1h3.2l1.4 1.6h5.2c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z']));
+    } else {
+      iconBox.append(make('span', 'dtile__ext', (fileExt(item.name) || '?').slice(0, 4).toUpperCase()));
+    }
+    hit.append(iconBox, make('span', 'dtile__name', item.name), make('span', 'dtile__meta', drawerMeta(item)));
+    hit.addEventListener('click', () => openDrawerItem(item));
+    // A tile dragged out becomes a real file drag (main calls webContents.startDrag).
+    hit.addEventListener('dragstart', (e) => {
+      e.preventDefault();
+      if (item.missing) return;
+      dragOutId = item.id;
+      call('drawerStartDrag', item.id).catch(() => {});
+    });
+    const x = make('button', 'dtile__x');
+    x.type = 'button';
+    x.dataset.role = 'remove';
+    x.setAttribute('aria-label', t('drawer.remove') + ': ' + item.name);
+    x.title = t('drawer.remove');
+    x.append(svgIcon(['M4.5 4.5l7 7M11.5 4.5l-7 7']));
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeDrawerItem(item.id);
+    });
+    li.append(hit, x);
+    return li;
+  }
+
+  // The Windows file icons, asked for once per item.
+  function requestDrawerIcons(items) {
+    const ids = new Set(items.map((it) => it.id));
+    for (const id of drawerIcons.keys()) if (!ids.has(id)) drawerIcons.delete(id);
+    for (const item of items) {
+      if (item.missing) {
+        if (drawerIcons.get(item.id) === null) drawerIcons.delete(item.id); // ask again if it comes back
+        continue;
+      }
+      // Folders keep Vortex's own folder icon (the shell's one for a folder path is a drive).
+      if (item.kind === 'dir' || drawerIcons.has(item.id)) continue;
+      drawerIcons.set(item.id, null);
+      call('drawerIcon', item.id)
+        .then((r) => {
+          if (!r || !validImage(r.dataUrl) || !drawerIcons.has(item.id)) return;
+          drawerIcons.set(item.id, r.dataUrl);
+          if (expanded && panelView === 'drawer') renderDrawer();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function openDrawerItem(item) {
+    if (item.missing) {
+      flashDrawer('drawer.missing');
+      return;
+    }
+    call('drawerOpen', item.id)
+      .then((r) => {
+        if (r && r.error === 'missing') flashDrawer('drawer.missing');
+        else if (r && r.error) flashDrawer('drawer.openFailed', { name: oneLine(item.name, 40) });
+        else if (r && r.revealed) flashDrawer('drawer.revealed');
+      })
+      .catch(() => flashDrawer('drawer.openFailed', { name: oneLine(item.name, 40) }));
+  }
+
+  function removeDrawerItem(id) {
+    // Gone at once; main's next state confirms it.
+    state.drawer.items = state.drawer.items.filter((it) => it.id !== id);
+    renderDrawer();
+    const first = dom.drawerList.querySelector('[data-role="hit"]');
+    if (first && !dom.drawerList.contains(document.activeElement)) first.focus({ preventScroll: true });
+    else if (!first) dom.panel.focus({ preventScroll: true });
+    call('drawerRemove', id).catch(() => {});
+  }
+
+  function clearDrawer() {
+    state.drawer.items = [];
+    renderDrawer();
+    dom.panel.focus({ preventScroll: true });
+    call('drawerClear').catch(() => {});
+  }
+
+  function draggingFiles(e) {
+    const types = e.dataTransfer && e.dataTransfer.types;
+    return Boolean(types) && Array.prototype.indexOf.call(types, 'Files') >= 0;
+  }
+
+  function overIsland(e) {
+    return Boolean(e.target && e.target.closest && e.target.closest('#pill, #panel'));
+  }
+
+  function setDragActive(on) {
+    clearTimeout(dragEndTimer);
+    if (on === dragActive) return;
+    dragActive = on;
+    dom.island.classList.toggle('is-dragover', on);
+    syncInteractive();
+    if (!on) recheckHover();
+    if (expanded && panelView === 'drawer') renderDrawer();
+  }
+
+  // dragover repeats while files are over the island; when it stops, the drag has left.
+  function armDragEnd(ms) {
+    clearTimeout(dragEndTimer);
+    dragEndTimer = setTimeout(() => setDragActive(false), ms);
+  }
+
+  // Files dragged onto the pill or the open panel open the drawer and can be dropped anywhere on it.
+  function onDragOver(e) {
+    if (!draggingFiles(e)) return;
+    e.preventDefault(); // the page itself never navigates to a dropped file
+    if (dragOutId || !overIsland(e)) {
+      e.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    // Copy: the file stays where it is (a "move" would make Explorer delete the original).
+    e.dataTransfer.dropEffect = 'copy';
+    if (!dragActive) {
+      setDragActive(true);
+      autoExpanded = false;
+      if (!expanded) setExpanded(true, { view: 'drawer' });
+      else if (panelView !== 'drawer') showView('drawer');
+    }
+    armDragEnd(400);
+  }
+
+  function onDrop(e) {
+    if (!draggingFiles(e)) return;
+    e.preventDefault();
+    setDragActive(false);
+    if (dragOutId) {
+      dragOutId = null; // a tile dropped back on the island: nothing to do
+      return;
+    }
+    if (!overIsland(e)) return;
+    const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+    if (!files.length) return;
+    if (!expanded) setExpanded(true, { view: 'drawer' });
+    else if (panelView !== 'drawer') showView('drawer');
+    call('drawerAdd', files)
+      .then((r) => {
+        if (!r || r.error || (!r.added && r.skipped)) flashDrawer('drawer.addFailed');
+      })
+      .catch(() => flashDrawer('drawer.addFailed'));
   }
 
   // ---------- render: settings ----------
@@ -2484,6 +3026,7 @@
   const SPOTIFY_ID_RE = /^[0-9a-f]{32}$/i;
 
   function renderMusicSettings() {
+    renderServiceGuides();
     const y = ytmView();
     connClass(dom.setYtmStatus, y.kind);
     setText(dom.setYtmText, y.text);
@@ -2598,11 +3141,13 @@
       // again, so reset once more after the view attributes make it visible.
       syncViewAttr();
       if (view) view.scrollTop = 0;
+      dom.claudeStrip.scrollLeft = 0;
       startTick();
       // Keyboard users land in the panel, not on the hidden pill (and never directly on Allow).
       if (!autoExpanded) dom.panel.focus({ preventScroll: true });
     } else {
       closeMenu();
+      closePopovers();
       dom.island.classList.remove('is-expanded');
       dom.panel.setAttribute('aria-hidden', 'true');
       dom.pill.setAttribute('aria-expanded', 'false');
@@ -2629,6 +3174,7 @@
 
   function showView(view) {
     const next = normalizeView(view) || lastTab;
+    closePopovers();
     if (next !== panelView) {
       closeMenu();
       panelView = next;
@@ -2680,7 +3226,7 @@
   // ---------- interactivity (click-through) ----------
 
   function syncInteractive() {
-    const want = (hover.pill && !expanded) || (hover.panel && expanded);
+    const want = (hover.pill && !expanded) || (hover.panel && expanded) || dragActive;
     if (want === interactive) return;
     interactive = want;
     api.setInteractive(want);
@@ -2776,9 +3322,64 @@
     });
     dom.pill.addEventListener('animationend', () => dom.pill.classList.remove('is-bump'));
 
+    dom.btnMore.addEventListener('click', toggleHdMenu);
     dom.btnSettings.addEventListener('click', () => showView('settings'));
     dom.btnBack.addEventListener('click', () => showView(lastTab));
     dom.btnCollapse.addEventListener('click', () => setExpanded(false));
+    dom.hdMenu.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const items = [...dom.hdMenu.querySelectorAll('button')].filter((b) => !b.hidden);
+      const at = items.indexOf(document.activeElement);
+      items[(at + step + items.length) % items.length].focus();
+    });
+    dom.chipPhone.addEventListener('click', phoneSoon);
+    dom.drawerPhone.addEventListener('click', phoneSoon);
+    dom.drawerPhoneMini.addEventListener('click', phoneSoon);
+    dom.drawerClear.addEventListener('click', clearDrawer);
+    // File drag and drop (see onDragOver). A tile that was dragged out is done once the mouse
+    // moves again with no button held.
+    document.addEventListener('dragenter', onDragOver);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', (e) => {
+      if (!e.relatedTarget) armDragEnd(120);
+    });
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('pointermove', (e) => {
+      if (dragOutId && e.buttons === 0) dragOutId = null;
+    });
+    // The wheel scrolls the file tiles sideways.
+    dom.drawerList.addEventListener('wheel', (e) => {
+      const list = dom.drawerList;
+      if (list.scrollWidth <= list.clientWidth + 1 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      list.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 40 : 1);
+    }, { passive: false });
+    dom.btnVolume.addEventListener('click', toggleVolPop);
+    // The wheel over the speaker steps the volume, like the wheel on the pill.
+    dom.btnVolume.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      if (!state.volume.available) return;
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+      wheelAcc += e.deltaY * unit;
+      if (Math.abs(wheelAcc) < WHEEL_THRESHOLD) return;
+      const delta = wheelAcc < 0 ? WHEEL_STEP : -WHEEL_STEP;
+      wheelAcc = 0;
+      const v = volume();
+      setVolumeLocal(v.level + delta, delta > 0 ? false : v.muted);
+      renderVolumeCards();
+      call('stepVolume', delta).catch(() => {});
+    }, { passive: false });
+    // Claude strip: a vertical wheel scrolls the cards sideways (a list that can scroll keeps it).
+    dom.claudeStrip.addEventListener('wheel', (e) => {
+      const strip = dom.claudeStrip;
+      if (strip.scrollWidth <= strip.clientWidth + 1 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      const list = e.target.closest && e.target.closest('.history');
+      if (list && list.scrollHeight > list.clientHeight + 1) return;
+      e.preventDefault();
+      strip.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 40 : 1);
+    }, { passive: false });
 
     // Tabs: click or arrow keys (roving tabindex).
     dom.tabBar.addEventListener('click', (e) => {
@@ -2799,10 +3400,14 @@
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || !expanded) return;
       e.preventDefault();
-      if (closeMenu()) return;
+      if (closePopovers(true) || closeMenu(true)) return;
       const el = document.activeElement;
       if (el && el.tagName === 'INPUT' && el.type !== 'range' && el.value) {
         el.value = '';
+        return;
+      }
+      if (searchOpen && panelView === 'music') {
+        setMusicSearch(false, { returnFocus: true });
         return;
       }
       setExpanded(false);
@@ -2812,6 +3417,7 @@
       if (openMenu && !e.target.closest('.menu')) {
         if (!e.target.closest('.nitem__tools')) closeMenu();
       }
+      if (!e.target.closest('#hdMenu, #btnMore, #volPop, #btnVolume, #srcMenu, #npSource, #npOutput')) closePopovers();
     });
 
     dom.langSeg.addEventListener('click', (e) => {
@@ -2887,15 +3493,7 @@
     }
     dom.srcSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-source]');
-      if (!b) return;
-      if (b.dataset.source !== currentSource()) {
-        searchSource = b.dataset.source;
-        searchResults = [];
-        searchMessage = null;
-        searchToken++;
-        searchBusy = false;
-      }
-      renderSearch();
+      if (b) setSearchSource(b.dataset.source);
     });
     dom.srcSeg.addEventListener('keydown', (e) => {
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
@@ -2908,9 +3506,36 @@
       e.preventDefault();
       runSearch();
     });
-    dom.ytmConnect.addEventListener('click', ytmConnect);
+    dom.npSearch.addEventListener('click', () => setMusicSearch(!searchOpen, { returnFocus: true }));
+    dom.searchClose.addEventListener('click', () => setMusicSearch(false, { returnFocus: true }));
+    dom.searchAction.addEventListener('click', () => {
+      const action = dom.searchAction.dataset.action;
+      if (action === 'ytm') ytmConnect();
+      else spotifyAction(action);
+    });
+    dom.npSource.addEventListener('click', toggleSrcMenu);
+    dom.srcMenu.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-source]');
+      if (!b) return;
+      setSearchSource(b.dataset.source);
+      closeSrcMenu();
+      dom.npSource.focus({ preventScroll: true });
+    });
+    dom.srcMenu.addEventListener('keydown', (e) => {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const items = [...dom.srcMenu.querySelectorAll('button')];
+      const at = items.indexOf(document.activeElement);
+      items[(at + step + items.length) % items.length].focus();
+    });
+    dom.srcSettings.addEventListener('click', () => {
+      closeSrcMenu();
+      openSettingsAt(dom.setMusic);
+    });
+    // The output chip: sound plays on this PC; a click opens the volume popover in the bottom strip.
+    dom.npOutput.addEventListener('click', toggleVolPop);
     dom.setYtmConnect.addEventListener('click', ytmConnect);
-    dom.spConnect.addEventListener('click', () => spotifyAction(dom.spConnect.dataset.action));
     dom.setSpConnect.addEventListener('click', () => spotifyAction(dom.setSpConnect.dataset.action));
 
     // Notifications
@@ -2959,6 +3584,7 @@
     if (name === 'toggle') toggle();
     else if (name === 'expand') setExpanded(true, { auto: Boolean(cmd && cmd.auto === true) });
     else if (name === 'collapse') setExpanded(false);
+    else if (name === 'drawer-drag-done') dragOutId = null; // a tile drag out of the drawer ended
     else if (name === 'settings') {
       autoExpanded = false;
       if (expanded) showView('settings');
@@ -3169,6 +3795,8 @@
     searchResults = [];
     searchMessage = null;
     searchSource = null;
+    searchOpen = false;
+    closeSrcMenu();
     dom.searchInput.value = '';
   }
 
@@ -3271,9 +3899,40 @@
         osdUntil = 0;
         render();
       },
+      // Music tab search with canned results (no network): musicSearch(query, results[, source]).
+      musicSearch(query, list, source) {
+        searchSource = source === 'spotify' ? 'spotify' : 'ytm';
+        searchResults = normalizeResults(list, searchSource);
+        searchMessage = null;
+        dom.searchInput.value = str(query);
+        setMusicSearch(true, { focus: false });
+        return searchResults.length;
+      },
+      musicSearchOff() {
+        searchResults = [];
+        searchMessage = null;
+        searchSource = null;
+        dom.searchInput.value = '';
+        setMusicSearch(false, { focus: false });
+      },
+      // Shows the island as if files from Explorer were held over it (no real drag in smoke runs).
+      drawerDragOver(on) {
+        setDragActive(Boolean(on));
+        return dragActive;
+      },
+      musicSourceMenu(open) {
+        if (Boolean(open) === dom.srcMenu.hidden) toggleSrcMenu();
+        return !dom.srcMenu.hidden;
+      },
       // Scrolls only the settings view (scrollIntoView would also move the panel itself).
       scrollSettings(which) {
-        const target = $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
+        const rowOf = (sel) => {
+          const n = document.querySelector(sel);
+          return n && n.closest('.setting');
+        };
+        const target = which === 'effects' ? rowOf('[data-setting="effects"]')
+          : which === 'claude' ? rowOf('#btnConn')
+            : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;
         const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;

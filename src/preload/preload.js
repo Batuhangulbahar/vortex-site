@@ -2,7 +2,7 @@
 // Exposes the small, typed `window.vortex` bridge. No Node APIs leak into the page.
 // Main validates every argument again; the coercions here only keep payloads small and typed.
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 function subscribe(channel, cb) {
   if (typeof cb !== 'function') return () => {};
@@ -13,6 +13,22 @@ function subscribe(channel, cb) {
 
 const str = (v) => (v == null ? '' : String(v));
 const num = (v) => Number(v);
+
+// Paths of dropped files. A File the page built itself has no path ('') and is skipped, so only
+// files the user really dropped on the island can reach the drawer.
+function droppedPaths(files) {
+  const out = [];
+  for (const file of Array.from(files || []).slice(0, 200)) {
+    let p = '';
+    try {
+      p = webUtils.getPathForFile(file);
+    } catch {
+      p = '';
+    }
+    if (typeof p === 'string' && p) out.push(p);
+  }
+  return out;
+}
 
 contextBridge.exposeInMainWorld('vortex', {
   // v0.1
@@ -56,5 +72,16 @@ contextBridge.exposeInMainWorld('vortex', {
   spotifyConnect: () => ipcRenderer.invoke('vortex:spotify-connect'),
   spotifyDisconnect: () => ipcRenderer.invoke('vortex:spotify-disconnect'),
   spotifySearch: (q) => ipcRenderer.invoke('vortex:spotify-search', str(q)),
-  spotifyPlay: (uri) => ipcRenderer.invoke('vortex:spotify-play', str(uri))
+  spotifyPlay: (uri) => ipcRenderer.invoke('vortex:spotify-play', str(uri)),
+
+  // File drawer: the page hands over the dropped File objects, never paths.
+  drawerAdd: (files) => {
+    const paths = droppedPaths(files);
+    return paths.length ? ipcRenderer.invoke('vortex:drawer-add', paths) : Promise.resolve({ added: 0, skipped: 0 });
+  },
+  drawerRemove: (id) => ipcRenderer.invoke('vortex:drawer-remove', str(id)),
+  drawerClear: () => ipcRenderer.invoke('vortex:drawer-clear'),
+  drawerOpen: (id) => ipcRenderer.invoke('vortex:drawer-open', str(id)),
+  drawerIcon: (id) => ipcRenderer.invoke('vortex:drawer-icon', str(id)),
+  drawerStartDrag: (id) => ipcRenderer.send('vortex:drawer-drag', str(id))
 });

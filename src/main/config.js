@@ -30,7 +30,9 @@ function defaultConfig() {
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
     spotifyClientId: '',
-    spotifyRefresh: null // written by spotify.js, encrypted with safeStorage ("safe:<base64>")
+    spotifyRefresh: null, // written by spotify.js, encrypted with safeStorage ("safe:<base64>")
+    // v0.4
+    effects: true // WebGL light behind the island (renderer/shader.js)
   };
 }
 

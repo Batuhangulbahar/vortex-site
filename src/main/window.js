@@ -4,8 +4,9 @@
 const path = require('node:path');
 const electron = require('electron');
 
-const WIDTH = 560;
-const HEIGHT = 460;
+// The open panel is 560 x ~218 (wide and short); the extra room is for its shadow and the notch flares.
+const WIDTH = 640;
+const HEIGHT = 280;
 
 // Pure: top-center of a work area, in DIP.
 function computeBounds(workArea, width = WIDTH, height = HEIGHT) {

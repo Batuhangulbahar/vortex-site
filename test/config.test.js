@@ -125,3 +125,19 @@ test('publicView strips every secret', () => {
   assert.deepEqual(view, { sound: true, spotifyClientId: 'id' });
   assert.deepEqual(SECRET_KEYS.sort(), ['spotifyRefresh', 'token', 'ytmusicToken']);
 });
+
+test('effects default on and an off switch survives reloads', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().effects, true);
+  cfg.set({ effects: false });
+  assert.equal(createConfig(dir).get().effects, false);
+});
+
+test('an older config without the effects key gets it switched on', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.equal(value.effects, true);
+  assert.equal(value.sound, false);
+});

@@ -176,7 +176,7 @@ never touch the real file).
 ## Window / interaction (SHELL + UI)
 
 - One frameless, transparent, always-on-top (`setAlwaysOnTop(true, 'screen-saver')`), skipTaskbar,
-  non-resizable BrowserWindow, `hasShadow:false`, `backgroundColor:'#00000000'`, fixed size 560×460
+  non-resizable BrowserWindow, `hasShadow:false`, `backgroundColor:'#00000000'`, fixed size 640×280 (the open panel is 560×218)
   (DIP), positioned top-center of the primary display's **work area** (y = workArea.y). Recenter on
   `display-metrics-changed`/`display-added/removed`.
 - Click-through: window starts with `setIgnoreMouseEvents(true, { forward: true })`. Renderer sends

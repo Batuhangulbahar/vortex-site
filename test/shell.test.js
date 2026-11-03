@@ -55,13 +55,14 @@ function decodePng(buf) {
   return { width, height, alpha };
 }
 
-test('computeBounds centers the 560x460 island at the top of the work area', () => {
+test('computeBounds centers the 640x280 island window at the top of the work area', () => {
   const { computeBounds, WIDTH, HEIGHT } = require('../src/main/window');
-  assert.equal(WIDTH, 560);
-  assert.equal(HEIGHT, 460);
-  assert.deepEqual(computeBounds({ x: 0, y: 0, width: 1536, height: 824 }), { x: 488, y: 0, width: 560, height: 460 });
+  // A wide, short panel (560 x ~218) plus room for its shadow.
+  assert.equal(WIDTH, 640);
+  assert.equal(HEIGHT, 280);
+  assert.deepEqual(computeBounds({ x: 0, y: 0, width: 1536, height: 824 }), { x: 448, y: 0, width: 640, height: 280 });
   // Secondary layout / taskbar on top: honor the work area origin.
-  assert.deepEqual(computeBounds({ x: -1920, y: 40, width: 1920, height: 1040 }), { x: -1240, y: 40, width: 560, height: 460 });
+  assert.deepEqual(computeBounds({ x: -1920, y: 40, width: 1920, height: 1040 }), { x: -1280, y: 40, width: 640, height: 280 });
 });
 
 test('tray menu template is localized and reflects state', () => {
@@ -105,8 +106,9 @@ const V01_BRIDGE = ['connect', 'decide', 'disconnect', 'onCommand', 'onSignal', 
 const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume', 'weatherSearch', 'weatherRefresh',
   'notificationOpen', 'notificationDismiss', 'notificationsClear', 'notificationsMarkRead', 'ytmSearch', 'ytmPlay',
   'ytmConnect', 'spotifyConnect', 'spotifyDisconnect', 'spotifySearch', 'spotifyPlay'];
+const DRAWER_BRIDGE = ['drawerAdd', 'drawerRemove', 'drawerClear', 'drawerOpen', 'drawerIcon', 'drawerStartDrag'];
 
-function loadPreload() {
+function loadPreload(extra) {
   const sent = [];
   const invoked = [];
   const listeners = new Map();
@@ -118,7 +120,8 @@ function loadPreload() {
       invoke: async (ch, ...args) => { invoked.push([ch, ...args]); return true; },
       on: (ch, fn) => listeners.set(ch, fn),
       removeListener: (ch, fn) => { if (listeners.get(ch) === fn) listeners.delete(ch); }
-    }
+    },
+    ...extra
   };
   const file = require.resolve('../src/preload/preload');
   delete require.cache[file];
@@ -145,7 +148,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -220,11 +223,38 @@ test('preload v0.2 bridge: art listener and typed invokes', async () => {
   ]);
 });
 
+test('preload drawer bridge: only paths of really dropped files reach main', async () => {
+  const webUtils = {
+    getPathForFile: (f) => {
+      if (f && f.boom) throw new Error('not a file');
+      return f && f.realPath ? f.realPath : '';
+    }
+  };
+  const { api, invoked, sent } = loadPreload({ webUtils });
+  // A File the page made itself has no path; it is skipped. Nothing left means no call at all.
+  assert.deepEqual(await api.drawerAdd([{ name: 'fake.txt' }, { boom: true }]), { added: 0, skipped: 0 });
+  assert.deepEqual(invoked, []);
+  await api.drawerAdd([{ realPath: 'C:\\Users\\Batu\\a.pdf' }, { name: 'made-up' }, { realPath: 'D:\\b.png' }]);
+  await api.drawerRemove(12);
+  await api.drawerClear();
+  await api.drawerOpen('abc123');
+  await api.drawerIcon(null);
+  api.drawerStartDrag('abc123');
+  assert.deepEqual(invoked, [
+    ['vortex:drawer-add', ['C:\\Users\\Batu\\a.pdf', 'D:\\b.png']],
+    ['vortex:drawer-remove', '12'],
+    ['vortex:drawer-clear'],
+    ['vortex:drawer-open', 'abc123'],
+    ['vortex:drawer-icon', '']
+  ]);
+  assert.deepEqual(sent, [['vortex:drawer-drag', 'abc123']]);
+});
+
 test('main registers a fromIsland-checked handler for every preload invoke channel', () => {
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 22);
+  assert.equal(new Set(invokes).size, 27);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }

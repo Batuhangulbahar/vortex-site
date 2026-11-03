@@ -88,26 +88,6 @@
           </button>
         </header>
 
-        <nav id="tabBar" class="tabs" role="tablist" data-i18n-label="tab.label">
-          <button id="tabHome" class="tabs__tab" type="button" role="tab" data-tab="home" aria-controls="viewHome">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 7.2 8 3l5.2 4.2V13H9.6V9.6H6.4V13H2.8z"/></svg>
-            <span data-i18n="tab.home">Home</span>
-          </button>
-          <button id="tabMusic" class="tabs__tab" type="button" role="tab" data-tab="music" aria-controls="viewMusic">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
-            <span data-i18n="tab.music">Music</span>
-          </button>
-          <button id="tabNotifications" class="tabs__tab" type="button" role="tab" data-tab="notifications" aria-controls="viewNotifications">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>
-            <span data-i18n="tab.notifications">Notifications</span>
-            <span id="tabBadge" class="tabs__badge" hidden></span>
-          </button>
-          <button id="tabClaude" class="tabs__tab" type="button" role="tab" data-tab="claude" aria-controls="viewMain">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6l1.3 3.7 3.7 1.3-3.7 1.3L8 12.6l-1.3-3.7L3 7.6l3.7-1.3z"/></svg>
-            <span data-i18n="tab.claude">Claude</span>
-          </button>
-        </nav>
-
         <!-- Pending permission cards: moved to the top of whichever view is open. -->
         <section id="secPermissions" class="section section--perm" hidden>
           <h2 class="section__title section__title--amber" data-i18n="section.permissions">Needs your OK</h2>
@@ -450,6 +430,27 @@
             <span id="spIdHint" class="setting__hint"></span>
           </div>
         </div>
+
+        <!-- Tab bar: after the views so keyboard order matches the screen (it sits at the bottom). -->
+        <nav id="tabBar" class="tabs" role="tablist" data-i18n-label="tab.label">
+          <button id="tabHome" class="tabs__tab" type="button" role="tab" data-tab="home" aria-controls="viewHome">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 7.2 8 3l5.2 4.2V13H9.6V9.6H6.4V13H2.8z"/></svg>
+            <span data-i18n="tab.home">Home</span>
+          </button>
+          <button id="tabMusic" class="tabs__tab" type="button" role="tab" data-tab="music" aria-controls="viewMusic">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
+            <span data-i18n="tab.music">Music</span>
+          </button>
+          <button id="tabNotifications" class="tabs__tab" type="button" role="tab" data-tab="notifications" aria-controls="viewNotifications">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0"/></svg>
+            <span data-i18n="tab.notifications">Notifications</span>
+            <span id="tabBadge" class="tabs__badge" hidden></span>
+          </button>
+          <button id="tabClaude" class="tabs__tab" type="button" role="tab" data-tab="claude" aria-controls="viewMain">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.6l1.3 3.7 3.7 1.3-3.7 1.3L8 12.6l-1.3-3.7L3 7.6l3.7-1.3z"/></svg>
+            <span data-i18n="tab.claude">Claude</span>
+          </button>
+        </nav>
       </section>
     </div>
   </div>

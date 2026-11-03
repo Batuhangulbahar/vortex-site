@@ -1667,6 +1667,8 @@ async function smokeLanguage(lang, written) {
     }
     pending = await waitForPending(A, 500);
   }
+  await setView('compact');
+  await capture('waiting', lang, written);
   await setView('expanded');
   await capture('waiting-expanded', lang, written);
   if (pending) {
@@ -1959,7 +1961,7 @@ async function runSmoke() {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
   }
-  const expected = 16 * SMOKE_LANGS.length;
+  const expected = 17 * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

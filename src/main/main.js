@@ -1008,7 +1008,9 @@ const SETTABLE = {
   // Spotify Client IDs are 32 hex characters; '' clears it.
   spotifyClientId: (v) => typeof v === 'string' && /^[A-Za-z0-9]{0,64}$/.test(v.trim()),
   // v0.4
-  effects: isBool
+  effects: isBool,
+  // v0.5: open-panel size ('classic' | 'large'), checked by config.js
+  islandSize: (v) => require('./config').isIslandSize(v)
 };
 
 function validCity(v) {
@@ -1657,6 +1659,15 @@ async function setView(view) {
   await forceView(view);
 }
 
+// Captures the scene in the Classic size (the default; plain file name) and again in Large
+// (file name + "-large"), then goes back to Classic.
+async function captureSizes(state, lang, written) {
+  await capture(state, lang, written);
+  setSettings({ islandSize: 'large' });
+  await capture(`${state}-large`, lang, written);
+  setSettings({ islandSize: 'classic' });
+}
+
 async function capture(state, lang, written) {
   sendStateNow();
   await delay(SETTLE_MS);
@@ -1764,7 +1775,7 @@ async function smokeLanguage(lang, written) {
 
   await setView('compact');
   await setView('expanded');
-  await capture('empty-expanded', lang, written);
+  await captureSizes('empty-expanded', lang, written);
   await setView('compact');
 
   feed({ hook_event_name: 'SessionStart', session_id: A, cwd: cwdA, source: 'startup', model: 'claude-opus-5-5' });
@@ -1786,7 +1797,7 @@ async function smokeLanguage(lang, written) {
   feed({ hook_event_name: 'PreToolUse', session_id: B, cwd: cwdB, tool_name: 'Grep', tool_input: { pattern: 'refreshToken' }, tool_use_id: 'b2' });
   feed({ hook_event_name: 'PostToolUse', session_id: A, cwd: cwdA, tool_name: 'Edit', tool_input: editInput, tool_response: {}, tool_use_id: 'a2' });
   await setView('expanded');
-  await capture('expanded-sessions', lang, written);
+  await captureSizes('expanded-sessions', lang, written);
   await setView('compact');
 
   // The permission request goes through the real hook server (which calls store.handle).
@@ -1822,7 +1833,7 @@ async function smokeLanguage(lang, written) {
   await setView('compact');
   await capture('waiting', lang, written);
   await setView('expanded');
-  await capture('waiting-expanded', lang, written);
+  await captureSizes('waiting-expanded', lang, written);
   if (pending) {
     try {
       if (viaServer) ctx.server.decide(pending.id, 'allow');
@@ -1852,9 +1863,12 @@ async function smokeLanguage(lang, written) {
   await capture('error', lang, written);
 
   await setView('settings');
-  await capture('settings', lang, written);
+  await captureSizes('settings', lang, written);
   // The settings rows changed in v0.3: Effects, the Claude Code connection, PC notifications and
   // the music connections that moved here from the Music tab.
+  // v0.5: the Island size choice, shown in both sizes.
+  await smokeScrollSettings('size');
+  await captureSizes('settings-size', lang, written);
   for (const which of ['effects', 'claude', 'notifications', 'music']) {
     await smokeScrollSettings(which);
     await capture(`settings-${which}`, lang, written);
@@ -2130,9 +2144,9 @@ async function smokeV2(lang, written) {
   ctx.fake.notifications = { available: true, access: 'Allowed', items, unread: 2 };
   await setView('expanded');
   await smokeTab('home');
-  await capture('home-tab', lang, written);
+  await captureSizes('home-tab', lang, written);
   await smokeTab('music');
-  await capture('music-tab', lang, written);
+  await captureSizes('music-tab', lang, written);
   // Effects: the still CSS fallback (as without WebGL), then the Effects switch off.
   await testHook("(() => { const i = document.getElementById('island'); i.classList.remove('fx-gl'); i.classList.add('fx-static'); return true; })()");
   await capture('music-fx-static', lang, written);
@@ -2144,25 +2158,25 @@ async function smokeV2(lang, written) {
   await capture('music-sources', lang, written);
   await smokeTestHook('musicSourceMenu', false);
   await smokeTestHook('musicSearch', lang === 'tr' ? 'gece' : 'midnight', smokeSearchResults(lang));
-  await capture('music-search', lang, written);
+  await captureSizes('music-search', lang, written);
   await smokeTestHook('musicSearchOff');
   await smokeTab('notifications');
-  await capture('notifications-tab', lang, written);
+  await captureSizes('notifications-tab', lang, written);
   if (ctx.drawer) ctx.drawer.clear();
   await smokeTab('drawer');
-  await capture('drawer-tab', lang, written);
+  await captureSizes('drawer-tab', lang, written);
   await smokeTestHook('drawerDragOver', true);
   await capture('drawer-dragover', lang, written);
   await smokeTestHook('drawerDragOver', false);
   smokeDrawerFiles(lang);
   sendStateNow();
   await delay(300); // the tiles ask main for their Windows file icons
-  await capture('drawer-files', lang, written);
+  await captureSizes('drawer-files', lang, written);
   if (ctx.drawer) ctx.drawer.clear();
   ctx.fake.media = { available: true, featured: null, sessions: [] };
   sendStateNow();
   await smokeTab('music');
-  await capture('music-empty', lang, written);
+  await captureSizes('music-empty', lang, written);
   await smokeTab('home');
 
   await setView('settings');
@@ -2189,7 +2203,8 @@ async function runSmoke() {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
   }
-  const expected = 29 * SMOKE_LANGS.length;
+  // 30 scenes per language, 12 of them also in the Large size.
+  const expected = (30 + 12) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

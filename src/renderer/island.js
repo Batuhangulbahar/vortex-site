@@ -179,6 +179,7 @@
     notifEmpty: $('notifEmpty'),
     // settings
     langSeg: $('langSeg'),
+    sizeSeg: $('sizeSeg'),
     connStatus: $('connStatus'),
     connText: $('connText'),
     connError: $('connError'),
@@ -373,7 +374,7 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true
+      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic'
     }, src.settings || {});
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
@@ -1219,6 +1220,7 @@
     dom.island.dataset.mode = mode;
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
+    dom.island.dataset.size = islandSize();
     // Also for shader.js; set on every render so it never stays 'true' after the music has gone.
     const song = featured();
     dom.island.dataset.playing = String(Boolean(song && song.status === 'playing'));
@@ -2872,6 +2874,11 @@
       .catch(() => flashDrawer('drawer.addFailed'));
   }
 
+  // Open-panel size: 'classic' (default, smaller and narrower) or 'large' (560 x 218).
+  function islandSize() {
+    return state.settings && state.settings.islandSize === 'large' ? 'large' : 'classic';
+  }
+
   // ---------- render: settings ----------
 
   function renderSwitches() {
@@ -2888,6 +2895,12 @@
       const checked = b.dataset.lang === current;
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1; // roving tabindex: one Tab stop, arrow keys move the choice
+    }
+    const size = islandSize();
+    for (const b of dom.sizeSeg.querySelectorAll('button')) {
+      const checked = b.dataset.size === size;
+      b.setAttribute('aria-checked', String(checked));
+      b.tabIndex = checked ? 0 : -1;
     }
     renderSwitches();
 
@@ -3435,6 +3448,20 @@
       changeSetting({ language: next.dataset.lang === 'auto' ? null : next.dataset.lang });
       next.focus();
     });
+    dom.sizeSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-size]');
+      if (b) changeSetting({ islandSize: b.dataset.size });
+    });
+    dom.sizeSeg.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...dom.sizeSeg.querySelectorAll('button[data-size]')];
+      const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+      const next = buttons[(current + step + buttons.length) % buttons.length];
+      changeSetting({ islandSize: next.dataset.size });
+      next.focus();
+    });
     for (const sw of document.querySelectorAll('.switch[data-setting]')) {
       sw.addEventListener('click', () => {
         const key = sw.dataset.setting;
@@ -3931,6 +3958,7 @@
           return n && n.closest('.setting');
         };
         const target = which === 'effects' ? rowOf('[data-setting="effects"]')
+          : which === 'size' ? rowOf('#sizeSeg')
           : which === 'claude' ? rowOf('#btnConn')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="island.css">
 </head>
 <body>
-  <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle">
+  <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle" data-size="classic">
 
     <!-- Compact pill -->
     <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
@@ -210,7 +210,7 @@
 
             <div class="np__bar">
               <div class="np__bar-start">
-                <button id="npSearch" class="mchip" type="button" aria-controls="searchForm" aria-expanded="false">
+                <button id="npSearch" class="mchip" type="button" aria-controls="searchForm" aria-expanded="false" data-i18n-title="music.search">
                   <svg class="mchip__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7zM9.6 10.1l3 3"/></svg>
                   <span data-i18n="music.search">Search</span>
                 </button>
@@ -326,6 +326,17 @@
               <button type="button" role="radio" data-lang="auto" data-i18n="settings.languageAuto">Auto</button>
               <button type="button" role="radio" data-lang="en" data-i18n="settings.english">English</button>
               <button type="button" role="radio" data-lang="tr" data-i18n="settings.turkish">Türkçe</button>
+            </div>
+          </div>
+
+          <div class="setting setting--column">
+            <div class="setting__text">
+              <span id="sizeLabel" class="setting__label" data-i18n="settings.islandSize">Island size</span>
+              <span class="setting__hint" data-i18n="settings.islandSizeHint"></span>
+            </div>
+            <div id="sizeSeg" class="segmented segmented--2" role="radiogroup" aria-labelledby="sizeLabel">
+              <button type="button" role="radio" data-size="classic" data-i18n="settings.sizeClassic">Classic</button>
+              <button type="button" role="radio" data-size="large" data-i18n="settings.sizeLarge">Large</button>
             </div>
           </div>
 

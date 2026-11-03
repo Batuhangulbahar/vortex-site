@@ -141,3 +141,39 @@ test('an older config without the effects key gets it switched on', () => {
   assert.equal(value.effects, true);
   assert.equal(value.sound, false);
 });
+
+test('islandSize defaults to classic for new and existing configs', () => {
+  assert.equal(createConfig(tempDir()).get().islandSize, 'classic');
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));
+  assert.equal(createConfig(dir).get().islandSize, 'classic');
+});
+
+test('islandSize persists a valid choice and rejects anything else', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.equal(cfg.set({ islandSize: 'large' }).islandSize, 'large');
+  assert.equal(createConfig(dir).get().islandSize, 'large');
+  for (const bad of ['huge', '', null, 3, { a: 1 }]) {
+    assert.equal(cfg.set({ islandSize: bad }).islandSize, 'large');
+  }
+  assert.equal(cfg.set({ islandSize: 'classic' }).islandSize, 'classic');
+});
+
+test('an invalid islandSize on disk falls back to classic and is rewritten', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ islandSize: 'gigantic', token: 'd'.repeat(48) }));
+  assert.equal(createConfig(dir).get().islandSize, 'classic');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).islandSize, 'classic');
+});
+
+test('isIslandSize accepts only the known sizes', () => {
+  const { isIslandSize, ISLAND_SIZES, DEFAULT_ISLAND_SIZE } = require('../src/main/config');
+  assert.deepEqual(ISLAND_SIZES, ['classic', 'large']);
+  assert.equal(DEFAULT_ISLAND_SIZE, 'classic');
+  assert.ok(isIslandSize('classic'));
+  assert.ok(isIslandSize('large'));
+  assert.ok(!isIslandSize('Large'));
+  assert.ok(!isIslandSize(undefined));
+});

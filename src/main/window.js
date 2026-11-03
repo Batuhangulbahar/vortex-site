@@ -4,7 +4,7 @@
 const path = require('node:path');
 const electron = require('electron');
 
-// The open panel is 560 x ~218 (wide and short); the extra room is for its shadow and the notch flares.
+// The open panel is 476 x 194 (Classic) or 560 x 218 (Large); the extra room is for its shadow and the notch flares.
 const WIDTH = 640;
 const HEIGHT = 280;
 

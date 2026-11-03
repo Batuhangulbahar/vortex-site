@@ -8,6 +8,10 @@ const crypto = require('node:crypto');
 
 const FILE_NAME = 'config.json';
 
+// Open-panel sizes. Settings always opens larger; this picks the size of every other view.
+const ISLAND_SIZES = ['classic', 'large'];
+const DEFAULT_ISLAND_SIZE = 'classic';
+
 function defaultConfig() {
   return {
     language: null, // null = auto from OS locale
@@ -32,8 +36,14 @@ function defaultConfig() {
     spotifyClientId: '',
     spotifyRefresh: null, // written by spotify.js, encrypted with safeStorage ("safe:<base64>")
     // v0.4
-    effects: true // WebGL light behind the island (renderer/shader.js)
+    effects: true, // WebGL light behind the island (renderer/shader.js)
+    // v0.5
+    islandSize: DEFAULT_ISLAND_SIZE // 'classic' (smaller, narrower) or 'large' (the 560 x 218 panel)
   };
+}
+
+function isIslandSize(value) {
+  return ISLAND_SIZES.includes(value);
 }
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -101,7 +111,10 @@ function createConfig(dir) {
       const hasToken = typeof data.token === 'string' && data.token.length >= 16;
       current = { ...current, ...data };
       if (!hasToken) current.token = generateToken();
-      dirty = !hasToken;
+      // A hand-edited or future value falls back to the default instead of breaking the layout.
+      const badSize = !isIslandSize(current.islandSize);
+      if (badSize) current.islandSize = DEFAULT_ISLAND_SIZE;
+      dirty = !hasToken || (badSize && 'islandSize' in data);
     }
   } catch (err) {
     lastError = err;
@@ -128,7 +141,9 @@ function createConfig(dir) {
     set(partial) {
       if (isPlainObject(partial)) {
         for (const [key, value] of Object.entries(partial)) {
-          if (value !== undefined) current[key] = clone(value);
+          if (value === undefined) continue;
+          if (key === 'islandSize' && !isIslandSize(value)) continue;
+          current[key] = clone(value);
         }
         save();
       }
@@ -147,4 +162,4 @@ function publicView(cfg) {
   return out;
 }
 
-module.exports = { createConfig, defaultConfig, generateToken, publicView, SECRET_KEYS };
+module.exports = { createConfig, defaultConfig, generateToken, publicView, isIslandSize, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE };

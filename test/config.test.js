@@ -177,3 +177,51 @@ test('isIslandSize accepts only the known sizes', () => {
   assert.ok(!isIslandSize('Large'));
   assert.ok(!isIslandSize(undefined));
 });
+
+test('pillDate defaults to short for new and existing configs', () => {
+  assert.equal(createConfig(tempDir()).get().pillDate, 'short');
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ islandSize: 'large', token: 'f'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.equal(value.pillDate, 'short');
+  assert.equal(value.islandSize, 'large');
+});
+
+test('pillDate persists every known format and rejects anything else', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  for (const format of ['weekday', 'numeric', 'weekdayOnly', 'weather', 'short']) {
+    assert.equal(cfg.set({ pillDate: format }).pillDate, format);
+    assert.equal(createConfig(dir).get().pillDate, format);
+  }
+  cfg.set({ pillDate: 'weather' });
+  for (const bad of ['long', 'Weather', '', null, 0, ['short'], { a: 1 }]) {
+    assert.equal(cfg.set({ pillDate: bad }).pillDate, 'weather');
+  }
+  // A bad value in the same patch does not block the valid keys next to it.
+  const next = cfg.set({ pillDate: 'nope', sound: false });
+  assert.equal(next.pillDate, 'weather');
+  assert.equal(next.sound, false);
+});
+
+test('an invalid pillDate on disk falls back to short and is rewritten', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ pillDate: 'iso', islandSize: 'large', token: 'd'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.equal(value.pillDate, 'short');
+  assert.equal(value.islandSize, 'large');
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(saved.pillDate, 'short');
+  assert.equal(saved.islandSize, 'large');
+});
+
+test('isPillDate accepts only the known formats', () => {
+  const { isPillDate, PILL_DATES, DEFAULT_PILL_DATE } = require('../src/main/config');
+  assert.deepEqual(PILL_DATES, ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather']);
+  assert.equal(DEFAULT_PILL_DATE, 'short');
+  for (const f of PILL_DATES) assert.ok(isPillDate(f));
+  assert.ok(!isPillDate('Short'));
+  assert.ok(!isPillDate(undefined));
+  assert.ok(!isPillDate('toString'));
+});

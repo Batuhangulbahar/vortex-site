@@ -12,6 +12,11 @@ const FILE_NAME = 'config.json';
 const ISLAND_SIZES = ['classic', 'large'];
 const DEFAULT_ISLAND_SIZE = 'classic';
 
+// What the idle closed pill shows next to the clock: a date in one of four formats, or the
+// weather (the pre-v0.5 look).
+const PILL_DATES = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather'];
+const DEFAULT_PILL_DATE = 'short';
+
 function defaultConfig() {
   return {
     language: null, // null = auto from OS locale
@@ -38,13 +43,25 @@ function defaultConfig() {
     // v0.4
     effects: true, // WebGL light behind the island (renderer/shader.js)
     // v0.5
-    islandSize: DEFAULT_ISLAND_SIZE // 'classic' (smaller, narrower) or 'large' (the 560 x 218 panel)
+    islandSize: DEFAULT_ISLAND_SIZE, // 'classic' (smaller, narrower) or 'large' (the 560 x 218 panel)
+    pillDate: DEFAULT_PILL_DATE // next to the clock on the closed pill: a date format or 'weather'
   };
 }
 
 function isIslandSize(value) {
   return ISLAND_SIZES.includes(value);
 }
+
+function isPillDate(value) {
+  return PILL_DATES.includes(value);
+}
+
+// Keys limited to a fixed list of choices: a bad value is refused by set() and falls back to the
+// default when read from disk.
+const CHOICES = {
+  islandSize: { valid: isIslandSize, fallback: DEFAULT_ISLAND_SIZE },
+  pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE }
+};
 
 // Config keys that hold secrets. They never reach the renderer.
 const SECRET_KEYS = ['token', 'ytmusicToken', 'spotifyRefresh'];
@@ -112,9 +129,13 @@ function createConfig(dir) {
       current = { ...current, ...data };
       if (!hasToken) current.token = generateToken();
       // A hand-edited or future value falls back to the default instead of breaking the layout.
-      const badSize = !isIslandSize(current.islandSize);
-      if (badSize) current.islandSize = DEFAULT_ISLAND_SIZE;
-      dirty = !hasToken || (badSize && 'islandSize' in data);
+      let badChoice = false;
+      for (const [key, rule] of Object.entries(CHOICES)) {
+        if (rule.valid(current[key])) continue;
+        current[key] = rule.fallback;
+        if (key in data) badChoice = true;
+      }
+      dirty = !hasToken || badChoice;
     }
   } catch (err) {
     lastError = err;
@@ -142,7 +163,7 @@ function createConfig(dir) {
       if (isPlainObject(partial)) {
         for (const [key, value] of Object.entries(partial)) {
           if (value === undefined) continue;
-          if (key === 'islandSize' && !isIslandSize(value)) continue;
+          if (CHOICES[key] && !CHOICES[key].valid(value)) continue;
           current[key] = clone(value);
         }
         save();
@@ -162,4 +183,7 @@ function publicView(cfg) {
   return out;
 }
 
-module.exports = { createConfig, defaultConfig, generateToken, publicView, isIslandSize, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE };
+module.exports = {
+  createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate,
+  SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE
+};

@@ -21,8 +21,9 @@
           <span id="pillTitle" class="pill__title">Vortex</span>
           <span id="pillSub" class="pill__sub"></span>
         </span>
-        <!-- Idle: clock + weather -->
+        <!-- Idle: clock + date (or weather, Settings > Closed island) -->
         <span id="pillClock" class="pill__clock"></span>
+        <span id="pillDate" class="pill__date" hidden></span>
         <span id="pillWeather" class="pill__weather" hidden>
           <span id="pillWxIcon" class="pill__wx-icon" aria-hidden="true"></span>
           <span id="pillWxTemp" class="pill__wx-temp"></span>
@@ -365,6 +366,21 @@
                   </div>
                 </div>
 
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="pillDateLabel" class="setting__label" data-i18n="settings.pillDate">Next to the clock</span>
+                    <span class="setting__hint" data-i18n="settings.pillDateHint"></span>
+                  </div>
+                  <!-- Each choice shows a live sample (today, in the UI language) over its name. -->
+                  <div id="pillDateSeg" class="segmented segmented--5 segmented--preview" role="radiogroup" aria-labelledby="pillDateLabel">
+                    <button type="button" role="radio" data-pill-date="short"><span class="seg__sample"></span><span class="seg__name" data-i18n="settings.pillDateShort">Short</span></button>
+                    <button type="button" role="radio" data-pill-date="weekday"><span class="seg__sample"></span><span class="seg__name" data-i18n="settings.pillDateWeekday">With day</span></button>
+                    <button type="button" role="radio" data-pill-date="numeric"><span class="seg__sample"></span><span class="seg__name" data-i18n="settings.pillDateNumeric">Numeric</span></button>
+                    <button type="button" role="radio" data-pill-date="weekdayOnly"><span class="seg__sample"></span><span class="seg__name" data-i18n="settings.pillDateWeekdayOnly">Day only</span></button>
+                    <button type="button" role="radio" data-pill-date="weather"><span class="seg__sample"></span><span class="seg__name" data-i18n="settings.pillDateWeather">Weather</span></button>
+                  </div>
+                </div>
+
                 <div class="setting">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.sound">Sound</span>
@@ -585,6 +601,7 @@
   </div>
 
   <script src="../shared/i18n.js"></script>
+  <script src="../shared/pill-date.js"></script>
   <script src="lumo.js"></script>
   <script src="sound.js"></script>
   <script src="weather-icons.js"></script>

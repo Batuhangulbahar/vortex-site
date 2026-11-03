@@ -1,5 +1,5 @@
 'use strict';
-// Vortex island renderer: compact pill (Claude, clock + weather, music, notification peek, volume
+// Vortex island renderer: compact pill (Claude, clock + date or weather, music, notification peek, volume
 // OSD), the tabbed expanded panel and settings. All dynamic text goes through textContent; markup
 // is only ever built with DOM APIs, and images only take validated data:image/ URLs.
 
@@ -8,6 +8,7 @@
   const Lumo = window.Lumo;
   const Sound = window.VortexSound;
   const Weather = window.VortexWeather;
+  const PillDate = window.VortexPillDate;
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
 
@@ -59,6 +60,7 @@
     pillSub: $('pillSub'),
     pillBadge: $('pillBadge'),
     pillClock: $('pillClock'),
+    pillDate: $('pillDate'),
     pillWeather: $('pillWeather'),
     pillWxIcon: $('pillWxIcon'),
     pillWxTemp: $('pillWxTemp'),
@@ -181,6 +183,7 @@
     // settings
     langSeg: $('langSeg'),
     sizeSeg: $('sizeSeg'),
+    pillDateSeg: $('pillDateSeg'),
     connStatus: $('connStatus'),
     connText: $('connText'),
     connError: $('connError'),
@@ -375,7 +378,8 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic'
+      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
+      pillDate: 'short'
     }, src.settings || {});
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
@@ -1297,26 +1301,44 @@
     return w.status === 'ok' && w.current ? w : null;
   }
 
+  // What the idle pill shows next to the clock (Settings > Next to the clock).
+  function pillDateFormat() {
+    return PillDate.normalizeFormat(state.settings && state.settings.pillDate);
+  }
+
+  // The weather on the pill, as a label for screen readers ('' when there is none).
+  function weatherLabel(w) {
+    const key = Weather.iconKey(w.current.icon, w.current.isDay, w.current.code);
+    let label = temp(w.current.temp) + ' ' + t(Weather.conditionKey(w.current.code, key));
+    // Old data (over 2 h) is dimmed on the pill and says so to screen readers.
+    if (w.stale && toMs(w.updatedAt) > 0) label += ' (' + t('weather.stale', { time: relTime(toMs(w.updatedAt)) }) + ')';
+    return label;
+  }
+
+  // Clock + date by default; the date is recomputed on every render and a render runs at the
+  // start of every minute (scheduleMinuteTick), so it turns over at midnight.
   function renderIdlePill() {
     const now = clockNow();
     const time = hhmm(now);
     setText(dom.pillClock, time);
-    const w = weatherShown();
+    const format = pillDateFormat();
+    const dateText = format === 'weather' ? '' : PillDate.format(now, format, lang);
+    dom.pillDate.hidden = !dateText;
+    setText(dom.pillDate, dateText);
+    const w = format === 'weather' ? weatherShown() : null;
     dom.pillWeather.hidden = !w;
     dom.pillWeather.classList.toggle('is-stale', Boolean(w && w.stale));
-    let wxLabel = '';
+    let extra = dateText ? PillDate.spoken(now, lang) : '';
     if (w) {
       const key = Weather.iconKey(w.current.icon, w.current.isDay, w.current.code);
       weatherIconInto(dom.pillWxIcon, key, 18);
       setText(dom.pillWxTemp, temp(w.current.temp));
-      wxLabel = temp(w.current.temp) + ' ' + t(Weather.conditionKey(w.current.code, key));
-      // Old data (over 2 h) is dimmed on the pill and says so to screen readers.
-      if (w.stale && toMs(w.updatedAt) > 0) wxLabel += ' (' + t('weather.stale', { time: relTime(toMs(w.updatedAt)) }) + ')';
+      extra = weatherLabel(w);
     }
     // A session that ended in an error stays visible as a dizzy Lumo next to the clock.
     const hasError = state.sessions.some((s) => s.status === 'error');
     lumos.pill.setMood(hasError ? 'error' : 'idle');
-    return [time, wxLabel].filter(Boolean).join(' · ');
+    return [time, extra].filter(Boolean).join(' · ');
   }
 
   function renderMusicPill() {
@@ -2931,6 +2953,22 @@
     }
   }
 
+  // Each choice shows today's date in that format (in the UI language) above its name; the
+  // weather choice shows the current temperature, or "No data".
+  function renderPillDateChoices() {
+    const format = pillDateFormat();
+    const now = clockNow();
+    const w = weatherShown();
+    for (const b of dom.pillDateSeg.querySelectorAll('button[data-pill-date]')) {
+      const f = b.dataset.pillDate;
+      const checked = f === format;
+      b.setAttribute('aria-checked', String(checked));
+      b.tabIndex = checked ? 0 : -1;
+      const sample = f === 'weather' ? (w ? temp(w.current.temp) : t('settings.pillDateNoWeather')) : PillDate.format(now, f, lang);
+      setText(b.querySelector('.seg__sample'), sample);
+    }
+  }
+
   function renderSettings() {
     const s = state.settings;
     const current = s.language === 'en' || s.language === 'tr' ? s.language : 'auto';
@@ -2945,6 +2983,7 @@
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1;
     }
+    renderPillDateChoices();
     renderSwitches();
 
     const c = state.connection;
@@ -3510,6 +3549,20 @@
       changeSetting({ language: next.dataset.lang === 'auto' ? null : next.dataset.lang });
       next.focus();
     });
+    dom.pillDateSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-pill-date]');
+      if (b) changeSetting({ pillDate: b.dataset.pillDate });
+    });
+    dom.pillDateSeg.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...dom.pillDateSeg.querySelectorAll('button[data-pill-date]')];
+      const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+      const next = buttons[(current + step + buttons.length) % buttons.length];
+      changeSetting({ pillDate: next.dataset.pillDate });
+      next.focus();
+    });
     dom.sizeSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-size]');
       if (b) changeSetting({ islandSize: b.dataset.size });
@@ -4021,6 +4074,7 @@
         };
         const target = which === 'effects' ? rowOf('[data-setting="effects"]')
           : which === 'size' ? rowOf('#sizeSeg')
+          : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'claude' ? rowOf('#btnConn')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;

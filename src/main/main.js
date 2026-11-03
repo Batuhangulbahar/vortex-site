@@ -1010,7 +1010,9 @@ const SETTABLE = {
   // v0.4
   effects: isBool,
   // v0.5: open-panel size ('classic' | 'large'), checked by config.js
-  islandSize: (v) => require('./config').isIslandSize(v)
+  islandSize: (v) => require('./config').isIslandSize(v),
+  // v0.5: what the idle pill shows next to the clock (a date format or 'weather'), checked by config.js
+  pillDate: (v) => require('./config').isPillDate(v)
 };
 
 function validCity(v) {
@@ -2110,6 +2112,30 @@ async function smokeScrollSettingsV2() {
   await delay(120);
 }
 
+// v0.5: the idle pill with each "Next to the clock" choice, on a Wednesday ("Çarşamba") and with the
+// longest day names (Wednesday / Cumartesi), then the Settings row with its live samples.
+const SMOKE_WEDNESDAY = new Date(2026, 10, 4, 15, 50, 0).getTime();
+const SMOKE_SATURDAY = new Date(2026, 10, 7, 9, 5, 0).getTime();
+const PILL_DATE_SHOTS = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather'];
+
+async function smokePillDates(lang, written) {
+  await smokeTestHook('setNow', SMOKE_WEDNESDAY);
+  for (const format of PILL_DATE_SHOTS) {
+    setSettings({ pillDate: format });
+    await capture(`pill-date-${format}`, lang, written);
+  }
+  await smokeTestHook('setNow', SMOKE_SATURDAY);
+  setSettings({ pillDate: 'weekdayOnly' });
+  await capture('pill-date-weekdayOnly-sat', lang, written);
+  setSettings({ pillDate: 'weekday' });
+  await setView('settings');
+  await smokeScrollSettings('pillDate');
+  await capture('settings-pill-date', lang, written);
+  await setView('compact');
+  setSettings({ pillDate: 'short' });
+  await smokeTestHook('setNow', SMOKE_NOW);
+}
+
 async function smokeV2(lang, written) {
   await resetPipeline(); // no Claude sessions: the v0.2 pills are not outranked by agent states
   ctx.fake = smokeBaseline(lang);
@@ -2119,6 +2145,7 @@ async function smokeV2(lang, written) {
   await smokeTestHook('setNow', SMOKE_NOW);
   await smokeTestHook('clearPeek');
   await capture('idle-clock', lang, written);
+  await smokePillDates(lang, written);
 
   const track = smokeTrack(lang);
   ctx.fake.art = smokeArt();
@@ -2203,8 +2230,8 @@ async function runSmoke() {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
   }
-  // 30 scenes per language, 12 of them also in the Large size.
-  const expected = (30 + 12) * SMOKE_LANGS.length;
+  // 37 scenes per language (7 of them the v0.5 pill date shots), 12 also in the Large size.
+  const expected = (37 + 12) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

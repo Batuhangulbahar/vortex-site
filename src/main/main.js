@@ -24,7 +24,8 @@ const NOTIFY_TYPES = new Set(['done', 'permission', 'error']);
 
 // --demo: the smoke setup (fake data, temporary data folder, no services) with animations on and a
 // scripted tour of the features, for recording a promo video. Scene times go to demo-out/markers.json.
-const DEMO = process.argv.includes('--demo');
+const DEMO = process.argv.some((a) => a === '--demo' || a.startsWith('--demo='));
+const DEMO_KIND = (process.argv.find((a) => a.startsWith('--demo=')) || '').slice(7) || 'tour';
 
 function resolveSmokeDir() {
   if (DEMO) return path.resolve(process.cwd(), 'demo-out');
@@ -1541,7 +1542,7 @@ async function start() {
     }, CLEAR_STALE_MS)
   );
 
-  if (DEMO) require('./demo').runDemo(demoApi()).catch(failSmoke);
+  if (DEMO) require('./demo')[DEMO_KIND === 'reel' ? 'runReel' : 'runDemo'](demoApi()).catch(failSmoke);
   else if (SMOKE) runSmoke().catch(failSmoke);
 }
 

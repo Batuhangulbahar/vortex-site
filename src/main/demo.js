@@ -215,4 +215,171 @@ async function runDemo(api) {
   app.exit(0);
 }
 
-module.exports = { runDemo };
+// A short, beat-cut tour for a vertical Instagram reel (electron . --demo=reel). Each scene starts at
+// its marker; the editor keeps exactly one bar after each marker, so every hold has a little slack.
+async function runReel(api) {
+  const { ctx, app, fs, path, delay, feed } = api;
+  const lang = 'en';
+  const markers = [];
+  const file = path.join(api.dir, 'markers.json');
+  fs.mkdirSync(api.dir, { recursive: true });
+  const mark = (id) => {
+    markers.push({ id, t: Date.now() });
+    fs.writeFileSync(file, JSON.stringify(markers, null, 1));
+    console.log(`[vortex-reel] ${id}`);
+  };
+  const HOLD = 3000; // one bar is 2.5 s; 0.5 s of slack after each scene
+  const hold = (ms = HOLD) => delay(ms);
+
+  if (!ctx.win.isVisible()) ctx.win.showInactive();
+  await api.waitForRenderer();
+  await api.resetPipeline();
+  ctx.fake = api.smokeBaseline(lang);
+  ctx.config.set({ language: lang, islandSize: 'classic', pillDate: 'short', effects: true });
+  api.sendStateNow();
+  await api.setView('compact');
+  await hold(2500);
+
+  mark('meet');
+  await hold();
+
+  const A = 'reel-a';
+  const B = 'reel-b';
+  const cwdA = 'C:\\dev\\webshop';
+  const cwdB = 'C:\\dev\\api-server';
+  feed({ hook_event_name: 'SessionStart', session_id: A, cwd: cwdA, source: 'startup', model: 'claude-opus-5-5' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: A, cwd: cwdA, prompt: 'Add a dark mode toggle to the settings page' });
+  mark('claude-pill');
+  const editInput = { file_path: `${cwdA}\\src\\settings.js`, old_string: 'theme', new_string: 'theme, darkMode' };
+  feed({ hook_event_name: 'PreToolUse', session_id: A, cwd: cwdA, tool_name: 'Edit', tool_input: editInput, tool_use_id: 'a1' });
+  api.sendStateNow();
+  await hold();
+
+  feed({ hook_event_name: 'SessionStart', session_id: B, cwd: cwdB, source: 'startup', model: 'claude-opus-5-5' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: B, cwd: cwdB, prompt: 'Fix the failing login tests' });
+  const bash = { command: 'npm test -- login', description: 'Run login tests' };
+  feed({ hook_event_name: 'PreToolUse', session_id: B, cwd: cwdB, tool_name: 'Bash', tool_input: bash, tool_use_id: 'b1' });
+  api.sendStateNow();
+  mark('claude-panel');
+  await api.setView('expanded');
+  await api.smokeTab('claude');
+  await hold();
+  await api.setView('compact');
+  await hold(700);
+
+  const permission = {
+    hook_event_name: 'PermissionRequest', session_id: A, cwd: cwdA, transcript_path: '', permission_mode: 'default',
+    tool_name: 'Bash', tool_input: { command: 'git push origin main', description: 'Push to main' },
+    tool_use_id: 'a2', permission_suggestions: []
+  };
+  mark('permission');
+  let reply = Promise.resolve(null);
+  let pending = null;
+  if (api.serverPort()) {
+    reply = api.postHook(permission);
+    pending = await api.waitForPending(A, 3000);
+  }
+  await hold(900);
+  await api.setView('expanded');
+  await hold(2100);
+  if (pending) {
+    try {
+      ctx.server.decide(pending.id, 'allow');
+    } catch (err) {
+      console.warn('[vortex-reel] allow failed:', err && err.message);
+    }
+  }
+  await Promise.race([reply, delay(2000)]);
+  await api.setView('compact');
+  feed({ hook_event_name: 'PostToolUse', session_id: A, cwd: cwdA, tool_name: 'Bash', tool_input: permission.tool_input, tool_response: {}, tool_use_id: 'a2' });
+  feed({ hook_event_name: 'PostToolUse', session_id: B, cwd: cwdB, tool_name: 'Bash', tool_input: bash, tool_response: {}, tool_use_id: 'b1' });
+  feed({ hook_event_name: 'Stop', session_id: B, cwd: cwdB, stop_hook_active: false, last_assistant_message: 'Login tests fixed.' });
+  feed({ hook_event_name: 'SessionEnd', session_id: B, cwd: cwdB, reason: 'other' });
+  await hold(700);
+
+  mark('done');
+  feed({ hook_event_name: 'Stop', session_id: A, cwd: cwdA, stop_hook_active: false, last_assistant_message: 'Dark mode toggle added; all 42 tests pass.' });
+  api.sendStateNow();
+  await hold();
+
+  await api.resetPipeline();
+  ctx.fake = api.smokeBaseline(lang);
+  api.sendStateNow();
+  await hold(700);
+  const track = api.smokeTrack(lang);
+  ctx.fake.art = api.smokeArt();
+  mark('music-pill');
+  ctx.fake.media = { available: true, featured: track, sessions: [{ ...track }] };
+  api.sendArt(track.id, ctx.fake.art);
+  api.sendStateNow();
+  await hold();
+
+  mark('music-tab');
+  await api.setView('expanded');
+  await api.smokeTab('music');
+  await hold();
+
+  mark('search');
+  await api.smokeTestHook('musicSearch', 'midnight', api.smokeSearchResults(lang));
+  await hold();
+  await api.smokeTestHook('musicSearchOff');
+  await api.setView('compact');
+  await hold(700);
+
+  const items = api.smokeNotifications(lang);
+  mark('notify');
+  ctx.fake.notifications = { available: true, access: 'Allowed', items: [items[0]], unread: 1 };
+  api.sendStateNow();
+  api.signalRenderer({ type: 'notification', ...items[0] });
+  await hold();
+  await api.smokeTestHook('clearPeek');
+  ctx.fake.notifications = { available: true, access: 'Allowed', items, unread: 2 };
+  api.sendStateNow();
+  if (ctx.drawer) ctx.drawer.clear();
+  await hold(700);
+
+  mark('drawer');
+  await api.setView('expanded');
+  await api.smokeTab('drawer');
+  await hold(600);
+  await api.smokeTestHook('drawerDragOver', true);
+  await hold(900);
+  await api.smokeTestHook('drawerDragOver', false);
+  api.smokeDrawerFiles(lang);
+  api.sendStateNow();
+  await hold(1500);
+
+  await api.smokeTab('music');
+  await hold(700);
+  mark('size');
+  await hold(300);
+  api.setSettings({ islandSize: 'large' });
+  await hold(2700);
+
+  mark('settings');
+  await api.setView('settings');
+  await hold();
+  api.setSettings({ islandSize: 'classic' });
+  await api.setView('expanded');
+  await api.smokeTab('music');
+  await hold(300);
+  await api.setView('compact');
+  ctx.fake.media = { available: true, featured: null, sessions: [] };
+  api.sendStateNow();
+  await hold(900);
+
+  mark('date');
+  for (const format of ['weekday', 'numeric', 'weekdayOnly', 'short']) {
+    await hold(620);
+    api.setSettings({ pillDate: format });
+  }
+  await hold(800);
+
+  mark('outro');
+  await hold(3500);
+  mark('end');
+  api.shutdown();
+  app.exit(0);
+}
+
+module.exports = { runDemo, runReel };

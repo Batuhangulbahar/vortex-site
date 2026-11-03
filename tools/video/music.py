@@ -6,7 +6,8 @@ import sys, wave
 import numpy as np
 
 SR = 44100
-BPM = 84
+BPM = float(sys.argv[3]) if len(sys.argv) > 3 else 84
+DRUMS_FROM = int(sys.argv[4]) if len(sys.argv) > 4 else 4
 BEAT = 60 / BPM
 BAR = 4 * BEAT
 rng = np.random.default_rng(7)
@@ -123,7 +124,7 @@ def main():
     bars = int(np.ceil(seconds / BAR)) + 1
     swing = 0.06 * BEAT
     K, S, Hh = kick(), snare(), hat()
-    last_full = bars - 3
+    last_full = bars - (3 if DRUMS_FROM >= 4 else 0)
     for b in range(bars):
         t0 = b * BAR
         ch = CHORDS[b % 4]
@@ -131,11 +132,11 @@ def main():
         for beat, vel in ((0, 0.9), (1.5 + swing / BEAT, 0.55), (2.5 + swing / BEAT, 0.45)):
             for k, m in enumerate(ch):
                 place(keys, epiano(midi(m), 1.6, vel * (0.9 if k else 1.0)), t0 + beat * BEAT + k * 0.008)
-        if b >= 2:
+        if b >= min(2, DRUMS_FROM):
             place(bas, bass(midi(ROOTS[b % 4]), 1.4 * BEAT), t0)
             place(bas, bass(midi(ROOTS[b % 4]), 0.8 * BEAT), t0 + 2.5 * BEAT + swing)
             place(bas, bass(midi(ROOTS[b % 4] + 7), 0.8 * BEAT), t0 + 3.5 * BEAT + swing)
-        if 4 <= b < last_full:
+        if DRUMS_FROM <= b < last_full:
             place(drums, K, t0)
             place(drums, K * 0.8, t0 + 2.5 * BEAT + swing)
             place(drums, S * 0.55, t0 + BEAT)
@@ -149,7 +150,7 @@ def main():
 
     # sidechain-style dip on keys/pad from each kick
     duck = np.ones(n)
-    for b in range(4, last_full):
+    for b in range(DRUMS_FROM, last_full):
         for kb in (0, 2.5):
             i = int((b * BAR + kb * BEAT) * SR)
             m = min(n - i, int(0.3 * SR))

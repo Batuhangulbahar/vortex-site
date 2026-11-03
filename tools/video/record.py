@@ -44,7 +44,13 @@ def main():
     root = tk.Tk()
     root.overrideredirect(True)
     root.geometry(f"{sw}x{sh}+0+0")
-    photo = ImageTk.PhotoImage(backdrop(sw, sh))
+    if os.environ.get("WALL") == "dark":
+        import wallpaper
+        wp = wallpaper.wallpaper(sw, 2400)
+        wp.save(os.path.join(OUT, "wall.png"))
+        photo = ImageTk.PhotoImage(wp.crop((0, 0, sw, sh)))
+    else:
+        photo = ImageTk.PhotoImage(backdrop(sw, sh))
     tk.Label(root, image=photo, borderwidth=0).pack()
     root.lift(); root.attributes("-topmost", True); root.update()
     root.attributes("-topmost", False); root.update()
@@ -53,14 +59,14 @@ def main():
     ff = subprocess.Popen([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-loglevel", "error",
                            "-f", "rawvideo", "-pix_fmt", "bgra", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
                            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv444p",
-                           os.path.join(OUT, "raw.mp4")], stdin=subprocess.PIPE)
+                           os.path.join(OUT, os.environ.get("RAW", "raw.mp4"))], stdin=subprocess.PIPE)
     times = []
     done = threading.Event()
     log = open(os.path.join(OUT, "demo.log"), "w", encoding="utf-8")
 
     def run_demo():
         time.sleep(1.0)
-        p = subprocess.Popen([ELECTRON, "--force-device-scale-factor=2", ".", "--demo"], cwd=VORTEX, stdout=log, stderr=subprocess.STDOUT)
+        p = subprocess.Popen([ELECTRON, "--force-device-scale-factor=2", ".", os.environ.get("DEMO_ARG", "--demo")], cwd=VORTEX, stdout=log, stderr=subprocess.STDOUT)
         p.wait()
         log.write(f"\n[record] demo exit {p.returncode}\n"); log.flush()
         time.sleep(0.8)
@@ -80,7 +86,7 @@ def main():
                 else:
                     nxt = time.perf_counter()
         ff.stdin.close(); ff.wait()
-        json.dump({"fps": FPS, "times": times}, open(os.path.join(OUT, "frames.json"), "w"))
+        json.dump({"fps": FPS, "times": times}, open(os.path.join(OUT, os.environ.get("RAW", "raw.mp4").replace(".mp4", "") + "-frames.json" if os.environ.get("RAW") else "frames.json"), "w"))
         root.after(0, root.destroy)
 
     threading.Thread(target=run_demo, daemon=True).start()

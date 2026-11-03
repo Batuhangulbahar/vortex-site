@@ -11,3 +11,5 @@ tools/video/frames.json
 tools/video/demo.log
 tools/video/old/
 tools/video/*.png
+tools/video/*-frames.json
+tools/video/reel-markers.json

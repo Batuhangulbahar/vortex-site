@@ -357,6 +357,8 @@
       decide: resolved(false), setSettings: (p) => Promise.resolve(p || {}),
       connect: resolved({ installed: false }), disconnect: resolved({ installed: false }),
       codexConnect: resolved({ error: 'unavailable' }), codexDisconnect: resolved({ error: 'unavailable' }),
+      statuslineConnect: resolved({ error: 'unavailable' }), statuslineDisconnect: resolved({ error: 'unavailable' }),
+      usageRefresh: resolved(null),
       setInteractive: noop, setExpanded: noop, ready: noop
     };
   }
@@ -396,11 +398,16 @@
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
       doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
-      pillDate: 'short'
+      pillDate: 'short',
+      // limits
+      limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false
     }, src.settings || {});
+    if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
+    if (!Number.isInteger(settings.lumoSleepAt) || settings.lumoSleepAt < 50 || settings.lumoSleepAt > 100) settings.lumoSleepAt = 90;
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
     connection.codex = normCodexConnection(connection.codex);
+    connection.statusline = normStatuslineConnection(connection.statusline);
     return {
       sessions: Array.isArray(src.sessions) ? src.sessions.filter(Boolean) : [],
       pending: Array.isArray(src.pending) ? src.pending.filter(Boolean) : [],
@@ -416,7 +423,81 @@
       notifications: normNotifications(src.notifications),
       ytmusic: { status: YTM_STATUSES.includes(src.ytmusic && src.ytmusic.status) ? src.ytmusic.status : 'unknown' },
       spotify: normSpotify(src.spotify),
-      drawer: normDrawer(src.drawer)
+      drawer: normDrawer(src.drawer),
+      limits: normLimits(src.limits, settings)
+    };
+  }
+
+  // limits: three integers 5..100, strictly ascending.
+  function validThresholds(v) {
+    return Array.isArray(v) && v.length === 3 &&
+      v.every((n, i) => Number.isInteger(n) && n >= 5 && n <= 100 && (i === 0 || n > v[i - 1]));
+  }
+
+  // limits: the status-line tap block of state.connection.
+  function normStatuslineConnection(c) {
+    const src = isObj(c) ? c : {};
+    return {
+      installed: src.installed === true,
+      upToDate: src.upToDate !== false,
+      hadOriginal: src.hadOriginal === true,
+      error: typeof src.error === 'string' && src.error ? src.error : null
+    };
+  }
+
+  function normLimitWindow(w) {
+    if (!isObj(w) || !Number.isFinite(w.usedPct)) return null;
+    const kinds = ['fiveHour', 'weekly', 'days', 'spend'];
+    return {
+      kind: kinds.includes(w.kind) ? w.kind : 'days',
+      usedPct: Math.min(100, Math.max(0, w.usedPct)),
+      resetsAt: Number.isFinite(w.resetsAt) ? w.resetsAt : null,
+      windowMins: Number.isFinite(w.windowMins) ? w.windowMins : null
+    };
+  }
+
+  function normAgentUsage(agent, a) {
+    const src = isObj(a) ? a : {};
+    return {
+      agent,
+      status: typeof src.status === 'string' && src.status ? src.status : (agent === 'claude' ? 'no-data' : 'off'),
+      plan: typeof src.plan === 'string' && src.plan ? src.plan : null,
+      blocked: src.blocked === true,
+      fiveHour: normLimitWindow(src.fiveHour),
+      weekly: normLimitWindow(src.weekly),
+      other: arr(src.other).map(normLimitWindow).filter(Boolean).slice(0, 8),
+      updatedAt: Number.isFinite(src.updatedAt) ? src.updatedAt : null,
+      checkedAt: Number.isFinite(src.checkedAt) ? src.checkedAt : null
+    };
+  }
+
+  // limits: usage per agent, the peak window, Lumo's sleep and the thresholds.
+  function normLimits(l, settings) {
+    const src = isObj(l) ? l : {};
+    const usage = isObj(src.usage) ? src.usage : {};
+    const peak = isObj(src.peak) && Number.isFinite(src.peak.usedPct) && normLimitWindow(src.peak.window)
+      ? { agent: src.peak.agent === 'codex' ? 'codex' : 'claude', window: normLimitWindow(src.peak.window), usedPct: src.peak.usedPct }
+      : null;
+    const sleep = isObj(src.sleep) ? src.sleep : {};
+    const reason = isObj(sleep.reason) ? sleep.reason : null;
+    const stale = isObj(src.stale) ? src.stale : {};
+    return {
+      usage: { claude: normAgentUsage('claude', usage.claude), codex: normAgentUsage('codex', usage.codex) },
+      peak,
+      sleep: {
+        sleeping: sleep.sleeping === true,
+        wakeAt: Number.isFinite(sleep.wakeAt) ? sleep.wakeAt : null,
+        reason: reason ? {
+          agent: reason.agent === 'codex' ? 'codex' : 'claude',
+          kind: typeof reason.kind === 'string' ? reason.kind : null,
+          windowMins: Number.isFinite(reason.windowMins) ? reason.windowMins : null,
+          usedPct: Number.isFinite(reason.usedPct) ? reason.usedPct : null,
+          blocked: reason.blocked === true
+        } : null
+      },
+      thresholds: validThresholds(src.thresholds) ? src.thresholds.slice() : settings.limitThresholds.slice(),
+      sleepAt: Number.isInteger(src.sleepAt) ? src.sleepAt : settings.lumoSleepAt,
+      stale: { claude: stale.claude === true, codex: stale.codex === true }
     };
   }
 

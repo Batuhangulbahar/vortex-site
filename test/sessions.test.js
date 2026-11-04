@@ -614,3 +614,58 @@ test('an interrupted Stop makes the session idle without a done signal or histor
   assert.equal(signals.filter((s) => s.type === 'done').length, 0);
   assert.equal(store.getState().history.length, 0);
 });
+
+// ---------- limits: status-line extras ----------
+
+test('setExtras after the session exists: merged into the copy, change only when a shown value moves', () => {
+  const { store, ev, session, changes } = setup();
+  ev('SessionStart');
+  assert.deepEqual([session().contextPct, session().costUsd, session().durationMs], [null, null, null]);
+  const before = changes();
+  assert.equal(store.setExtras('s1', { contextPct: 41.2, costUsd: 1.804, durationMs: 120400 }), true);
+  assert.equal(changes(), before + 1);
+  assert.deepEqual([session().contextPct, session().costUsd, session().durationMs], [41.2, 1.804, 120400]);
+  // Same whole percent, cents and seconds: quiet.
+  assert.equal(store.setExtras('s1', { contextPct: 41.4, costUsd: 1.8049, durationMs: 120499 }), false);
+  assert.equal(changes(), before + 1);
+  assert.equal(session().durationMs, 120499, 'the stored values are still the newest');
+  assert.equal(store.setExtras('s1', { contextPct: 41.4, costUsd: 1.81, durationMs: 120499 }), true);
+  assert.equal(changes(), before + 2);
+  // Bad values become null.
+  store.setExtras('s1', { contextPct: 'x', costUsd: NaN, durationMs: null });
+  assert.deepEqual([session().contextPct, session().costUsd, session().durationMs], [null, null, null]);
+});
+
+test('setExtras before the first hook: kept quietly, shown once the session exists', () => {
+  const { store, ev, session, changes } = setup();
+  const before = changes();
+  store.setExtras('s1', { contextPct: 12, costUsd: 0.2, durationMs: 5000 });
+  assert.equal(changes(), before, 'no session yet: nothing to broadcast');
+  ev('SessionStart');
+  assert.equal(session().contextPct, 12);
+  assert.equal(session().costUsd, 0.2);
+});
+
+test('extras are dropped when the session ends, after 30 quiet minutes, and capped at 16', () => {
+  const { store, ev, clock, session } = setup();
+  ev('SessionStart');
+  store.setExtras('s1', { contextPct: 50 });
+  ev('SessionEnd');
+  ev('SessionStart');
+  assert.equal(session().contextPct, null, 'a new session with the same id starts clean');
+  store.setExtras('s1', { contextPct: 60 });
+  store.setExtras('ghost', { contextPct: 70 });
+  clock.advance(29 * 60 * 1000);
+  ev('UserPromptSubmit', { prompt: 'x' });
+  store.clearStale();
+  assert.equal(session().contextPct, 60);
+  clock.advance(2 * 60 * 1000);
+  store.clearStale();
+  assert.equal(session().contextPct, null);
+  for (let i = 0; i < 20; i++) store.setExtras(`x${i}`, { contextPct: i });
+  store.handle({ session_id: 'x0', hook_event_name: 'SessionStart', cwd: 'C:\\a' });
+  store.handle({ session_id: 'x19', hook_event_name: 'SessionStart', cwd: 'C:\\b' });
+  const byId = (id) => store.getState().sessions.find((s) => s.id === id);
+  assert.equal(byId('x0').contextPct, null, 'the oldest extras were pushed out');
+  assert.equal(byId('x19').contextPct, 19);
+});

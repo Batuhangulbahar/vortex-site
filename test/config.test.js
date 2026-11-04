@@ -232,3 +232,47 @@ test('isPillDate accepts only the known formats', () => {
   assert.ok(!isPillDate(undefined));
   assert.ok(!isPillDate('toString'));
 });
+
+// ---------- limits ----------
+
+test('limits keys have their defaults', () => {
+  const value = createConfig(tempDir()).get();
+  assert.equal(value.limitAlerts, true);
+  assert.deepEqual(value.limitThresholds, [60, 80, 90]);
+  assert.equal(value.lumoSleepAt, 90);
+  assert.equal(value.codexUsage, true);
+  assert.equal(value.statuslineTapInstalled, false);
+});
+
+test('limitThresholds: three ascending integers 5..100; anything else is refused', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.deepEqual(cfg.set({ limitThresholds: [50, 75, 85] }).limitThresholds, [50, 75, 85]);
+  assert.deepEqual(createConfig(dir).get().limitThresholds, [50, 75, 85]);
+  for (const bad of [[80, 60, 90], [60, 60, 90], [4, 60, 90], [60, 80, 101], [60, 80], [60, 80, 90, 95], [60.5, 80, 90], '60,80,90', null]) {
+    assert.deepEqual(cfg.set({ limitThresholds: bad }).limitThresholds, [50, 75, 85], JSON.stringify(bad));
+  }
+  const { isLimitThresholds } = require('../src/main/config');
+  assert.ok(isLimitThresholds([5, 6, 100]));
+});
+
+test('lumoSleepAt: an integer 50..100', () => {
+  const cfg = createConfig(tempDir());
+  assert.equal(cfg.set({ lumoSleepAt: 80 }).lumoSleepAt, 80);
+  for (const bad of [49, 101, 85.5, '90', null]) assert.equal(cfg.set({ lumoSleepAt: bad }).lumoSleepAt, 80);
+});
+
+test('bad limit values on disk fall back to their defaults and are rewritten', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ limitThresholds: [90, 80, 60], lumoSleepAt: 10, codexUsage: false, token: 'd'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.deepEqual(value.limitThresholds, [60, 80, 90]);
+  assert.equal(value.lumoSleepAt, 90);
+  assert.equal(value.codexUsage, false);
+  const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(saved.limitThresholds, [60, 80, 90]);
+  // The fallback is a copy: changing the value never changes the default.
+  createConfig(dir).set({ limitThresholds: [10, 20, 30] });
+  assert.deepEqual(require('../src/main/config').DEFAULT_LIMIT_THRESHOLDS, [60, 80, 90]);
+});

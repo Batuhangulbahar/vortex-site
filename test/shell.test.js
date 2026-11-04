@@ -119,6 +119,7 @@ const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume',
   'ytmConnect', 'spotifyConnect', 'spotifyDisconnect', 'spotifySearch', 'spotifyPlay'];
 const DRAWER_BRIDGE = ['drawerAdd', 'drawerRemove', 'drawerClear', 'drawerOpen', 'drawerIcon', 'drawerStartDrag'];
 const CODEX_BRIDGE = ['codexConnect', 'codexDisconnect'];
+const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefresh'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -160,7 +161,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -266,7 +267,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 29);
+  assert.equal(new Set(invokes).size, 32);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -322,4 +323,20 @@ test('preload Codex bridge invokes the Codex connect channels', async () => {
   await api.codexConnect('ignored');
   await api.codexDisconnect();
   assert.deepEqual(invoked, [['vortex:codex-connect'], ['vortex:codex-disconnect']]);
+});
+
+test('preload limits bridge: status-line connect (allowNew only when exactly true), disconnect, refresh', async () => {
+  const { api, invoked } = loadPreload();
+  await api.statuslineConnect();
+  await api.statuslineConnect(true);
+  await api.statuslineConnect('yes');
+  await api.statuslineDisconnect('ignored');
+  await api.usageRefresh('ignored');
+  assert.deepEqual(invoked, [
+    ['vortex:statusline-connect', false],
+    ['vortex:statusline-connect', true],
+    ['vortex:statusline-connect', false],
+    ['vortex:statusline-disconnect'],
+    ['vortex:usage-refresh']
+  ]);
 });

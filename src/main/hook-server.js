@@ -11,6 +11,9 @@ const HOST = '127.0.0.1';
 const HOOK_PATH = '/vortex-hook';
 const CODEX_HOOK_PATH = '/vortex-hook/codex';
 const HEALTH_PATH = '/vortex-health';
+// limits: the statusline tap posts Claude Code's status-line JSON here.
+const STATUSLINE_PATH = '/vortex-statusline';
+const STATUSLINE_BODY_LIMIT = 256 * 1024;
 const SPOTIFY_CALLBACK_PATH = '/spotify-callback';
 const CALLBACK_TIMEOUT_MS = 15000;
 const BODY_LIMIT = 1024 * 1024;
@@ -124,7 +127,9 @@ function decisionBody(behavior, agent = 'claude') {
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
 }
 
-function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback } = {}) {
+// onStatusline(body, raw): a status-line payload (called after the 204 has gone out).
+// onHookEvent(event): every hook event after the store saw it (Codex events already normalized).
+function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent } = {}) {
   const held = new Map(); // pending id -> { res, timer, agent }
   let server = null;
   let port = null;
@@ -183,6 +188,13 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
       sendEmpty(res, 200);
       return;
     }
+    if (typeof onHookEvent === 'function') {
+      try {
+        onHookEvent(body);
+      } catch {
+        // observers never break the hook response
+      }
+    }
     if (!isPermission || !config().answerPermissions || !body.session_id) {
       sendEmpty(res, 200);
       return;
@@ -231,6 +243,53 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     req.on('error', () => sendEmpty(res, 400));
   }
 
+  // limits: answers 204 at once (the tap must never slow the status line down), then hands the
+  // parsed payload to main. Invalid JSON is dropped quietly.
+  function readStatusline(req, res) {
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > STATUSLINE_BODY_LIMIT) {
+      res.setHeader('Connection', 'close');
+      sendEmpty(res, 413);
+      req.resume();
+      return;
+    }
+    const chunks = [];
+    let size = 0;
+    let tooLarge = false;
+    req.on('data', (chunk) => {
+      if (tooLarge) return;
+      size += chunk.length;
+      if (size > STATUSLINE_BODY_LIMIT) {
+        tooLarge = true;
+        chunks.length = 0;
+        res.setHeader('Connection', 'close');
+        sendEmpty(res, 413);
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (tooLarge) return;
+      sendEmpty(res, 204);
+      const raw = Buffer.concat(chunks).toString('utf8').replace(/^﻿/, '');
+      setImmediate(() => {
+        let body;
+        try {
+          body = JSON.parse(raw);
+        } catch {
+          return;
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body) || typeof onStatusline !== 'function') return;
+        try {
+          onStatusline(body, raw);
+        } catch {
+          // a consumer bug must never reach the tap
+        }
+      });
+    });
+    req.on('error', () => sendEmpty(res, 400));
+  }
+
   // GET /spotify-callback?code=..&state=.. (no token: the browser cannot send one). The Spotify
   // module checks `state` against its own pending PKCE login; a request without a state never
   // reaches it.
@@ -264,6 +323,15 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     }
     if (req.method === 'GET' && url === SPOTIFY_CALLBACK_PATH) {
       spotifyCallback(req, res);
+      return;
+    }
+    if (req.method === 'POST' && url === STATUSLINE_PATH) {
+      if (!tokenMatches(req.headers['x-vortex-token'], config().token)) {
+        sendEmpty(res, 401);
+        req.resume();
+        return;
+      }
+      readStatusline(req, res);
       return;
     }
     const agent = url === HOOK_PATH ? 'claude' : url === CODEX_HOOK_PATH ? 'codex' : null;
@@ -363,6 +431,8 @@ module.exports = {
   CODEX_HOOK_PATH,
   CODEX_MAX_WAIT_S,
   HEALTH_PATH,
+  STATUSLINE_PATH,
+  STATUSLINE_BODY_LIMIT,
   SPOTIFY_CALLBACK_PATH,
   BODY_LIMIT
 };

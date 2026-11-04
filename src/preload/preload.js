@@ -87,5 +87,11 @@ contextBridge.exposeInMainWorld('vortex', {
 
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
-  codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect')
+  codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),
+
+  // limits: Claude limits through the status-line tap (allowNew adds a status line when there is
+  // none), and a fresh read of the limits (Codex is re-read at most once a minute)
+  statuslineConnect: (allowNew) => ipcRenderer.invoke('vortex:statusline-connect', allowNew === true),
+  statuslineDisconnect: () => ipcRenderer.invoke('vortex:statusline-disconnect'),
+  usageRefresh: () => ipcRenderer.invoke('vortex:usage-refresh')
 });

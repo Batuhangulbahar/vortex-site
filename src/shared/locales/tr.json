@@ -179,6 +179,13 @@
   "notify.permissionBody": "{project} şunu kullanmak istiyor: {tool}",
   "notify.errorTitle": "{agent} bir sorunla karşılaştı",
   "notify.errorBody": "{project} bir hatayla durdu.",
+  "notify.limitTitle": "{agent} limiti %{pct}",
+  "notify.limitBody": "{window} · {time} sıfırlanır",
+
+  "limits.window.fiveHour": "5 saatlik",
+  "limits.window.weekly": "Haftalık",
+  "limits.window.days": "{n} günlük",
+  "limits.window.spend": "Harcama limiti",
 
   "tab.label": "Bölümler",
   "tab.home": "Ana sayfa",

@@ -17,6 +17,10 @@ const DEFAULT_ISLAND_SIZE = 'classic';
 const PILL_DATES = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather'];
 const DEFAULT_PILL_DATE = 'short';
 
+// limits: three warning levels (yellow, orange, red) and Lumo's sleep threshold.
+const DEFAULT_LIMIT_THRESHOLDS = [60, 80, 90];
+const DEFAULT_LUMO_SLEEP_AT = 90;
+
 function defaultConfig() {
   return {
     language: null, // null = auto from OS locale
@@ -45,7 +49,13 @@ function defaultConfig() {
     effects: true, // WebGL light behind the island (renderer/shader.js)
     // v0.5
     islandSize: DEFAULT_ISLAND_SIZE, // 'classic' (smaller, narrower) or 'large' (the 560 x 218 panel)
-    pillDate: DEFAULT_PILL_DATE // next to the clock on the closed pill: a date format or 'weather'
+    pillDate: DEFAULT_PILL_DATE, // next to the clock on the closed pill: a date format or 'weather'
+    // limits
+    limitAlerts: true, // sound, toast and island attention when usage crosses a threshold
+    limitThresholds: DEFAULT_LIMIT_THRESHOLDS.slice(),
+    lumoSleepAt: DEFAULT_LUMO_SLEEP_AT,
+    codexUsage: true, // read Codex limits through codex app-server every 10 minutes
+    statuslineTapInstalled: false // set by the status-line connect / disconnect, never from the renderer
   };
 }
 
@@ -57,11 +67,23 @@ function isPillDate(value) {
   return PILL_DATES.includes(value);
 }
 
+// limits: three integers, each 5..100, strictly ascending.
+function isLimitThresholds(value) {
+  return Array.isArray(value) && value.length === 3 &&
+    value.every((n, i) => Number.isInteger(n) && n >= 5 && n <= 100 && (i === 0 || n > value[i - 1]));
+}
+
+function isLumoSleepAt(value) {
+  return Number.isInteger(value) && value >= 50 && value <= 100;
+}
+
 // Keys limited to a fixed list of choices: a bad value is refused by set() and falls back to the
 // default when read from disk.
 const CHOICES = {
   islandSize: { valid: isIslandSize, fallback: DEFAULT_ISLAND_SIZE },
-  pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE }
+  pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE },
+  limitThresholds: { valid: isLimitThresholds, fallback: DEFAULT_LIMIT_THRESHOLDS },
+  lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT }
 };
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -133,7 +155,7 @@ function createConfig(dir) {
       let badChoice = false;
       for (const [key, rule] of Object.entries(CHOICES)) {
         if (rule.valid(current[key])) continue;
-        current[key] = rule.fallback;
+        current[key] = clone(rule.fallback);
         if (key in data) badChoice = true;
       }
       dirty = !hasToken || badChoice;
@@ -187,6 +209,7 @@ function publicView(cfg) {
 }
 
 module.exports = {
-  createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate,
-  SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE
+  createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
+  SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE, DEFAULT_LIMIT_THRESHOLDS,
+  DEFAULT_LUMO_SLEEP_AT
 };

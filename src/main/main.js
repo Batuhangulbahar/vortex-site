@@ -18,6 +18,9 @@ const BROADCAST_MS = 30;
 const MEDIA_THROTTLE_MS = 500;
 const YTM_POLL_MS = 30 * 1000;
 const CLEAR_STALE_MS = 60 * 1000;
+const LIMITS_TICK_MS = 60 * 1000; // limits: alert re-checks and window resets
+const STATUSLINE_DEDUPE_MS = 30 * 1000;
+const MAX_WAKE_TIMER_MS = 6 * 60 * 60 * 1000;
 const NOTIFY_TYPES = new Set(['done', 'permission', 'error']);
 
 // ---------- Mode / data directory (must run before app 'ready') ----------
@@ -101,6 +104,17 @@ const ctx = {
   drawer: null, // file drawer store (references to dropped files)
   drawerIcons: new Map(), // drawer item path -> NativeImage (Windows file icon), for tiles and drags
   drawerTimer: null,
+  // limits: usage store, warning state, Codex poller, status-line tap
+  usage: null,
+  alertState: null,
+  alertSaver: null,
+  codexPoller: null,
+  statuslineError: null, // the last status-line tap install / remove failed
+  statuslineNodePath: null, // the Node.js the tap command runs with (found at install / startup)
+  statuslineSeen: new Map(), // session id -> {hash, at} of the last status-line payload
+  wakeTimer: null,
+  limitsKey: '',
+  settingsQueue: Promise.resolve(), // settings.json edits (hooks + status line) run one at a time
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -147,7 +161,13 @@ const SHELL_FALLBACK = {
   'notify.permissionTitle': '{agent} needs your OK',
   'notify.permissionBody': '{project} wants to use {tool}.',
   'notify.errorTitle': '{agent} hit a problem',
-  'notify.errorBody': '{project} stopped with an error.'
+  'notify.errorBody': '{project} stopped with an error.',
+  'notify.limitTitle': '{agent} limit at {pct}%',
+  'notify.limitBody': '{window} · resets {time}',
+  'limits.window.fiveHour': '5-hour',
+  'limits.window.weekly': 'Weekly',
+  'limits.window.days': '{n}-day',
+  'limits.window.spend': 'Spend limit'
 };
 
 function readJson(file) {
@@ -257,6 +277,7 @@ function buildState() {
     ytmusic: { status: ctx.fake ? ctx.fake.ytmusic : ytmusicStatus() },
     spotify: spotifyState(),
     drawer: drawerState(),
+    limits: limitsState(),
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -380,6 +401,10 @@ function notifyFor(sig) {
     const tool = (pending && pending.tool) || sig.tool || agent;
     body = t('notify.permissionBody', { project, tool });
   }
+  showToast(title, body);
+}
+
+function showToast(title, body) {
   try {
     const n = new Notification({ title, body, icon: ICON_PATH, silent: true });
     // Keep a reference so the click handler is not garbage-collected on Windows.
@@ -924,6 +949,15 @@ function createPipeline(historyFile) {
     store,
     getConfig: () => ctx.config.get(),
     onSpotifyCallback,
+    onStatusline: (body, raw) => {
+      if (store === ctx.store) onStatusline(body, raw);
+    },
+    onHookEvent: (event) => {
+      // limits: a finished Codex turn has changed Codex's usage; read it again soon.
+      if (store === ctx.store && event && event.agent === 'codex' && ctx.codexPoller) {
+        ctx.codexPoller.onHookEvent(event.hook_event_name);
+      }
+    },
     onDecisionNeeded: () => {
       if (store !== ctx.store) return;
       // Show Allow/Deny without stealing keyboard focus from the user's app. 'auto' lets the
@@ -944,12 +978,13 @@ async function startServer() {
       ctx.config.set({ port });
       if (cfg.hooksInstalled && !SMOKE) {
         try {
-          await ctx.installer.install({ settingsPath: claudeSettingsPath(), port, token: cfg.token });
+          await withSettingsFile(() => ctx.installer.install({ settingsPath: claudeSettingsPath(), port, token: cfg.token }));
           ctx.hookError = null;
         } catch (err) {
           ctx.hookError = `Could not update Claude Code hooks for port ${port}: ${errMessage(err)}`;
         }
       }
+      if (cfg.statuslineTapInstalled && !SMOKE) await healStatusline();
       if (cfg.codexHooksInstalled && !SMOKE) writeCodexCurlConfig(port);
     }
   } catch (err) {
@@ -967,6 +1002,7 @@ async function refreshConnection(extraError = null, codexExtraError = null) {
   const port = serverPort() || cfg.port;
   const next = { installed: false, upToDate: false, port, error: extraError || ctx.serverError || ctx.hookError || null };
   next.codex = codexConnection(port, codexExtraError);
+  next.statusline = statuslineConnection(port);
   try {
     const st = await ctx.installer.status({ settingsPath: claudeSettingsPath(), port, token: cfg.token });
     next.installed = Boolean(st && st.installed);
@@ -976,6 +1012,7 @@ async function refreshConnection(extraError = null, codexExtraError = null) {
     next.error = next.error || errMessage(err);
   }
   ctx.connection = next;
+  if (ctx.usage) ctx.usage.setClaudeTap(next.statusline.installed);
   updateTray();
   scheduleBroadcast();
   return { ...next };
@@ -1043,6 +1080,7 @@ async function connectCodex() {
     ctx.codexError = null;
     const result = await refreshConnection();
     refreshCodexTrust({ force: true });
+    if (ctx.codexPoller) ctx.codexPoller.resume(); // Codex may have been installed since the last check
     return result;
   } catch (err) {
     const error = errMessage(err);
@@ -1092,7 +1130,7 @@ async function connectClaude() {
   try {
     const port = serverPort();
     if (!port) throw new Error(ctx.serverError || 'Hook server is not running.');
-    await ctx.installer.install({ settingsPath: claudeSettingsPath(), port, token: ctx.config.get().token });
+    await withSettingsFile(() => ctx.installer.install({ settingsPath: claudeSettingsPath(), port, token: ctx.config.get().token }));
     ctx.config.set({ hooksInstalled: true });
     ctx.hookError = null;
     return await refreshConnection();
@@ -1105,7 +1143,7 @@ async function connectClaude() {
 
 async function disconnectClaude() {
   try {
-    await ctx.installer.uninstall({ settingsPath: claudeSettingsPath() });
+    await withSettingsFile(() => ctx.installer.uninstall({ settingsPath: claudeSettingsPath() }));
     ctx.config.set({ hooksInstalled: false });
     ctx.hookError = null;
     return await refreshConnection();
@@ -1125,7 +1163,7 @@ async function healHooks() {
   const ours = cfg.hooksInstalled || (!process.env.VORTEX_DEV_DIR && ctx.connection.installed);
   if (!ours || !ctx.connection.installed || ctx.connection.upToDate) return;
   try {
-    await ctx.installer.install({ settingsPath: claudeSettingsPath(), port: serverPort(), token: cfg.token });
+    await withSettingsFile(() => ctx.installer.install({ settingsPath: claudeSettingsPath(), port: serverPort(), token: cfg.token }));
     if (!cfg.hooksInstalled) ctx.config.set({ hooksInstalled: true });
     ctx.hookError = null;
     await refreshConnection();
@@ -1133,6 +1171,297 @@ async function healHooks() {
     ctx.hookError = `Could not update Claude Code hooks: ${errMessage(err)}`;
     await refreshConnection();
   }
+}
+
+// ---------- Limits: status-line tap, usage store, warnings, Codex poller ----------
+
+// Claude Code's settings.json is edited by two installers (hooks and the status-line tap); their
+// read-modify-write runs must never overlap.
+function withSettingsFile(fn) {
+  const run = ctx.settingsQueue.then(() => fn());
+  ctx.settingsQueue = run.catch(() => {});
+  return run;
+}
+
+function statuslineNode() {
+  const { findNode } = require('./statusline-installer');
+  return findNode({ execPath: process.execPath });
+}
+
+function statuslineConnection(port) {
+  const out = { installed: false, upToDate: false, hadOriginal: false, error: ctx.statuslineError || null };
+  try {
+    const st = require('./statusline-installer').status({
+      settingsPath: claudeSettingsPath(), port, token: ctx.config.get().token, nodePath: ctx.statuslineNodePath || undefined
+    });
+    out.installed = Boolean(st.installed);
+    out.upToDate = Boolean(st.upToDate);
+    out.hadOriginal = Boolean(st.hadOriginal);
+    if (st.error) out.error = out.error || st.error;
+  } catch (err) {
+    out.error = out.error || errMessage(err);
+  }
+  return out;
+}
+
+function installStatusline({ allowNew = false } = {}) {
+  const installer = require('./statusline-installer');
+  const node = statuslineNode();
+  ctx.statuslineNodePath = node.nodePath;
+  return withSettingsFile(() => installer.install({
+    settingsPath: claudeSettingsPath(),
+    port: serverPort(),
+    token: ctx.config.get().token,
+    nodePath: node.nodePath,
+    nodeIsElectron: node.nodeIsElectron,
+    allowNew
+  }));
+}
+
+// -> the refreshed connection plus {statuslineState}, or {error}. 'refused-no-statusline' asks the
+// renderer to confirm adding a new status line (allowNew).
+async function connectStatusline(allowNew = false) {
+  try {
+    if (!serverPort()) throw new Error(ctx.serverError || 'Hook server is not running.');
+    const result = await installStatusline({ allowNew: allowNew === true });
+    const ok = result.state === 'installed' || result.state === 'already-installed';
+    if (ok) ctx.config.set({ statuslineTapInstalled: true });
+    ctx.statuslineError = null;
+    const connection = await refreshConnection();
+    return { ...connection, statuslineState: result.state };
+  } catch (err) {
+    ctx.statuslineError = `Could not connect Claude limits: ${errMessage(err)}`;
+    await refreshConnection();
+    return { error: ctx.statuslineError };
+  }
+}
+
+async function disconnectStatusline() {
+  try {
+    const installer = require('./statusline-installer');
+    const result = await withSettingsFile(() => installer.uninstall({ settingsPath: claudeSettingsPath() }));
+    ctx.config.set({ statuslineTapInstalled: false });
+    ctx.statuslineError = null;
+    const connection = await refreshConnection();
+    return { ...connection, statuslineState: result.state };
+  } catch (err) {
+    ctx.statuslineError = `Could not disconnect Claude limits: ${errMessage(err)}`;
+    await refreshConnection();
+    return { error: ctx.statuslineError };
+  }
+}
+
+// On startup (and after a port change): a tap that points at an old port, token, Node path or tap
+// version is rewritten in place. A dev data dir never takes over the real install.
+async function healStatusline() {
+  const cfg = ctx.config.get();
+  if (SMOKE || !serverPort()) return;
+  ctx.statuslineNodePath = statuslineNode().nodePath;
+  const st = statuslineConnection(serverPort());
+  const ours = cfg.statuslineTapInstalled || (!process.env.VORTEX_DEV_DIR && st.installed);
+  if (!ours || !st.installed || st.upToDate) return;
+  try {
+    await installStatusline();
+    if (!cfg.statuslineTapInstalled) ctx.config.set({ statuslineTapInstalled: true });
+    ctx.statuslineError = null;
+  } catch (err) {
+    ctx.statuslineError = `Could not update the Claude limits status line: ${errMessage(err)}`;
+  }
+  await refreshConnection();
+}
+
+function finiteOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+// One status-line payload from the tap (Claude Code sends one every few seconds per session).
+function onStatusline(body, raw) {
+  if (!isObj(body) || !ctx.usage) return;
+  const now = Date.now();
+  const sid = typeof body.session_id === 'string' ? body.session_id.slice(0, 200) : '';
+  const hash = require('node:crypto').createHash('sha1').update(String(raw)).digest('hex');
+  const seen = ctx.statuslineSeen.get(sid);
+  if (seen && seen.hash === hash && now - seen.at < STATUSLINE_DEDUPE_MS) return;
+  ctx.statuslineSeen.delete(sid);
+  ctx.statuslineSeen.set(sid, { hash, at: now });
+  while (ctx.statuslineSeen.size > 32) ctx.statuslineSeen.delete(ctx.statuslineSeen.keys().next().value);
+
+  const usageChanged = ctx.usage.ingestClaude(body, now);
+  if (sid) {
+    const cw = isObj(body.context_window) ? body.context_window : {};
+    const cost = isObj(body.cost) ? body.cost : {};
+    ctx.store.setExtras(sid, {
+      contextPct: finiteOrNull(cw.used_percentage),
+      costUsd: finiteOrNull(cost.total_cost_usd),
+      durationMs: finiteOrNull(cost.total_duration_ms)
+    });
+  }
+  runLimits();
+  if (usageChanged) scheduleBroadcast();
+}
+
+// The clock the limits are judged by (smoke scenes use a fixed one).
+function limitsNow() {
+  return ctx.fake && Number.isFinite(ctx.fake.now) ? ctx.fake.now : Date.now();
+}
+
+function currentUsage() {
+  if (ctx.fake && ctx.fake.usage) return ctx.fake.usage;
+  return ctx.usage ? ctx.usage.get() : require('./usage').emptyUsage();
+}
+
+function limitsState() {
+  const U = require('./usage');
+  const cfg = ctx.config.get();
+  const now = limitsNow();
+  const usage = currentUsage();
+  return {
+    usage,
+    peak: U.peak(usage, now),
+    sleep: U.sleepState(usage, { sleepAt: cfg.lumoSleepAt, now }),
+    thresholds: Array.isArray(cfg.limitThresholds) ? cfg.limitThresholds.slice() : [60, 80, 90],
+    sleepAt: cfg.lumoSleepAt,
+    stale: { claude: U.isStale(usage.claude, now), codex: U.isStale(usage.codex, now) }
+  };
+}
+
+// What can change by the clock alone (a window resetting, data going stale, Lumo waking).
+function limitsKey() {
+  const s = limitsState();
+  return JSON.stringify([s.peak, s.sleep, s.stale]);
+}
+
+function windowLabel(kind, windowMins) {
+  if (kind === 'fiveHour') return t('limits.window.fiveHour');
+  if (kind === 'weekly') return t('limits.window.weekly');
+  if (kind === 'spend') return t('limits.window.spend');
+  return t('limits.window.days', { n: Math.max(1, Math.round((Number(windowMins) || 1440) / 1440)) });
+}
+
+// "16:40" within a day, else "Wed 16:40" / "Çar 16:40".
+function resetTimeText(resetsAt) {
+  const d = new Date(resetsAt);
+  const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  if (resetsAt - Date.now() < 24 * 60 * 60 * 1000) return hm;
+  try {
+    const day = new Intl.DateTimeFormat(currentLang() === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'short' }).format(d);
+    return `${day.replace(/\.$/, '')} ${hm}`;
+  } catch {
+    return hm;
+  }
+}
+
+// A warning the engine decided to deliver: the renderer plays its sound and draws the attention
+// ring; Windows gets a toast when notifications are on.
+function onLimitAlert(alert) {
+  signalRenderer({
+    type: 'limit', level: alert.level, agent: alert.agent, kind: alert.kind, windowMins: alert.windowMins,
+    usedPct: alert.usedPct, resetsAt: alert.resetsAt
+  });
+  if (SMOKE) return;
+  const cfg = ctx.config.get();
+  if (!cfg.notifications || !Notification.isSupported()) return;
+  if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
+  const agent = t(alert.agent === 'codex' ? 'agent.codex' : 'agent.claude');
+  const windowName = windowLabel(alert.kind, alert.windowMins);
+  const title = t('notify.limitTitle', { agent, pct: Math.round(alert.usedPct) });
+  const body = alert.resetsAt ? t('notify.limitBody', { window: windowName, time: resetTimeText(alert.resetsAt) }) : windowName;
+  showToast(title, body);
+}
+
+// Runs the warning engine on the real usage, saves its state, delivers what passes the gate,
+// re-arms Lumo's wake timer and broadcasts when the clock alone changed something.
+function runLimits() {
+  if (!ctx.usage) return;
+  const { evaluate, shouldDeliver } = require('./limit-alerts');
+  const cfg = ctx.config.get();
+  const now = Date.now();
+  const usage = ctx.usage.get();
+  let result;
+  try {
+    result = evaluate(usage, ctx.alertState, { thresholds: cfg.limitThresholds, now });
+  } catch (err) {
+    console.warn('[vortex] limit check failed:', errMessage(err));
+    return;
+  }
+  if (JSON.stringify(result.state) !== JSON.stringify(ctx.alertState)) {
+    ctx.alertState = result.state;
+    if (ctx.alertSaver) ctx.alertSaver.schedule();
+  }
+  for (const alert of result.alerts) {
+    if (shouldDeliver(alert, cfg)) onLimitAlert(alert);
+  }
+  scheduleWake(usage, cfg, now);
+  const key = limitsKey();
+  if (key !== ctx.limitsKey) {
+    ctx.limitsKey = key;
+    scheduleBroadcast();
+  }
+}
+
+// Lumo wakes 1 s after the latest reset of the windows that put it to sleep (the minute tick is
+// the backup; long waits are re-armed in steps).
+function scheduleWake(usage, cfg, now) {
+  if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
+  ctx.wakeTimer = null;
+  const sleep = require('./usage').sleepState(usage, { sleepAt: cfg.lumoSleepAt, now });
+  if (!sleep.sleeping || sleep.wakeAt == null) return;
+  const ms = Math.min(Math.max(0, sleep.wakeAt + 1000 - now), MAX_WAKE_TIMER_MS);
+  ctx.wakeTimer = setTimeout(() => {
+    ctx.wakeTimer = null;
+    runLimits();
+    scheduleBroadcast();
+  }, ms);
+  if (ctx.wakeTimer.unref) ctx.wakeTimer.unref();
+}
+
+function startLimits() {
+  const { createUsageStore } = require('./usage');
+  const { normalizeState, emptyState } = require('./limit-alerts');
+  const { readJsonObject, createDebouncedSaver } = require('./json-store');
+  const dir = app.getPath('userData');
+  // Smoke: memory only; the files are never read or written.
+  const usageFile = SMOKE ? null : path.join(dir, 'usage.json');
+  const alertsFile = SMOKE ? null : path.join(dir, 'limit-alerts.json');
+  ctx.usage = createUsageStore({ file: usageFile });
+  ctx.alertState = alertsFile ? normalizeState(readJsonObject(alertsFile)) : emptyState();
+  ctx.alertSaver = createDebouncedSaver({ file: alertsFile, delayMs: 2000, getData: () => ctx.alertState });
+  ctx.usage.setCodexEnabled(ctx.config.get().codexUsage);
+}
+
+function startCodexUsage() {
+  if (SMOKE || ctx.codexPoller) return;
+  const { createCodexPoller, readCodexLimits } = require('./codex-usage');
+  ctx.codexPoller = createCodexPoller({
+    read: () => readCodexLimits(),
+    onResult: (result) => {
+      if (!ctx.usage) return;
+      if (ctx.usage.ingestCodex(result, Date.now())) scheduleBroadcast();
+      runLimits();
+    }
+  });
+  if (ctx.config.get().codexUsage) ctx.codexPoller.start();
+}
+
+function applyCodexUsage(on) {
+  if (ctx.usage) ctx.usage.setCodexEnabled(on);
+  if (!ctx.codexPoller) return;
+  if (on) ctx.codexPoller.start();
+  else ctx.codexPoller.stop();
+}
+
+// The Limits page opened or Refresh was pressed: read Codex again (main throttles to once a
+// minute) and hand back the current limits.
+async function usageRefresh() {
+  if (ctx.codexPoller && ctx.config.get().codexUsage) {
+    try {
+      await ctx.codexPoller.refresh();
+    } catch {
+      // the poller never rejects; this is only a guard
+    }
+  }
+  runLimits();
+  return limitsState();
 }
 
 // ---------- Settings ----------
@@ -1161,7 +1490,13 @@ const SETTABLE = {
   // v0.5: open-panel size ('classic' | 'large'), checked by config.js
   islandSize: (v) => require('./config').isIslandSize(v),
   // v0.5: what the idle pill shows next to the clock (a date format or 'weather'), checked by config.js
-  pillDate: (v) => require('./config').isPillDate(v)
+  pillDate: (v) => require('./config').isPillDate(v),
+  // limits: warnings on/off, the three thresholds (5..100, ascending), Lumo's sleep threshold, and
+  // the Codex limits poller
+  limitAlerts: isBool,
+  limitThresholds: (v) => require('./config').isLimitThresholds(v),
+  lumoSleepAt: (v) => require('./config').isLumoSleepAt(v),
+  codexUsage: isBool
 };
 
 function validCity(v) {
@@ -1182,6 +1517,7 @@ const NORMALIZE = {
     longitude: Number(v.longitude)
   }),
   mutedApps: (v) => [...new Set(v)],
+  limitThresholds: (v) => v.slice(),
   spotifyClientId: (v) => v.trim()
 };
 
@@ -1245,6 +1581,9 @@ function setSettings(partial) {
     if (['pcNotifications', 'notificationContent', 'doNotDisturb', 'mutedApps'].some((k) => k in patch)) {
       applyNotificationConfig();
     }
+    if ('codexUsage' in patch) applyCodexUsage(patch.codexUsage);
+    // A changed threshold may already be crossed: that fires on this evaluation, by design.
+    if ('limitThresholds' in patch || 'lumoSleepAt' in patch || 'limitAlerts' in patch) runLimits();
     scheduleBroadcast();
   }
   return publicSettings();
@@ -1296,6 +1635,10 @@ function registerIpc() {
   registerIpcDrawer();
   handleIsland('vortex:codex-connect', () => connectCodex());
   handleIsland('vortex:codex-disconnect', () => disconnectCodex());
+  // limits
+  handleIsland('vortex:statusline-connect', (allowNew) => connectStatusline(allowNew === true));
+  handleIsland('vortex:statusline-disconnect', () => disconnectStatusline());
+  handleIsland('vortex:usage-refresh', () => usageRefresh());
 }
 
 // ---------- IPC v0.2 ----------
@@ -1666,8 +2009,12 @@ async function start() {
     console.warn('[vortex] file drawer unavailable:', errMessage(err));
   }
   if (SMOKE) {
-    ctx.config.set({ sound: false, notifications: false, hooksInstalled: false, codexHooksInstalled: false, launchAtLogin: false });
+    ctx.config.set({
+      sound: false, notifications: false, hooksInstalled: false, codexHooksInstalled: false, launchAtLogin: false,
+      statuslineTapInstalled: false
+    });
   }
+  startLimits();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -1681,7 +2028,10 @@ async function start() {
   await startServer();
   await refreshConnection();
   await healHooks();
+  await healStatusline();
   await healCodex();
+  startCodexUsage();
+  runLimits();
   startServices(); // after the server: Spotify's redirect URI needs its port
 
   ctx.timers.push(
@@ -1691,7 +2041,8 @@ async function start() {
       } catch (err) {
         console.warn('[vortex] clearStale failed:', errMessage(err));
       }
-    }, CLEAR_STALE_MS)
+    }, CLEAR_STALE_MS),
+    setInterval(runLimits, LIMITS_TICK_MS)
   );
 
   if (DEMO) require('./demo')[DEMO_KIND === 'reel' ? 'runReel' : 'runDemo'](demoApi()).catch(failSmoke);
@@ -1703,6 +2054,14 @@ function shutdown() {
   for (const timer of ctx.timers) clearInterval(timer);
   watchDrawer(false);
   stopServices();
+  if (ctx.codexPoller) ctx.codexPoller.stop();
+  if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
+  try {
+    if (ctx.usage) ctx.usage.flush();
+    if (ctx.alertSaver) ctx.alertSaver.flush();
+  } catch {
+    // ignore
+  }
   try {
     globalShortcut.unregisterAll();
   } catch {
@@ -2134,7 +2493,10 @@ function smokeBaseline(lang) {
     notifications: { available: true, access: 'Allowed', items: [], unread: 0 },
     ytmusic: 'connected',
     spotify: { configured: true, connected: true, user: 'Batu', error: null },
-    art: null
+    art: null,
+    // limits: fake usage, judged by the fixed smoke clock
+    usage: smokeUsage(),
+    now: SMOKE_NOW
   };
 }
 
@@ -2461,6 +2823,109 @@ async function smokeCodex(lang, written) {
   if (!gone || gone.error || gone.codex.installed) throw new Error(`Codex disconnect failed in smoke: ${JSON.stringify(gone)}`);
 }
 
+// ---------- Smoke: limits backend (no screenshots) ----------
+
+// The fake limits every later scene starts from: Claude 5-hour 64 % and weekly 31 %, Codex on the
+// free plan with one 30-day window at 8 %, all fresh at SMOKE_NOW.
+function smokeUsage() {
+  const H = 60 * 60 * 1000;
+  return {
+    claude: {
+      agent: 'claude', source: 'statusline', status: 'ok', plan: null, blocked: false,
+      fiveHour: { kind: 'fiveHour', usedPct: 64, resetsAt: SMOKE_NOW + 2 * H + 18 * 60 * 1000, windowMins: 300 },
+      weekly: { kind: 'weekly', usedPct: 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 },
+      other: [], updatedAt: SMOKE_NOW - 60 * 1000, checkedAt: SMOKE_NOW - 3000
+    },
+    codex: {
+      agent: 'codex', source: 'app-server', status: 'ok', plan: 'free', blocked: false,
+      fiveHour: null, weekly: null,
+      other: [{ kind: 'days', usedPct: 8, resetsAt: SMOKE_NOW + 21 * 24 * H, windowMins: 43200 }],
+      updatedAt: SMOKE_NOW - 4 * 60 * 1000, checkedAt: SMOKE_NOW - 4 * 60 * 1000
+    }
+  };
+}
+
+function runShell(file, args, input, ms = 10000) {
+  return new Promise((resolve) => {
+    const { spawn } = require('node:child_process');
+    const child = spawn(file, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const out = [];
+    const timer = setTimeout(() => child.kill(), ms);
+    child.stdout.on('data', (c) => out.push(c));
+    child.stderr.on('data', () => {});
+    child.on('error', () => resolve({ code: -1, stdout: '' }));
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout: Buffer.concat(out).toString('utf8') });
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
+  });
+}
+
+// Connects the status-line tap to the smoke copy of Claude Code's settings.json, runs the real
+// installed tap command through Git Bash with a status-line payload, checks the numbers arrive
+// in the usage store and on the session, then disconnects and checks the file is byte-identical.
+async function smokeLimits(lang) {
+  const settingsPath = process.env.VORTEX_CLAUDE_SETTINGS;
+  const userData = path.resolve(app.getPath('userData'));
+  if (!settingsPath || !path.resolve(settingsPath).startsWith(userData + path.sep)) {
+    console.warn('[vortex-smoke] VORTEX_CLAUDE_SETTINGS is outside the smoke folder; the status-line check is skipped');
+    return;
+  }
+  const original = { type: 'command', command: 'echo vortex-smoke-status', refreshInterval: 3 };
+  const fixture = JSON.stringify({ model: 'opus', statusLine: original, theme: 'dark' }, null, 2) + '\n';
+  fs.writeFileSync(settingsPath, fixture);
+
+  const on = await connectStatusline(false);
+  if (!on || on.error || on.statuslineState !== 'installed' || !on.statusline.installed || !on.statusline.upToDate) {
+    throw new Error(`status-line connect failed in smoke: ${JSON.stringify(on)}`);
+  }
+  if (!ctx.config.get().statuslineTapInstalled) throw new Error('statuslineTapInstalled was not set');
+
+  const sid = `smoke-limits-${lang}`;
+  feed({ hook_event_name: 'SessionStart', session_id: sid, cwd: 'C:\\dev\\vortex-demo', source: 'startup' });
+  const { findBash } = require('./statusline-installer');
+  const bash = findBash();
+  const command = JSON.parse(fs.readFileSync(settingsPath, 'utf8')).statusLine.command;
+  const resets = Math.round((Date.now() + 2 * 60 * 60 * 1000) / 1000);
+  const payload = JSON.stringify({
+    session_id: sid, model: { display_name: 'Opus' },
+    context_window: { used_percentage: 41.6 },
+    cost: { total_cost_usd: 1.8, total_duration_ms: 2520000, total_api_duration_ms: 600000 },
+    rate_limits: { five_hour: { used_percentage: 12, resets_at: resets }, seven_day: { used_percentage: 7, resets_at: resets + 86400 } }
+  });
+  if (bash !== 'bash' && fs.existsSync(bash)) {
+    const out = await runShell(bash, ['-c', command], payload);
+    if (out.code !== 0 || out.stdout !== 'vortex-smoke-status\n') throw new Error(`tap output changed: ${JSON.stringify(out)}`);
+  } else {
+    console.warn('[vortex-smoke] Git Bash not found; posting the status line directly');
+    postHook(JSON.parse(payload), '/vortex-statusline');
+  }
+  const until = Date.now() + 3000;
+  let five = null;
+  while (Date.now() < until) {
+    five = ctx.usage.get().claude.fiveHour;
+    if (five) break;
+    await delay(30);
+  }
+  if (!five || five.usedPct !== 12 || five.windowMins !== 300) throw new Error(`status line did not reach the usage store: ${JSON.stringify(five)}`);
+  const session = buildState().sessions.find((s) => s.id === sid);
+  if (!session || session.contextPct !== 41.6 || session.costUsd !== 1.8 || session.durationMs !== 2520000) {
+    throw new Error(`status-line extras missing on the session: ${JSON.stringify(session)}`);
+  }
+  console.log(`[vortex-smoke] status line (${lang}): tap ok, 5-hour ${five.usedPct}%, context ${session.contextPct}%`);
+
+  const off = await disconnectStatusline();
+  if (!off || off.error || off.statuslineState !== 'restored' || off.statusline.installed) {
+    throw new Error(`status-line disconnect failed in smoke: ${JSON.stringify(off)}`);
+  }
+  if (fs.readFileSync(settingsPath, 'utf8') !== fixture) throw new Error('settings.json is not byte-identical after disconnect');
+  feed({ hook_event_name: 'SessionEnd', session_id: sid });
+  ctx.usage.clear();
+  runLimits();
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -2479,6 +2944,7 @@ async function runSmoke() {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
     await smokeCodex(lang, written);
+    await smokeLimits(lang);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, and the
   // 2 Codex scenes.

@@ -179,6 +179,13 @@
   "notify.permissionBody": "{project} wants to use {tool}.",
   "notify.errorTitle": "{agent} hit a problem",
   "notify.errorBody": "{project} stopped with an error.",
+  "notify.limitTitle": "{agent} limit at {pct}%",
+  "notify.limitBody": "{window} · resets {time}",
+
+  "limits.window.fiveHour": "5-hour",
+  "limits.window.weekly": "Weekly",
+  "limits.window.days": "{n}-day",
+  "limits.window.spend": "Spend limit",
 
   "tab.label": "Sections",
   "tab.home": "Home",

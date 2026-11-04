@@ -21,6 +21,9 @@ const DEFAULT_WAIT_MS = 120 * 1000;
 // Working/waiting sessions with nothing pending and no event for this long are demoted to idle:
 // Claude Code fires no Stop after an interrupt (Esc) or a permission rejected in the terminal.
 const STUCK_MS = 10 * 60 * 1000;
+// limits: status-line extras (context %, cost, duration) per Claude session.
+const MAX_EXTRAS = 16;
+const EXTRAS_STALE_MS = 30 * 60 * 1000;
 
 function str(value) {
   if (value === undefined || value === null) return '';
@@ -183,7 +186,19 @@ function agentOf(value) {
   return AGENTS.includes(value) ? value : 'claude';
 }
 
-function copySession(s) {
+function finiteOrNull(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+// What the UI shows of the extras, rounded to whole percent, cents and whole seconds.
+function extrasKey(x) {
+  if (!x) return 'none';
+  const r = (v, f) => (v == null ? '-' : Math.round(v * f));
+  return [r(x.contextPct, 1), r(x.costUsd, 100), r(x.durationMs, 0.001)].join('|');
+}
+
+function copySession(s, extras) {
+  const x = extras || null;
   return {
     id: s.id,
     agent: s.agent,
@@ -199,7 +214,10 @@ function copySession(s) {
     updatedAt: s.updatedAt,
     toolCount: s.toolCount,
     subagents: s.subagents,
-    model: s.model
+    model: s.model,
+    contextPct: x ? x.contextPct : null,
+    costUsd: x ? x.costUsd : null,
+    durationMs: x ? x.durationMs : null
   };
 }
 
@@ -219,6 +237,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
   const emitter = new EventEmitter();
   const sessions = new Map();
   const pending = new Map();
+  const extras = new Map(); // limits: session id -> {contextPct, costUsd, durationMs, at}
   const history = loadHistory(historyFile, maxHistory);
   let historyError = null;
 
@@ -465,9 +484,36 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     if (!s) return false;
     if (s.prompt && !s.recorded) record(s, s.status === 'error' ? 'error' : 'done', t);
     sessions.delete(s.id);
+    extras.delete(s.id);
     for (const [pid, p] of pending) if (p.sessionId === s.id) pending.delete(pid);
     changed();
     return true;
+  }
+
+  // limits: context %, cost and duration from Claude Code's status line. Extras that arrive before
+  // the session's first hook are kept and show once the session exists. Emits 'change' only when a
+  // shown value changes (whole percent, cents, whole seconds), so the 3 s heartbeat stays quiet.
+  function setExtras(sessionId, values) {
+    const id = str(sessionId);
+    if (!id || !values || typeof values !== 'object') return false;
+    const t = now();
+    const prev = extras.get(id) || null;
+    const next = {
+      contextPct: finiteOrNull(values.contextPct),
+      costUsd: finiteOrNull(values.costUsd),
+      durationMs: finiteOrNull(values.durationMs),
+      at: t
+    };
+    extras.delete(id); // re-insert so the map stays ordered oldest first
+    extras.set(id, next);
+    while (extras.size > MAX_EXTRAS) extras.delete(extras.keys().next().value);
+    const shown = extrasKey(prev) !== extrasKey(next);
+    if (shown && sessions.has(id)) changed();
+    return shown;
+  }
+
+  function pruneExtras(t) {
+    for (const [id, x] of extras) if (t - x.at >= EXTRAS_STALE_MS) extras.delete(id);
   }
 
   function handle(event) {
@@ -535,10 +581,12 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
   function clearStale() {
     const t = now();
     let count = 0;
+    pruneExtras(t);
     for (const s of [...sessions.values()]) {
       const quiet = s.status === 'done' || s.status === 'idle' || s.status === 'error';
       if (quiet && t - s.updatedAt >= STALE_MS) {
         sessions.delete(s.id);
+        extras.delete(s.id);
         count += 1;
       } else if (isStuck(s) && t - s.updatedAt >= STUCK_MS) {
         toIdle(s);
@@ -557,7 +605,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
       return b.updatedAt - a.updatedAt;
     });
     return {
-      sessions: list.map(copySession),
+      sessions: list.map((s) => copySession(s, extras.get(s.id))),
       pending: [...pending.values()].sort((a, b) => a.createdAt - b.createdAt).map((p) => ({ ...p })),
       history: history.map((e) => ({ ...e }))
     };
@@ -569,6 +617,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     addPending,
     resolvePending,
     clearStale,
+    setExtras,
     hasPending: (id) => pending.has(id),
     on(name, fn) {
       emitter.on(name, fn);
@@ -595,5 +644,7 @@ module.exports = {
   MAX_SESSIONS,
   STALE_MS,
   STUCK_MS,
-  INPUT_MAX
+  INPUT_MAX,
+  MAX_EXTRAS,
+  EXTRAS_STALE_MS
 };

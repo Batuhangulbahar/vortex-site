@@ -438,3 +438,64 @@ test('a Codex permission timeout sends an empty 200 and Codex shows its own prom
   assert.equal(store.getState().pending.length, 0);
   assert.equal(store.getState().sessions[0].status, 'waiting');
 });
+
+// ---------- limits: /vortex-statusline ----------
+
+async function statuslineSetup() {
+  const store = createSessionStore();
+  const cfg = { token: TOKEN, answerPermissions: true, permissionWaitSeconds: 0.2 };
+  const got = [];
+  const events = [];
+  const server = createHookServer({
+    store, getConfig: () => cfg, onStatusline: (body, raw) => got.push({ body, raw }), onHookEvent: (e) => events.push(e)
+  });
+  const port = await server.start(0);
+  return { server, port, got, events, store };
+}
+
+test('/vortex-statusline answers 204 and hands the parsed body (and raw text) to onStatusline', async (t) => {
+  const { server, port, got } = await statuslineSetup();
+  t.after(() => server.stop());
+  const body = { session_id: 's1', context_window: { used_percentage: 41 }, rate_limits: { five_hour: { used_percentage: 64, resets_at: 1795807982 } } };
+  const raw = JSON.stringify(body);
+  const res = await request(port, { path: '/vortex-statusline', headers: auth, body: raw });
+  assert.equal(res.status, 204);
+  assert.equal(res.body, '');
+  await waitFor(() => got.length === 1);
+  assert.deepEqual(got[0].body, body);
+  assert.equal(got[0].raw, raw);
+});
+
+test('/vortex-statusline: 401 without the token, 413 over 256 KB, bad JSON dropped quietly', async (t) => {
+  const { server, port, got, store } = await statuslineSetup();
+  t.after(() => server.stop());
+  assert.equal((await request(port, { path: '/vortex-statusline', body: { a: 1 } })).status, 401);
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: { 'X-Vortex-Token': 'x' }, body: { a: 1 } })).status, 401);
+  const big = JSON.stringify({ pad: 'x'.repeat(256 * 1024) });
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: auth, body: big })).status, 413);
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: auth, body: '{nope' })).status, 204);
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: auth, body: '[1,2]' })).status, 204);
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(got.length, 0);
+  // GET is not a status-line route, and status lines never become sessions.
+  assert.equal((await request(port, { method: 'GET', path: '/vortex-statusline', headers: auth })).status, 404);
+  assert.equal(store.getState().sessions.length, 0);
+});
+
+test('/vortex-statusline: a throwing consumer never reaches the tap', async (t) => {
+  const store = createSessionStore();
+  const server = createHookServer({ store, getConfig: () => ({ token: TOKEN }), onStatusline: () => { throw new Error('bug'); } });
+  const port = await server.start(0);
+  t.after(() => server.stop());
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: auth, body: { a: 1 } })).status, 204);
+  assert.equal((await request(port, { path: '/vortex-statusline', headers: auth, body: { a: 2 } })).status, 204);
+});
+
+test('onHookEvent sees every hook event after the store, Codex ones normalized', async (t) => {
+  const { server, port, events } = await statuslineSetup();
+  t.after(() => server.stop());
+  await request(port, { headers: auth, body: { session_id: 'c1', hook_event_name: 'Stop', last_assistant_message: 'ok' } });
+  await request(port, { path: CODEX, headers: auth, body: { session_id: 'x1', hook_event_name: 'Interrupt', turn_id: 't' } });
+  await request(port, { path: CODEX, headers: auth, body: { session_id: 'x1', hook_event_name: 'SessionEnd' } });
+  assert.deepEqual(events.map((e) => [e.agent, e.hook_event_name]), [['claude', 'Stop'], ['codex', 'Stop'], ['codex', 'SessionEnd']]);
+});

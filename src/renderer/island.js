@@ -190,6 +190,12 @@
     connError: $('connError'),
     btnConn: $('btnConn'),
     btnConnUpdate: $('btnConnUpdate'),
+    codexStatus: $('codexStatus'),
+    codexText: $('codexText'),
+    codexNote: $('codexNote'),
+    codexError: $('codexError'),
+    btnCodex: $('btnCodex'),
+    btnCodexUpdate: $('btnCodexUpdate'),
     shortcutKey: $('shortcutKey'),
     shortcutHint: $('shortcutHint'),
     setWeather: $('setWeather'),
@@ -243,6 +249,7 @@
   let lastTab = 'home';
   let lastMainExpanded = null;
   let connBusy = false;
+  let codexBusy = false;
   let historySig = '';
   let tickTimer = null;
   let phoneSoonTimer = null;
@@ -349,6 +356,7 @@
       onState: noop, onSignal: noop, onCommand: noop, onArt: noop,
       decide: resolved(false), setSettings: (p) => Promise.resolve(p || {}),
       connect: resolved({ installed: false }), disconnect: resolved({ installed: false }),
+      codexConnect: resolved({ error: 'unavailable' }), codexDisconnect: resolved({ error: 'unavailable' }),
       setInteractive: noop, setExpanded: noop, ready: noop
     };
   }
@@ -392,6 +400,7 @@
     }, src.settings || {});
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
+    connection.codex = normCodexConnection(connection.codex);
     return {
       sessions: Array.isArray(src.sessions) ? src.sessions.filter(Boolean) : [],
       pending: Array.isArray(src.pending) ? src.pending.filter(Boolean) : [],
@@ -408,6 +417,18 @@
       ytmusic: { status: YTM_STATUSES.includes(src.ytmusic && src.ytmusic.status) ? src.ytmusic.status : 'unknown' },
       spotify: normSpotify(src.spotify),
       drawer: normDrawer(src.drawer)
+    };
+  }
+
+  // Codex: the hook connection block of state.connection.
+  function normCodexConnection(c) {
+    const src = isObj(c) ? c : {};
+    const trusts = ['trusted', 'untrusted', 'modified', 'managed', 'unknown', 'codex-missing'];
+    return {
+      installed: src.installed === true,
+      upToDate: src.upToDate !== false,
+      trust: trusts.includes(src.trust) ? src.trust : 'unknown',
+      error: typeof src.error === 'string' && src.error ? src.error : null
     };
   }
 
@@ -503,6 +524,41 @@
 
   function projectName(x) {
     return (x && x.project) || '—';
+  }
+
+  // Codex: which agent a session, permission or history entry belongs to.
+  function agentOf(x) {
+    return x && x.agent === 'codex' ? 'codex' : 'claude';
+  }
+
+  function agentName(x) {
+    return t(agentOf(x) === 'codex' ? 'agent.codex' : 'agent.claude');
+  }
+
+  // Sessions from both agents are open: names on the pill say whose they are.
+  function mixedAgents() {
+    let claude = false;
+    let codex = false;
+    for (const s of state.sessions) {
+      if (agentOf(s) === 'codex') codex = true;
+      else claude = true;
+    }
+    return claude && codex;
+  }
+
+  function pillProject(s) {
+    return mixedAgents() && s ? agentName(s) + ' · ' + projectName(s) : projectName(s);
+  }
+
+  // The small agent badge on session, permission and history rows.
+  function agentChip() {
+    return make('span', 'agent-chip');
+  }
+
+  function setAgentChip(node, x) {
+    const agent = agentOf(x);
+    node.className = 'agent-chip agent-chip--' + agent;
+    setText(node, agentName(x));
   }
 
   function relTime(ts) {
@@ -1284,18 +1340,18 @@
     let title = t('pill.idle');
     let sub = '';
     if (tone === 'working') {
-      title = projectName(s);
+      title = pillProject(s);
       sub = activityText(s.activity) || t('pill.working');
     } else if (tone === 'waiting') {
       title = t('pill.waiting');
       const p = state.pending.find((x) => x.sessionId === (s && s.id));
-      sub = p && p.tool ? projectName(s) + ' · ' + p.tool : projectName(s);
+      sub = p && p.tool ? pillProject(s) + ' · ' + p.tool : pillProject(s);
     } else if (tone === 'done') {
       title = t('pill.done');
-      sub = projectName(s);
+      sub = pillProject(s);
     } else if (tone === 'error') {
       title = t('pill.error');
-      sub = projectName(s);
+      sub = pillProject(s);
     }
     setText(dom.pillTitle, title);
     setText(dom.pillSub, sub);
@@ -1536,8 +1592,9 @@
     const head = make('div', 'card__row');
     head.append(make('span', 'dot dot--waiting'));
     const project = make('span', 'card__project');
+    const agent = agentChip();
     const tool = make('span', 'chip');
-    head.append(project, tool);
+    head.append(project, agent, tool);
     const kind = make('div', 'perm__kind');
     const code = make('pre', 'code');
     const note = make('p', 'perm__note');
@@ -1560,7 +1617,7 @@
 
     root.append(head, kind, code, note, footer, bar);
     const refs = {
-      root, project, tool, kind, code, note, time, deny, allow, bar,
+      root, project, agent, tool, kind, code, note, time, deny, allow, bar,
       armedAt: performance.now() + ARM_MS,
       downAt: -Infinity
     };
@@ -1597,6 +1654,7 @@
 
   function updatePermCard(refs, p) {
     setText(refs.project, projectName(p));
+    setAgentChip(refs.agent, p);
     setText(refs.tool, p.tool || '');
     refs.tool.hidden = !p.tool;
     refs.tool.title = p.tool || '';
@@ -1671,15 +1729,16 @@
     const head = make('div', 'card__row');
     const dot = make('span', 'dot');
     const project = make('span', 'card__project');
+    const agent = agentChip();
     const chip = make('span', 'status-chip');
-    head.append(dot, project, chip);
+    head.append(dot, project, agent, chip);
     const prompt = make('p', 'session__prompt');
     const activity = make('div', 'session__activity');
     const message = make('p', 'session__message');
     const recent = make('ul', 'recent');
     const footer = make('div', 'session__footer');
     root.append(head, prompt, activity, message, recent, footer);
-    return { root, dot, project, chip, prompt, activity, message, recent, footer, sig: '' };
+    return { root, dot, project, agent, chip, prompt, activity, message, recent, footer, sig: '' };
   }
 
   function updateSessionCard(refs, s) {
@@ -1687,8 +1746,10 @@
     refs.dot.className = 'dot dot--' + status;
     setText(refs.project, projectName(s));
     refs.project.title = s.cwd || '';
+    setAgentChip(refs.agent, s);
     refs.chip.className = 'status-chip status-chip--' + status;
     setText(refs.chip, statusText(status));
+    refs.dot.title = statusText(status); // the chip is hidden in one-line rows under a permission card
 
     const prompt = oneLine(s.prompt, 300);
     setText(refs.prompt, prompt ? '“' + prompt + '”' : t('session.noPrompt'));
@@ -1743,7 +1804,7 @@
   function renderHistory() {
     const list = state.history.slice(0, HISTORY_LIMIT);
     const minute = Math.floor(Date.now() / 30000);
-    const sig = lang + '|' + minute + '|' + JSON.stringify(list.map((h) => [h.id, h.endedAt, h.status, h.prompt]));
+    const sig = lang + '|' + minute + '|' + JSON.stringify(list.map((h) => [h.id, h.endedAt, h.status, h.prompt, agentOf(h)]));
     dom.historyEmpty.hidden = list.length > 0;
     if (sig === historySig) return;
     historySig = sig;
@@ -1752,7 +1813,11 @@
       const li = make('li');
       li.append(make('span', 'dot ' + (h.status === 'error' ? 'dot--error' : 'dot--done')));
       const main = make('div', 'history__main');
-      main.append(make('span', 'history__project', projectName(h)));
+      const top = make('div', 'history__top');
+      const chip = agentChip();
+      setAgentChip(chip, h);
+      top.append(make('span', 'history__project', projectName(h)), chip);
+      main.append(top);
       const prompt = oneLine(h.prompt, 160);
       const promptNode = make('span', 'history__prompt', prompt || t('session.noPrompt'));
       if (h.lastMessage) promptNode.title = oneLine(h.lastMessage, 600);
@@ -2016,7 +2081,9 @@
       dot += ' dot--done';
     } else {
       text = state.connection.installed ? t('home.claudeNone') : t('home.claudeNotConnected');
-      chip = state.connection.installed ? t('chip.claudeIdle') : t('chip.claudeOff');
+      // Codex: either connected agent makes the strip read "Idle" rather than "Not connected".
+      const anyConnected = state.connection.installed || state.connection.codex.installed;
+      chip = anyConnected ? t('chip.claudeIdle') : t('chip.claudeOff');
     }
     dom.homeClaudeDot.className = dot;
     setText(dom.homeClaudeText, chip);
@@ -3025,6 +3092,7 @@
     dom.btnConn.disabled = connBusy;
     dom.btnConnUpdate.hidden = !(c.installed && c.upToDate === false);
     dom.btnConnUpdate.disabled = connBusy;
+    renderCodexSettings();
 
     const key = shortcutLabel(s.shortcut);
     setText(dom.shortcutKey, key);
@@ -3040,6 +3108,69 @@
     renderCitySettings();
     renderMutedApps();
     renderMusicSettings();
+  }
+
+  // Codex: connection status, the one-time approval note and the connect / update buttons.
+  function renderCodexSettings() {
+    const c = state.connection.codex;
+    dom.codexStatus.classList.remove('is-ok', 'is-warn', 'is-off');
+    let text;
+    if (codexBusy) {
+      text = t('settings.busy');
+      dom.codexStatus.classList.add('is-warn');
+    } else if (c.installed && !c.upToDate) {
+      text = t('settings.outdated');
+      dom.codexStatus.classList.add('is-warn');
+    } else if (c.installed && (c.trust === 'trusted' || c.trust === 'managed')) {
+      text = t('settings.codexConnected') + ' · ' + t('settings.codexTrusted');
+      dom.codexStatus.classList.add('is-ok');
+    } else if (c.installed) {
+      text = t('settings.codexConnected');
+      dom.codexStatus.classList.add('is-warn');
+    } else {
+      text = t('settings.codexNotConnected');
+      dom.codexStatus.classList.add('is-off');
+    }
+    setText(dom.codexText, text);
+    let note = '';
+    if (c.trust === 'codex-missing') note = t('settings.codexMissing');
+    else if (c.installed && c.trust !== 'trusted' && c.trust !== 'managed') note = t('settings.codexReview');
+    dom.codexNote.hidden = !note || codexBusy;
+    setText(dom.codexNote, note);
+    dom.codexError.hidden = !c.error;
+    setText(dom.codexError, c.error ? t('settings.error', { error: oneLine(c.error, 200) }) : '');
+    setText(dom.btnCodex, c.installed ? t('settings.codexDisconnect') : t('settings.codexConnect'));
+    dom.btnCodex.classList.toggle('btn--primary', !c.installed);
+    dom.btnCodex.disabled = codexBusy;
+    dom.btnCodexUpdate.hidden = !(c.installed && !c.upToDate);
+    dom.btnCodexUpdate.disabled = codexBusy;
+  }
+
+  function runCodexConnection(action) {
+    if (codexBusy) return;
+    codexBusy = true;
+    render();
+    call(action === 'disconnect' ? 'codexDisconnect' : 'codexConnect')
+      .then((result) => {
+        if (!isObj(result)) return;
+        if (result.error) {
+          state.connection = Object.assign({}, state.connection, {
+            codex: Object.assign({}, state.connection.codex, { error: String(result.error) })
+          });
+        } else {
+          state.connection = Object.assign({}, state.connection, result);
+          state.connection.codex = normCodexConnection(state.connection.codex);
+        }
+      })
+      .catch((err) => {
+        state.connection = Object.assign({}, state.connection, {
+          codex: Object.assign({}, state.connection.codex, { error: String((err && err.message) || err) })
+        });
+      })
+      .then(() => {
+        codexBusy = false;
+        render();
+      });
   }
 
   function placeLabel(p) {
@@ -3697,6 +3828,8 @@
     dom.btnConn.addEventListener('click', () => runConnection(state.connection.installed ? 'disconnect' : 'connect'));
     dom.btnConnUpdate.addEventListener('click', () => runConnection('connect'));
     dom.emptyConnect.addEventListener('click', () => runConnection('connect'));
+    dom.btnCodex.addEventListener('click', () => runCodexConnection(state.connection.codex.installed ? 'disconnect' : 'connect'));
+    dom.btnCodexUpdate.addEventListener('click', () => runCodexConnection('connect'));
 
     // Home
     dom.homeWxAction.addEventListener('click', () => {
@@ -4187,6 +4320,7 @@
           : which === 'size' ? rowOf('#sizeSeg')
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'claude' ? rowOf('#btnConn')
+          : which === 'codex' ? rowOf('#btnCodex')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;

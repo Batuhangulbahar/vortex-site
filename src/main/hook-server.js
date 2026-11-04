@@ -1,17 +1,25 @@
 'use strict';
 
-// Local HTTP endpoint for Claude Code http hooks. Binds 127.0.0.1 only. Electron-free.
+// Local HTTP endpoint for Claude Code http hooks and Codex command hooks (curl). Binds 127.0.0.1
+// only. Electron-free.
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const { normalizeCodexEvent } = require('./codex-events');
 
 const HOST = '127.0.0.1';
 const HOOK_PATH = '/vortex-hook';
+const CODEX_HOOK_PATH = '/vortex-hook/codex';
 const HEALTH_PATH = '/vortex-health';
 const SPOTIFY_CALLBACK_PATH = '/spotify-callback';
 const CALLBACK_TIMEOUT_MS = 15000;
 const BODY_LIMIT = 1024 * 1024;
 const PORT_TRIES = 20;
+// Codex: while Vortex holds a PermissionRequest, Codex's own prompt stays hidden, and its hook
+// times out at 60 s (curl gives up at 55 s), so Vortex never holds a Codex request longer.
+const CODEX_MAX_WAIT_S = 50;
+const ROUTES = ['claude', 'codex'];
+const DENY_MESSAGE = { claude: 'Denied from Vortex', codex: 'Denied in Vortex' };
 
 function readVersion() {
   try {
@@ -109,14 +117,15 @@ function sendCallbackResult(res, result) {
   sendCallbackPage(res, ok ? 200 : 400, ok ? 'ok' : 'fail');
 }
 
-function decisionBody(behavior) {
+// The same JSON answers both Claude Code and Codex (Codex reads the identical shape).
+function decisionBody(behavior, agent = 'claude') {
   const decision = { behavior };
-  if (behavior === 'deny') decision.message = 'Denied from Vortex';
+  if (behavior === 'deny') decision.message = DENY_MESSAGE[agent] || DENY_MESSAGE.claude;
   return { hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } };
 }
 
 function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback } = {}) {
-  const held = new Map(); // pending id -> { res, timer }
+  const held = new Map(); // pending id -> { res, timer, agent }
   let server = null;
   let port = null;
 
@@ -136,18 +145,20 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     return entry;
   }
 
-  function holdPermission(body, res) {
+  function holdPermission(body, res, { agent = 'claude' } = {}) {
     const cfg = config();
-    const seconds = Number(cfg.permissionWaitSeconds);
-    const waitMs = Math.max(0, Number.isFinite(seconds) ? seconds : 120) * 1000;
+    const value = Number(cfg.permissionWaitSeconds);
+    let seconds = Math.max(0, Number.isFinite(value) ? value : 120);
+    if (agent === 'codex') seconds = Math.min(seconds, CODEX_MAX_WAIT_S);
+    const waitMs = seconds * 1000;
     const pending = store.addPending(body, waitMs);
     const timer = setTimeout(() => {
-      // Timeout: empty 200 lets Claude Code fall back to its terminal prompt.
+      // Timeout: empty 200 lets the agent fall back to its own prompt.
       if (!settle(pending.id)) return;
       store.resolvePending(pending.id, { keepWaiting: true });
       sendEmpty(res, 200);
     }, waitMs);
-    held.set(pending.id, { res, timer });
+    held.set(pending.id, { res, timer, agent });
     res.on('close', () => {
       if (res.writableFinished) return;
       // The client gave up (user interrupted Claude Code); no Stop follows, so the turn is over.
@@ -162,7 +173,8 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     }
   }
 
-  function processBody(body, res) {
+  function processBody(raw, res, agent) {
+    const body = agent === 'codex' ? normalizeCodexEvent(raw) : { ...raw, agent: 'claude' };
     const isPermission = body.hook_event_name === 'PermissionRequest';
     try {
       store.handle(body);
@@ -175,10 +187,10 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
       sendEmpty(res, 200);
       return;
     }
-    holdPermission(body, res);
+    holdPermission(body, res, { agent });
   }
 
-  function readBody(req, res) {
+  function readBody(req, res, agent) {
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > BODY_LIMIT) {
       res.setHeader('Connection', 'close');
@@ -214,7 +226,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
         sendEmpty(res, 400);
         return;
       }
-      processBody(body, res);
+      processBody(body, res, agent);
     });
     req.on('error', () => sendEmpty(res, 400));
   }
@@ -247,14 +259,15 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
   function onRequest(req, res) {
     const url = (req.url || '').split('?')[0];
     if (req.method === 'GET' && url === HEALTH_PATH) {
-      sendJson(res, 200, { ok: true, app: 'vortex', version: VERSION });
+      sendJson(res, 200, { ok: true, app: 'vortex', version: VERSION, routes: ROUTES.slice() });
       return;
     }
     if (req.method === 'GET' && url === SPOTIFY_CALLBACK_PATH) {
       spotifyCallback(req, res);
       return;
     }
-    if (req.method !== 'POST' || url !== HOOK_PATH) {
+    const agent = url === HOOK_PATH ? 'claude' : url === CODEX_HOOK_PATH ? 'codex' : null;
+    if (req.method !== 'POST' || !agent) {
       sendEmpty(res, 404);
       req.resume();
       return;
@@ -264,7 +277,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
       req.resume();
       return;
     }
-    readBody(req, res);
+    readBody(req, res, agent);
   }
 
   function listenOnce(srv, p) {
@@ -328,7 +341,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     const entry = settle(id);
     if (!entry) return false;
     store.resolvePending(id);
-    sendJson(entry.res, 200, decisionBody(behavior));
+    sendJson(entry.res, 200, decisionBody(behavior, entry.agent));
     return true;
   }
 
@@ -347,6 +360,8 @@ module.exports = {
   tokenMatches,
   decisionBody,
   HOOK_PATH,
+  CODEX_HOOK_PATH,
+  CODEX_MAX_WAIT_S,
   HEALTH_PATH,
   SPOTIFY_CALLBACK_PATH,
   BODY_LIMIT

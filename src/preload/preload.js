@@ -83,5 +83,9 @@ contextBridge.exposeInMainWorld('vortex', {
   drawerClear: () => ipcRenderer.invoke('vortex:drawer-clear'),
   drawerOpen: (id) => ipcRenderer.invoke('vortex:drawer-open', str(id)),
   drawerIcon: (id) => ipcRenderer.invoke('vortex:drawer-icon', str(id)),
-  drawerStartDrag: (id) => ipcRenderer.send('vortex:drawer-drag', str(id))
+  drawerStartDrag: (id) => ipcRenderer.send('vortex:drawer-drag', str(id)),
+
+  // Codex: install / remove Vortex's hooks in Codex's hooks.json
+  codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
+  codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect')
 });

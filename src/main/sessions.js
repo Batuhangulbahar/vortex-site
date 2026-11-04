@@ -1,6 +1,7 @@
 'use strict';
 
-// Session state store fed by raw Claude Code hook bodies. Electron-free.
+// Session state store fed by raw Claude Code hook bodies (and Codex ones, normalized by
+// codex-events.js and tagged agent:'codex'). Electron-free.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -128,7 +129,8 @@ const INPUT_FIELDS = {
   PowerShell: ['command'],
   Read: ['file_path', 'path'],
   Write: ['file_path', 'path'],
-  Edit: ['file_path', 'path'],
+  // A Codex apply_patch arrives as an Edit carrying the whole patch, which is what gets approved.
+  Edit: ['patch', 'file_path', 'path'],
   MultiEdit: ['file_path', 'path'],
   NotebookEdit: ['notebook_path', 'file_path'],
   WebFetch: ['url'],
@@ -175,10 +177,16 @@ function errorText(event) {
 }
 
 const STATUS_ORDER = { waiting: 0, working: 1 };
+const AGENTS = ['claude', 'codex'];
+
+function agentOf(value) {
+  return AGENTS.includes(value) ? value : 'claude';
+}
 
 function copySession(s) {
   return {
     id: s.id,
+    agent: s.agent,
     project: s.project,
     cwd: s.cwd,
     status: s.status,
@@ -200,7 +208,8 @@ function loadHistory(file, max) {
   try {
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     if (!Array.isArray(data)) return [];
-    return data.filter((e) => e && typeof e === 'object').slice(0, max);
+    // Entries written before Codex support carry no agent: they were all Claude Code's.
+    return data.filter((e) => e && typeof e === 'object').slice(0, max).map((e) => ({ ...e, agent: agentOf(e.agent) }));
   } catch {
     return [];
   }
@@ -228,7 +237,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
 
   function signal(type, s) {
     const tool = (s.activity && s.activity.tool) || null;
-    emitter.emit('signal', { type, sessionId: s.id, project: s.project, tool });
+    emitter.emit('signal', { type, sessionId: s.id, project: s.project, tool, agent: s.agent });
   }
 
   function changed() {
@@ -263,6 +272,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     if (!s) {
       s = {
         id,
+        agent: agentOf(event.agent),
         project: '',
         cwd: '',
         status: 'idle',
@@ -302,6 +312,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     const entry = {
       id: `${s.id}:${startedAt}`,
       sessionId: s.id,
+      agent: s.agent,
       project: s.project,
       prompt: s.prompt,
       status,
@@ -412,6 +423,11 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
         break;
       case 'Stop':
         if (event.stop_hook_active) return false;
+        // Codex Interrupt (normalized to Stop): the turn was stopped, not finished.
+        if (event.interrupted === true) {
+          toIdle(s);
+          break;
+        }
         setLastMessage(s, event);
         s.activity = null;
         setStatus(s, 'done');
@@ -477,6 +493,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     const req = {
       id: crypto.randomBytes(8).toString('hex'),
       sessionId: s.id,
+      agent: s.agent,
       project: s.project,
       tool: str(body.tool_name) || null,
       kind: activity.kind,
@@ -570,6 +587,8 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
 
 module.exports = {
   createSessionStore,
+  agentOf,
+  AGENTS,
   toActivity,
   summarizeInput,
   describeInput,

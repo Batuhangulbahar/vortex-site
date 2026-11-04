@@ -435,6 +435,19 @@
                   </div>
                 </div>
 
+                <div class="setting setting--connection">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.codex">Codex</span>
+                    <span id="codexStatus" class="setting__hint conn"><span class="conn__dot"></span><span id="codexText"></span></span>
+                    <span id="codexNote" class="setting__hint setting__note" hidden></span>
+                    <span id="codexError" class="setting__error" hidden></span>
+                  </div>
+                  <div class="setting__actions">
+                    <button id="btnCodexUpdate" type="button" class="btn btn--small" data-i18n="settings.codexUpdate" hidden>Update</button>
+                    <button id="btnCodex" type="button" class="btn btn--small"></button>
+                  </div>
+                </div>
+
                 <div class="setting setting--muted">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.shortcut">Shortcut</span>

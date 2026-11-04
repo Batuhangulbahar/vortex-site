@@ -74,20 +74,27 @@ test('tray menu template is localized and reflects state', () => {
   const actions = new Proxy({}, { get: (_t, name) => (...args) => calls.push([name, ...args]) });
   const t = (lang, key) => `${lang}:${key}`;
 
-  const tpl = buildMenuTemplate({ lang: 'tr', visible: true, installed: false, language: 'tr' }, t, actions);
+  const tpl = buildMenuTemplate({ lang: 'tr', visible: true, installed: false, codexInstalled: false, language: 'tr' }, t, actions);
   const labels = tpl.filter((i) => i.label).map((i) => i.label);
-  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.connect', 'tr:tray.language', 'tr:tray.quit']);
+  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.connect', 'tr:tray.codexConnect',
+    'tr:tray.language', 'tr:tray.quit']);
   const langMenu = tpl.find((i) => i.submenu).submenu;
   assert.deepEqual(langMenu.map((i) => i.checked), [false, false, true]);
   assert.equal(langMenu[2].label, 'Türkçe');
   langMenu[0].click();
   tpl.find((i) => i.label === 'tr:tray.connect').click();
+  tpl.find((i) => i.label === 'tr:tray.codexConnect').click();
   tpl.find((i) => i.label === 'tr:tray.quit').click();
-  assert.deepEqual(calls, [['setLanguage', null], ['connect'], ['quit']]);
+  assert.deepEqual(calls, [['setLanguage', null], ['connect'], ['codexConnect'], ['quit']]);
 
-  const tpl2 = buildMenuTemplate({ lang: 'en', visible: false, installed: true, language: null }, t, actions);
+  const tpl2 = buildMenuTemplate({ lang: 'en', visible: false, installed: true, codexInstalled: true, language: null }, t, actions);
   assert.equal(tpl2[0].label, 'en:tray.show');
   assert.ok(tpl2.some((i) => i.label === 'en:tray.disconnect'));
+  // The Codex item sits right under the Claude Code one.
+  const i = tpl2.findIndex((x) => x.label === 'en:tray.disconnect');
+  assert.equal(tpl2[i + 1].label, 'en:tray.codexDisconnect');
+  tpl2[i + 1].click();
+  assert.deepEqual(calls.at(-1), ['codexDisconnect']);
   assert.equal(tpl2.find((i) => i.submenu).submenu[0].checked, true);
 });
 
@@ -95,7 +102,8 @@ test('tray keys exist in both locales when the locale files are present', (t) =>
   const en = path.join(ROOT, 'src', 'shared', 'locales', 'en.json');
   const tr = path.join(ROOT, 'src', 'shared', 'locales', 'tr.json');
   if (!fs.existsSync(en) || !fs.existsSync(tr)) return t.skip('locales not written yet');
-  const keys = ['tray.show', 'tray.hide', 'tray.expand', 'tray.settings', 'tray.connect', 'tray.disconnect', 'tray.language',
+  const keys = ['tray.show', 'tray.hide', 'tray.expand', 'tray.settings', 'tray.connect', 'tray.disconnect', 'tray.codexConnect',
+    'tray.codexDisconnect', 'agent.claude', 'agent.codex', 'tray.language',
     'tray.languageAuto', 'tray.quit', 'notify.doneTitle', 'notify.doneBody', 'notify.permissionTitle',
     'notify.permissionBody', 'notify.errorTitle', 'notify.errorBody'];
   for (const file of [en, tr]) {
@@ -110,6 +118,7 @@ const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume',
   'notificationOpen', 'notificationDismiss', 'notificationsClear', 'notificationsMarkRead', 'ytmSearch', 'ytmPlay',
   'ytmConnect', 'spotifyConnect', 'spotifyDisconnect', 'spotifySearch', 'spotifyPlay'];
 const DRAWER_BRIDGE = ['drawerAdd', 'drawerRemove', 'drawerClear', 'drawerOpen', 'drawerIcon', 'drawerStartDrag'];
+const CODEX_BRIDGE = ['codexConnect', 'codexDisconnect'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -151,7 +160,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -257,7 +266,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 27);
+  assert.equal(new Set(invokes).size, 29);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -306,4 +315,11 @@ test('committed assets exist and match their declared sizes', () => {
   }
   const ico = fs.readFileSync(path.join(ROOT, 'assets', 'icon.ico'));
   assert.equal(ico.readUInt16LE(2), 1);
+});
+
+test('preload Codex bridge invokes the Codex connect channels', async () => {
+  const { api, invoked } = loadPreload();
+  await api.codexConnect('ignored');
+  await api.codexDisconnect();
+  assert.deepEqual(invoked, [['vortex:codex-connect'], ['vortex:codex-disconnect']]);
 });

@@ -8,7 +8,7 @@ const electron = require('electron');
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 
 // Pure: builds a Menu template from the current view of the app.
-// view: { lang, visible, installed, language /* setting: null|'en'|'tr' */ }
+// view: { lang, visible, installed, codexInstalled, language /* setting: null|'en'|'tr' */ }
 // t: (lang, key, params) => string
 function buildMenuTemplate(view, t, actions) {
   const lang = view.lang;
@@ -22,6 +22,9 @@ function buildMenuTemplate(view, t, actions) {
     view.installed
       ? { label: tr('tray.disconnect'), click: () => actions.disconnect() }
       : { label: tr('tray.connect'), click: () => actions.connect() },
+    view.codexInstalled
+      ? { label: tr('tray.codexDisconnect'), click: () => actions.codexDisconnect() }
+      : { label: tr('tray.codexConnect'), click: () => actions.codexConnect() },
     {
       label: tr('tray.language'),
       submenu: [
@@ -52,7 +55,7 @@ function loadTrayImage() {
 }
 
 // getView(): see buildMenuTemplate. actions: toggleVisible, expand, openSettings,
-// connect, disconnect, setLanguage(setting), quit, click.
+// connect, disconnect, codexConnect, codexDisconnect, setLanguage(setting), quit, click.
 function createTray({ getView, t, actions }) {
   const { Tray, Menu } = electron;
   const tray = new Tray(loadTrayImage());

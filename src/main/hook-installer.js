@@ -3,13 +3,11 @@
 // Merges / removes Vortex HTTP hooks in Claude Code's settings.json without touching anything else.
 // Electron-free: require-able from plain Node.
 
-const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
+const { readSettings, serialize, writeAtomic, makeBackup, isPlainObject, MAX_BACKUPS } = require('./json-file');
 
 const HOOK_PATH = '/vortex-hook';
-const MAX_BACKUPS = 5;
 
 // Event name -> timeout (seconds). Order here is the order entries are appended.
 const EVENTS = [
@@ -46,10 +44,6 @@ function isVortexHook(hook) {
   return !!hook && typeof hook === 'object' && typeof hook.url === 'string' && hook.url.includes(HOOK_PATH);
 }
 
-function isPlainObject(v) {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
-}
-
 function buildGroup(event, timeout, port, token) {
   const group = {};
   if (!NO_MATCHER.has(event)) group.matcher = '';
@@ -60,74 +54,6 @@ function buildGroup(event, timeout, port, token) {
     timeout
   }];
   return group;
-}
-
-// Reads and parses the settings file. Returns null data when the file does not exist.
-function readSettings(file) {
-  let bytes;
-  try {
-    bytes = fs.readFileSync(file);
-  } catch (err) {
-    if (err.code === 'ENOENT') return { exists: false, raw: null, bytes: null, data: {}, format: defaultFormat() };
-    throw new Error(`Vortex: cannot read Claude Code settings at ${file}: ${err.message}`);
-  }
-  const raw = decodeUtf8(bytes, file);
-  const bom = raw.charCodeAt(0) === 0xfeff;
-  const text = bom ? raw.slice(1) : raw;
-  const format = {
-    bom,
-    eol: text.includes('\r\n') ? '\r\n' : '\n',
-    trailingNewline: /\r?\n$/.test(text)
-  };
-  if (text.trim() === '') return { exists: true, raw, bytes, data: {}, format: { ...format, trailingNewline: true } };
-  let data;
-  try {
-    data = JSON.parse(text);
-  } catch (err) {
-    throw new Error(`Vortex: Claude Code settings file is not valid JSON (${file}): ${err.message}. ` +
-      'Fix the file by hand; Vortex did not change it.');
-  }
-  if (!isPlainObject(data)) {
-    throw new Error(`Vortex: Claude Code settings file must contain a JSON object (${file}). Vortex did not change it.`);
-  }
-  validateHooksShape(data, file);
-  return { exists: true, raw, bytes, data, format };
-}
-
-// Strict UTF-8 only: a lenient decode would silently turn ANSI (e.g. cp1254) characters into U+FFFD
-// and the rewrite would destroy them. The BOM, if any, stays in the returned string.
-function decodeUtf8(bytes, file) {
-  if (bytes.length >= 2 && ((bytes[0] === 0xff && bytes[1] === 0xfe) || (bytes[0] === 0xfe && bytes[1] === 0xff))) {
-    throw new Error(`Vortex: Claude Code settings file is UTF-16 encoded (${file}). Save it as UTF-8; Vortex did not change it.`);
-  }
-  try {
-    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
-    throw new Error(`Vortex: Claude Code settings file is not valid UTF-8 (${file}). Save it as UTF-8; Vortex did not change it.`);
-  }
-}
-
-function defaultFormat() {
-  return { bom: false, eol: '\n', trailingNewline: true };
-}
-
-function validateHooksShape(data, file) {
-  if (data.hooks === undefined) return;
-  if (!isPlainObject(data.hooks)) {
-    throw new Error(`Vortex: "hooks" in ${file} is not an object. Vortex did not change the file.`);
-  }
-  for (const [event, groups] of Object.entries(data.hooks)) {
-    if (!Array.isArray(groups)) {
-      throw new Error(`Vortex: "hooks.${event}" in ${file} is not an array. Vortex did not change the file.`);
-    }
-  }
-}
-
-function serialize(data, format) {
-  let text = JSON.stringify(data, null, 2);
-  if (format.trailingNewline) text += '\n';
-  if (format.eol === '\r\n') text = text.replace(/\n/g, '\r\n');
-  return (format.bom ? '﻿' : '') + text;
 }
 
 // Removes every Vortex hook from the hooks object in place. Groups that end up with no hooks
@@ -148,87 +74,6 @@ function stripVortex(hooks) {
     if (touched.has(event)) hooks[event] = kept;
   }
   return touched;
-}
-
-function sleepSync(ms) {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-}
-
-function writeAtomic(file, text) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.vortex-tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
-  fs.writeFileSync(tmp, text, 'utf8');
-  // Windows can briefly refuse the rename while another process reads the file.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      fs.renameSync(tmp, file);
-      return;
-    } catch (err) {
-      if (attempt < 4 && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES')) {
-        sleepSync(40);
-        continue;
-      }
-      try { fs.unlinkSync(tmp); } catch (_) { /* ignore */ }
-      throw new Error(`Vortex: cannot write Claude Code settings at ${file}: ${err.message}`);
-    }
-  }
-}
-
-function toDate(now) {
-  const v = typeof now === 'function' ? now() : now;
-  if (v instanceof Date) return v;
-  if (typeof v === 'number') return new Date(v);
-  return new Date();
-}
-
-function pad(n) {
-  return String(n).padStart(2, '0');
-}
-
-function stamp(date) {
-  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
-    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
-}
-
-function backupPrefix(file) {
-  return `${path.basename(file)}.vortex-backup-`;
-}
-
-function listBackups(file) {
-  const dir = path.dirname(file);
-  const prefix = backupPrefix(file);
-  const re = /^\d{8}-\d{6}(-\d+)?$/;
-  let names;
-  try {
-    names = fs.readdirSync(dir);
-  } catch (_) {
-    return [];
-  }
-  return names
-    .filter((n) => n.startsWith(prefix) && re.test(n.slice(prefix.length)))
-    .sort(compareBackupNames)
-    .map((n) => path.join(dir, n));
-}
-
-// Sort oldest first: by timestamp, then by numeric collision suffix.
-function compareBackupNames(a, b) {
-  const pa = a.match(/(\d{8}-\d{6})(?:-(\d+))?$/);
-  const pb = b.match(/(\d{8}-\d{6})(?:-(\d+))?$/);
-  if (pa[1] !== pb[1]) return pa[1] < pb[1] ? -1 : 1;
-  return Number(pa[2] || 1) - Number(pb[2] || 1);
-}
-
-// `content` is the original file's bytes, so the backup is an exact copy.
-function makeBackup(file, content, now) {
-  const base = `${file}.vortex-backup-${stamp(toDate(now))}`;
-  let target = base;
-  for (let i = 2; fs.existsSync(target); i++) target = `${base}-${i}`;
-  fs.writeFileSync(target, content);
-  const all = listBackups(file);
-  for (const old of all.slice(0, Math.max(0, all.length - MAX_BACKUPS))) {
-    try { fs.unlinkSync(old); } catch (_) { /* best effort */ }
-  }
-  return target;
 }
 
 function validatePortToken(port, token) {

@@ -341,3 +341,100 @@ test('the real spotify module plugs into the callback route', async (t) => {
   assert.equal(res.status, 400);
   assert.match(res.headers['content-type'], /text\/html/);
 });
+
+// ---------- Codex route ----------
+
+const CODEX = '/vortex-hook/codex';
+const codexPerm = {
+  session_id: 'cx1', cwd: 'C:\\code\\beta', hook_event_name: 'PermissionRequest', turn_id: 'turn-1',
+  transcript_path: 'C:\\x.jsonl', permission_mode: 'default', tool_name: 'Bash',
+  tool_input: { command: 'git push origin main' }, tool_use_id: 'call_1'
+};
+
+test('health lists the hook routes', async (t) => {
+  const { server, port } = await setup();
+  t.after(() => server.stop());
+  const data = JSON.parse((await request(port, { method: 'GET', path: '/vortex-health' })).body);
+  assert.deepEqual(data.routes, ['claude', 'codex']);
+});
+
+test('/vortex-hook/codex: 401 on a bad token, empty 200 for status events tagged codex', async (t) => {
+  const { server, port, store } = await setup();
+  t.after(() => server.stop());
+  const body = { session_id: 'cx1', cwd: 'C:\\code\\beta', hook_event_name: 'UserPromptSubmit', prompt: 'hi', turn_id: 't' };
+  assert.equal((await request(port, { path: CODEX, body })).status, 401);
+  assert.equal((await request(port, { path: CODEX, body, headers: { 'X-Vortex-Token': 'nope' } })).status, 401);
+  assert.equal(store.getState().sessions.length, 0);
+  const res = await request(port, { path: CODEX, body, headers: auth });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  const s = store.getState().sessions[0];
+  assert.equal(s.agent, 'codex');
+  assert.equal(s.status, 'working');
+  // A Claude payload cannot claim to be Codex.
+  await request(port, { headers: auth, body: { session_id: 'cl1', hook_event_name: 'SessionStart', agent: 'codex' } });
+  assert.equal(store.getState().sessions.find((x) => x.id === 'cl1').agent, 'claude');
+});
+
+test('a Codex PermissionRequest is held and decide() answers with the exact JSON', async (t) => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const allowRes = request(port, { path: CODEX, headers: auth, body: codexPerm });
+  const req = await waitFor(() => store.getState().pending[0]);
+  assert.equal(req.agent, 'codex');
+  assert.equal(req.input, 'git push origin main');
+  assert.equal(server.decide(req.id, 'allow'), true);
+  assert.equal((await allowRes).body, '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}');
+
+  const denyRes = request(port, { path: CODEX, headers: auth, body: { ...codexPerm, tool_use_id: 'call_2' } });
+  const req2 = await waitFor(() => store.getState().pending[0]);
+  assert.equal(server.decide(req2.id, 'deny'), true);
+  assert.equal((await denyRes).body,
+    '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"Denied in Vortex"}}}');
+});
+
+test('Codex permission waits are capped at 50 s, Claude ones are not', async () => {
+  const waits = [];
+  const real = createSessionStore();
+  const store = {
+    handle: (b) => real.handle(b),
+    addPending: (b, waitMs) => {
+      waits.push([b.agent, waitMs]);
+      return real.addPending(b, waitMs);
+    },
+    resolvePending: (id, o) => real.resolvePending(id, o)
+  };
+  const server = createHookServer({ store, getConfig: () => ({ token: TOKEN, answerPermissions: true, permissionWaitSeconds: 120 }) });
+  const port = await server.start(0);
+  try {
+    const a = request(port, { path: CODEX, headers: auth, body: codexPerm });
+    const b = request(port, { headers: auth, body: permBody });
+    await waitFor(() => waits.length === 2);
+    assert.deepEqual(waits.sort(), [['claude', 120000], ['codex', 50000]]);
+    for (const p of real.getState().pending) server.decide(p.id, 'deny');
+    await Promise.all([a, b]);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('answerPermissions=false gives Codex an empty 200 at once', async (t) => {
+  const { server, port, store } = await setup({ answerPermissions: false, permissionWaitSeconds: 5 });
+  t.after(() => server.stop());
+  const started = Date.now();
+  const res = await request(port, { path: CODEX, headers: auth, body: codexPerm });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.ok(Date.now() - started < 150);
+  assert.equal(store.getState().pending.length, 0);
+});
+
+test('a Codex permission timeout sends an empty 200 and Codex shows its own prompt', async (t) => {
+  const { server, port, store } = await setup({ permissionWaitSeconds: 0.2 });
+  t.after(() => server.stop());
+  const res = await request(port, { path: CODEX, headers: auth, body: codexPerm });
+  assert.equal(res.status, 200);
+  assert.equal(res.body, '');
+  assert.equal(store.getState().pending.length, 0);
+  assert.equal(store.getState().sessions[0].status, 'waiting');
+});

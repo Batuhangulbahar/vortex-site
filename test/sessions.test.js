@@ -527,7 +527,7 @@ test('signals carry the tool of the current activity', () => {
   ev('UserPromptSubmit', { prompt: 'p' });
   ev('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'git push' }, tool_use_id: 't1' });
   const sig = signals.find((s) => s.type === 'permission');
-  assert.deepEqual(sig, { type: 'permission', sessionId: 's1', project: 'alpha', tool: 'Bash' });
+  assert.deepEqual(sig, { type: 'permission', sessionId: 's1', project: 'alpha', tool: 'Bash', agent: 'claude' });
   assert.equal(signals.find((s) => s.type === 'working').tool, null);
 });
 
@@ -566,4 +566,51 @@ test('addPending marks truncated and suspicious requests', () => {
   assert.equal(req.suspicious, true);
   assert.equal(req.truncated, false);
   assert.ok(store.getState().pending.every((p) => typeof p.truncated === 'boolean' && typeof p.suspicious === 'boolean'));
+});
+
+// ---------- agents (Claude Code and Codex) ----------
+
+test('sessions, pending requests, history and signals carry their agent', () => {
+  const { store, ev, session, signals } = setup();
+  ev('SessionStart', { source: 'startup' });
+  assert.equal(session().agent, 'claude');
+  store.handle({ session_id: 'c1', cwd: 'C:\\code\\beta', hook_event_name: 'SessionStart', agent: 'codex' });
+  store.handle({ session_id: 'c1', cwd: 'C:\\code\\beta', hook_event_name: 'UserPromptSubmit', prompt: 'p', agent: 'codex' });
+  assert.equal(session('c1').agent, 'codex');
+  const p = store.addPending({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: 'ls' }, agent: 'codex' });
+  assert.equal(p.agent, 'codex');
+  assert.equal(store.getState().pending[0].agent, 'codex');
+  assert.equal(signals.find((s) => s.type === 'permission').agent, 'codex');
+  store.resolvePending(p.id);
+  store.handle({ session_id: 'c1', hook_event_name: 'Stop', last_assistant_message: 'All done.', agent: 'codex' });
+  const h = store.getState().history[0];
+  assert.equal(h.agent, 'codex');
+  assert.equal(h.lastMessage, 'All done.');
+  // An unknown agent value is read as Claude.
+  store.handle({ session_id: 'x1', hook_event_name: 'SessionStart', agent: 'gemini' });
+  assert.equal(session('x1').agent, 'claude');
+});
+
+test('history entries written without an agent are read as Claude', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-hist-agent-'));
+  try {
+    const historyFile = path.join(dir, 'history.json');
+    fs.writeFileSync(historyFile, JSON.stringify([
+      { id: 'a:1', sessionId: 'a', project: 'old', prompt: 'p', status: 'done', startedAt: 1, endedAt: 2, toolCount: 0 },
+      { id: 'b:1', sessionId: 'b', project: 'new', prompt: 'p', status: 'done', startedAt: 1, endedAt: 2, toolCount: 0, agent: 'codex' }
+    ]));
+    const history = createSessionStore({ historyFile }).getState().history;
+    assert.deepEqual(history.map((h) => h.agent), ['claude', 'codex']);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an interrupted Stop makes the session idle without a done signal or history entry', () => {
+  const { store, ev, session, signals } = setup();
+  ev('UserPromptSubmit', { prompt: 'p', agent: 'codex' });
+  ev('Stop', { interrupted: true, last_assistant_message: null, agent: 'codex' });
+  assert.equal(session().status, 'idle');
+  assert.equal(signals.filter((s) => s.type === 'done').length, 0);
+  assert.equal(store.getState().history.length, 0);
 });

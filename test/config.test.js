@@ -23,6 +23,7 @@ test('creates defaults with a generated token and writes the file', () => {
   assert.equal(value.permissionWaitSeconds, 120);
   assert.equal(value.port, 47931);
   assert.equal(value.hooksInstalled, false);
+  assert.equal(value.codexHooksInstalled, false);
   assert.equal(value.launchAtLogin, false);
   assert.equal(value.shortcut, 'Control+Alt+V');
   assert.match(value.token, /^[0-9a-f]{48}$/);

@@ -50,6 +50,10 @@ if (SMOKE && !process.env.VORTEX_CLAUDE_SETTINGS) {
   // Smoke runs must never read or write the real ~/.claude/settings.json.
   process.env.VORTEX_CLAUDE_SETTINGS = path.join(app.getPath('userData'), 'claude-settings.smoke.json');
 }
+if (SMOKE) {
+  // Codex: never the real ~/.codex/hooks.json in smoke runs, whatever the environment says.
+  process.env.VORTEX_CODEX_HOOKS = path.join(app.getPath('userData'), 'codex-hooks.smoke.json');
+}
 
 app.setAppUserModelId('com.batu.vortex');
 
@@ -67,7 +71,13 @@ const ctx = {
   i18n: null,
   expanded: false,
   visible: true,
-  connection: { installed: false, upToDate: false, port: null, error: null },
+  connection: { installed: false, upToDate: false, port: null, error: null, codex: null },
+  // Codex: hooks.json installer, its last error, and the hook trust as Codex reports it
+  codexInstaller: null,
+  codexError: null,
+  codexTrust: 'unknown', // 'trusted' | 'untrusted' | 'modified' | 'managed' | 'unknown' | 'codex-missing'
+  codexTrustAt: 0,
+  codexTrustBusy: null,
   shortcut: null,
   shortcutError: null, // 'taken' | 'invalid' | null (the renderer localizes it)
   quitting: false,
@@ -109,6 +119,15 @@ function claudeSettingsPath() {
   return process.env.VORTEX_CLAUDE_SETTINGS || undefined;
 }
 
+function codexHooksPath() {
+  return ctx.codexInstaller ? ctx.codexInstaller.defaultHooksPath() : undefined;
+}
+
+// Holds the port and token for the Codex hook commands (curl -K), so hooks.json never has to.
+function codexCurlConfigPath() {
+  return path.join(app.getPath('userData'), 'codex-hook.curl');
+}
+
 // ---------- i18n (shared module + locale JSON, with a safe English fallback) ----------
 
 const SHELL_FALLBACK = {
@@ -121,11 +140,13 @@ const SHELL_FALLBACK = {
   'tray.language': 'Language',
   'tray.languageAuto': 'Auto',
   'tray.quit': 'Quit Vortex',
-  'notify.doneTitle': 'Done',
+  'agent.claude': 'Claude',
+  'agent.codex': 'Codex',
+  'notify.doneTitle': '{agent} is done',
   'notify.doneBody': '{project} finished.',
-  'notify.permissionTitle': 'Needs your OK',
+  'notify.permissionTitle': '{agent} needs your OK',
   'notify.permissionBody': '{project} wants to use {tool}.',
-  'notify.errorTitle': 'Something went wrong',
+  'notify.errorTitle': '{agent} hit a problem',
   'notify.errorBody': '{project} stopped with an error.'
 };
 
@@ -307,9 +328,20 @@ function expandIsland() {
   focusIsland();
 }
 
+function hasPendingPermission() {
+  try {
+    return Boolean(ctx.store && ctx.store.getState().pending.length);
+  } catch {
+    return false;
+  }
+}
+
 function toggleIsland() {
   if (ctx.expanded && ctx.visible) {
-    sendCommand('collapse');
+    // A permission card opened itself without taking focus: the shortcut gives the island focus
+    // (so the keyboard can answer) instead of closing it.
+    if (hasPendingPermission() && winAlive() && !ctx.win.isFocused()) focusIsland();
+    else sendCommand('collapse');
   } else {
     expandIsland();
   }
@@ -319,6 +351,7 @@ function openSettings() {
   showIsland();
   sendCommand('settings');
   focusIsland();
+  refreshCodexTrust();
 }
 
 // ---------- Notifications ----------
@@ -331,19 +364,20 @@ function notifyFor(sig) {
   if (!cfg.notifications) return;
   if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
   if (!Notification.isSupported()) return;
-  const project = sig.project || 'Claude Code';
+  const agent = t(sig.agent === 'codex' ? 'agent.codex' : 'agent.claude');
+  const project = sig.project || agent;
   let title;
   let body;
   if (sig.type === 'done') {
-    title = t('notify.doneTitle');
+    title = t('notify.doneTitle', { agent });
     body = t('notify.doneBody', { project });
   } else if (sig.type === 'error') {
-    title = t('notify.errorTitle');
+    title = t('notify.errorTitle', { agent });
     body = t('notify.errorBody', { project });
   } else {
     const pending = (buildState().pending || []).find((p) => p.sessionId === sig.sessionId);
-    title = t('notify.permissionTitle');
-    const tool = (pending && pending.tool) || sig.tool || 'Claude Code';
+    title = t('notify.permissionTitle', { agent });
+    const tool = (pending && pending.tool) || sig.tool || agent;
     body = t('notify.permissionBody', { project, tool });
   }
   try {
@@ -916,6 +950,7 @@ async function startServer() {
           ctx.hookError = `Could not update Claude Code hooks for port ${port}: ${errMessage(err)}`;
         }
       }
+      if (cfg.codexHooksInstalled && !SMOKE) writeCodexCurlConfig(port);
     }
   } catch (err) {
     ctx.serverError = `Hook server failed to start: ${errMessage(err)}`;
@@ -927,10 +962,11 @@ function serverPort() {
   return (ctx.server && ctx.server.port) || null;
 }
 
-async function refreshConnection(extraError = null) {
+async function refreshConnection(extraError = null, codexExtraError = null) {
   const cfg = ctx.config.get();
   const port = serverPort() || cfg.port;
   const next = { installed: false, upToDate: false, port, error: extraError || ctx.serverError || ctx.hookError || null };
+  next.codex = codexConnection(port, codexExtraError);
   try {
     const st = await ctx.installer.status({ settingsPath: claudeSettingsPath(), port, token: cfg.token });
     next.installed = Boolean(st && st.installed);
@@ -943,6 +979,113 @@ async function refreshConnection(extraError = null) {
   updateTray();
   scheduleBroadcast();
   return { ...next };
+}
+
+// ---------- Codex hooks ----------
+
+function codexConnection(port, extraError) {
+  const cfg = ctx.config.get();
+  const out = { installed: false, upToDate: false, trust: ctx.codexTrust, error: extraError || ctx.codexError || null };
+  if (!ctx.codexInstaller) return out;
+  try {
+    const st = ctx.codexInstaller.status({
+      hooksPath: codexHooksPath(), curlConfigPath: codexCurlConfigPath(), port, token: cfg.token
+    });
+    out.installed = Boolean(st.installed);
+    out.upToDate = Boolean(st.upToDate);
+    if (st.error) out.error = out.error || st.error;
+  } catch (err) {
+    out.error = out.error || errMessage(err);
+  }
+  return out;
+}
+
+function writeCodexCurlConfig(port) {
+  try {
+    ctx.codexInstaller.writeCurlConfig({ curlConfigPath: codexCurlConfigPath(), port, token: ctx.config.get().token });
+    ctx.codexError = null;
+  } catch (err) {
+    ctx.codexError = `Could not update the Codex hook connection: ${errMessage(err)}`;
+  }
+}
+
+// Asks Codex (hooks/list, no model call) whether the user trusted Vortex's hooks. Only after a
+// connect or when Settings opens, at most once a minute; never in smoke runs.
+function refreshCodexTrust({ force = false } = {}) {
+  if (SMOKE || !ctx.codexInstaller) return Promise.resolve(ctx.codexTrust);
+  if (ctx.codexTrustBusy) return ctx.codexTrustBusy;
+  if (!ctx.config.get().codexHooksInstalled && !(ctx.connection.codex && ctx.connection.codex.installed)) {
+    return Promise.resolve(ctx.codexTrust);
+  }
+  if (!force && Date.now() - ctx.codexTrustAt < 60 * 1000) return Promise.resolve(ctx.codexTrust);
+  ctx.codexTrustAt = Date.now();
+  const rpc = require('./codex-rpc');
+  ctx.codexTrustBusy = rpc.codexHookTrust({ hooksPath: codexHooksPath() })
+    .catch(() => 'unknown')
+    .then((trust) => {
+      ctx.codexTrust = trust;
+      ctx.codexTrustBusy = null;
+      if (ctx.connection.codex) ctx.connection = { ...ctx.connection, codex: { ...ctx.connection.codex, trust } };
+      scheduleBroadcast();
+      return trust;
+    });
+  return ctx.codexTrustBusy;
+}
+
+async function connectCodex() {
+  try {
+    const port = serverPort();
+    if (!port) throw new Error(ctx.serverError || 'Hook server is not running.');
+    ctx.codexInstaller.install({
+      hooksPath: codexHooksPath(), curlConfigPath: codexCurlConfigPath(), port, token: ctx.config.get().token
+    });
+    ctx.config.set({ codexHooksInstalled: true });
+    ctx.codexError = null;
+    const result = await refreshConnection();
+    refreshCodexTrust({ force: true });
+    return result;
+  } catch (err) {
+    const error = errMessage(err);
+    await refreshConnection(null, error);
+    return { error };
+  }
+}
+
+async function disconnectCodex() {
+  try {
+    ctx.codexInstaller.uninstall({ hooksPath: codexHooksPath(), curlConfigPath: codexCurlConfigPath() });
+    ctx.config.set({ codexHooksInstalled: false });
+    ctx.codexError = null;
+    ctx.codexTrust = 'unknown';
+    return await refreshConnection();
+  } catch (err) {
+    const error = errMessage(err);
+    await refreshConnection(null, error);
+    return { error };
+  }
+}
+
+// On startup: the curl config always gets the current port and token (no trust prompt). The hook
+// definitions themselves are rewritten only when they differ for another reason, and never when
+// that would move someone else's hook group (Codex would ask to trust that one again).
+async function healCodex() {
+  const cfg = ctx.config.get();
+  if (SMOKE || !serverPort() || !ctx.codexInstaller) return;
+  const codex = ctx.connection.codex || {};
+  const ours = cfg.codexHooksInstalled || (!process.env.VORTEX_DEV_DIR && codex.installed);
+  if (!ours || !codex.installed) return;
+  writeCodexCurlConfig(serverPort());
+  const opts = { hooksPath: codexHooksPath(), curlConfigPath: codexCurlConfigPath(), port: serverPort(), token: cfg.token };
+  try {
+    const st = ctx.codexInstaller.status(opts);
+    if (st.installed && !st.upToDate && !st.error && !ctx.codexInstaller.hasForeignAfterOurs(opts)) {
+      ctx.codexInstaller.install(opts);
+    }
+    if (!cfg.codexHooksInstalled) ctx.config.set({ codexHooksInstalled: true });
+  } catch (err) {
+    ctx.codexError = `Could not update Codex hooks: ${errMessage(err)}`;
+  }
+  await refreshConnection();
 }
 
 async function connectClaude() {
@@ -1128,6 +1271,8 @@ function registerIpc() {
   ipcMain.on('vortex:expanded', (event, on) => {
     if (!fromIsland(event)) return;
     ctx.expanded = Boolean(on);
+    // Until Codex reports the hooks as trusted, opening the island re-checks (rate-limited).
+    if (ctx.expanded && !['trusted', 'managed'].includes(ctx.codexTrust)) refreshCodexTrust();
     watchDrawer(ctx.expanded);
     scheduleBroadcast();
   });
@@ -1149,6 +1294,8 @@ function registerIpc() {
   ipcMain.handle('vortex:disconnect', (event) => (fromIsland(event) ? disconnectClaude() : { error: 'denied' }));
   registerIpcV2();
   registerIpcDrawer();
+  handleIsland('vortex:codex-connect', () => connectCodex());
+  handleIsland('vortex:codex-disconnect', () => disconnectCodex());
 }
 
 // ---------- IPC v0.2 ----------
@@ -1482,6 +1629,7 @@ function createAppTray() {
       lang: currentLang(),
       visible: ctx.visible,
       installed: ctx.connection.installed,
+      codexInstalled: Boolean(ctx.connection.codex && ctx.connection.codex.installed),
       language: ctx.config.get().language
     }),
     actions: {
@@ -1494,6 +1642,8 @@ function createAppTray() {
       openSettings,
       connect: () => connectClaude(),
       disconnect: () => disconnectClaude(),
+      codexConnect: () => connectCodex(),
+      codexDisconnect: () => disconnectCodex(),
       setLanguage: (language) => setSettings({ language }),
       quit: () => app.quit()
     }
@@ -1506,6 +1656,7 @@ async function start() {
   ctx.i18n = loadI18n();
   const { createConfig } = require('./config');
   ctx.installer = require('./hook-installer');
+  ctx.codexInstaller = require('./codex-installer');
   ctx.config = createConfig(app.getPath('userData'));
   try {
     // No blocking existence check at start; the first one runs off the main thread.
@@ -1515,7 +1666,7 @@ async function start() {
     console.warn('[vortex] file drawer unavailable:', errMessage(err));
   }
   if (SMOKE) {
-    ctx.config.set({ sound: false, notifications: false, hooksInstalled: false, launchAtLogin: false });
+    ctx.config.set({ sound: false, notifications: false, hooksInstalled: false, codexHooksInstalled: false, launchAtLogin: false });
   }
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
@@ -1530,6 +1681,7 @@ async function start() {
   await startServer();
   await refreshConnection();
   await healHooks();
+  await healCodex();
   startServices(); // after the server: Spotify's redirect URI needs its port
 
   ctx.timers.push(
@@ -1703,14 +1855,14 @@ function feed(event) {
   ctx.store.handle({ transcript_path: '', permission_mode: 'default', ...event });
 }
 
-function postHook(body) {
+function postHook(body, hookPath = '/vortex-hook') {
   return new Promise((resolve) => {
     const data = JSON.stringify(body);
     const req = http.request(
       {
         host: '127.0.0.1',
         port: serverPort(),
-        path: '/vortex-hook',
+        path: hookPath,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -2219,6 +2371,96 @@ async function smokeV2(lang, written) {
   await setView('compact');
 }
 
+// ---------- Smoke: Codex scenes ----------
+
+const CODEX_SCENE = {
+  en: { promptClaude: 'Add a dark mode toggle to the settings page', promptCodex: 'Release the preview build to staging' },
+  tr: { promptClaude: 'Ayarlar sayfasına karanlık mod anahtarı ekle', promptCodex: 'Önizleme sürümünü test ortamına yayınla' }
+};
+
+// One working Claude Code session and one Codex session waiting on a Bash approval (badges on both
+// cards), then the same Codex approval sent through the real hook server on /vortex-hook/codex.
+async function smokeCodex(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  const { normalizeCodexEvent } = require('./codex-events');
+  const text = CODEX_SCENE[lang];
+  const A = `smoke-claude-${lang}`;
+  const C = `smoke-codex-${lang}`;
+  const cwdA = 'C:\\dev\\vortex-demo';
+  const cwdC = 'C:\\dev\\web-shop';
+  const codex = (event) => ctx.store.handle(normalizeCodexEvent({ session_id: C, cwd: cwdC, turn_id: 'turn-1', ...event }));
+  const claude = (event) => feed({ session_id: A, cwd: cwdA, agent: 'claude', ...event });
+
+  claude({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-5-5' });
+  claude({ hook_event_name: 'UserPromptSubmit', prompt: text.promptClaude });
+  const editInput = { file_path: `${cwdA}\\src\\settings.js`, old_string: 'theme', new_string: 'theme, darkMode' };
+  claude({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: editInput, tool_use_id: 'a1' });
+
+  codex({ hook_event_name: 'SessionStart', source: 'startup', model: 'gpt-6.1-sol' });
+  codex({ hook_event_name: 'UserPromptSubmit', prompt: text.promptCodex });
+  codex({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_use_id: 'c1' });
+  codex({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'npm run build' }, tool_use_id: 'c1' });
+  const deploy = { command: 'npm run deploy -- --env staging' };
+  codex({ hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: deploy, tool_use_id: 'c2' });
+
+  await setView('compact');
+  sendStateNow();
+  await delay(SETTLE_MS);
+  const pill = await testHook("(() => { const n = document.getElementById('pillTitle'); const m = document.getElementById('pillSub'); return (n ? n.textContent : '') + ' | ' + (m ? m.textContent : ''); })()");
+  console.log(`[vortex-smoke] codex pill (${lang}): ${JSON.stringify(pill)}`);
+  if (typeof pill !== 'string' || !pill.includes('Codex · web-shop')) throw new Error(`pill does not name the agent: ${JSON.stringify(pill)}`);
+
+  await setView('expanded');
+  await smokeTab('claude');
+  await capture('codex-cards', lang, written);
+  await setView('compact');
+
+  // The approval itself, through the real hook server on the Codex route.
+  const permission = {
+    hook_event_name: 'PermissionRequest', session_id: C, cwd: cwdC, turn_id: 'turn-1',
+    transcript_path: '', permission_mode: 'default', tool_name: 'Bash', tool_input: deploy, tool_use_id: 'c2'
+  };
+  const reply = postHook(permission, '/vortex-hook/codex');
+  const pending = await waitForPending(C, 3000);
+  if (!pending) throw new Error('the Codex route did not create a pending request');
+  if (pending.agent !== 'codex') throw new Error(`pending request agent is ${pending.agent}`);
+  await setView('expanded');
+  await smokeTab('claude');
+  await capture('codex-permission', lang, written);
+  ctx.server.decide(pending.id, 'allow');
+  const answer = await withTimeout(reply, 5000, 'Codex permission reply');
+  const want = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}';
+  if (!answer || answer.body !== want) throw new Error(`unexpected Codex decision body: ${JSON.stringify(answer)}`);
+  await setView('compact');
+
+  // Connect and disconnect Codex against the smoke copy of hooks.json (VORTEX_CODEX_HOOKS points
+  // into the temporary data folder). VORTEX_SMOKE_EXTRA also captures the connected Settings row
+  // (not one of the counted scenes).
+  const connected = await connectCodex();
+  if (!connected || connected.error || !connected.codex || !connected.codex.installed || !connected.codex.upToDate) {
+    throw new Error(`Codex connect failed in smoke: ${JSON.stringify(connected)}`);
+  }
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await setView('settings');
+    await smokeScrollSettings('codex');
+    await captureSizes('extra-settings-codex-connected', lang, []);
+    // History rows with both agent badges.
+    codex({ hook_event_name: 'Stop', last_assistant_message: 'Deployed to staging.' });
+    codex({ hook_event_name: 'SessionEnd', reason: 'exit' });
+    claude({ hook_event_name: 'Stop', last_assistant_message: 'Done.' });
+    claude({ hook_event_name: 'SessionEnd', reason: 'other' });
+    await setView('expanded');
+    await smokeTab('claude');
+    await captureSizes('extra-history', lang, []);
+    await setView('compact');
+  }
+  const gone = await disconnectCodex();
+  if (!gone || gone.error || gone.codex.installed) throw new Error(`Codex disconnect failed in smoke: ${JSON.stringify(gone)}`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -2236,9 +2478,11 @@ async function runSmoke() {
   for (const lang of SMOKE_LANGS) {
     await smokeLanguage(lang, written);
     await smokeV2(lang, written);
+    await smokeCodex(lang, written);
   }
-  // 37 scenes per language (7 of them the v0.5 pill date shots), 12 also in the Large size.
-  const expected = (37 + 12) * SMOKE_LANGS.length;
+  // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, and the
+  // 2 Codex scenes.
+  const expected = (37 + 12 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

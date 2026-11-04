@@ -1835,6 +1835,7 @@ button { font: inherit; color: inherit; }
   --c-alert: #b9504a; /* filled badges with white text (>= 4.5:1) */
   --c-violet: #b3a8e6;
   --c-claude: #d39a82;
+  --c-codex: #9fc3c9;
   --c-amber: #e2b268;
   --c-green: #82c79c;
   --c-red: #e5877e;
@@ -3975,3 +3976,27 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
   .tabs__tab:active, .segmented button:active, .snav__item:active, .pill:active { transform: none; }
   .island.is-expanded .pill { transform: none; }
 }
+
+/* ===== Codex ===== */
+/* Agent badge (Claude / Codex) on session, permission and history rows. */
+.agent-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--agent-c);
+  background: color-mix(in srgb, var(--agent-c) 13%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--agent-c) 28%, transparent);
+}
+.agent-chip--claude { --agent-c: var(--c-claude, #d39a82); }
+.agent-chip--codex { --agent-c: var(--c-codex, #9fc3c9); }
+.history__top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.history__top .history__project { min-width: 0; }
+.history__top .agent-chip { font-size: 10px; line-height: 14px; padding: 0 5px; }
+/* The one-time "approve Vortex in Codex" note under the Codex connection row. */
+.setting__note { display: block; margin-top: 2px; color: var(--dim); }
+/* Under a permission card the one-line session rows keep the dot (status), name and agent badge. */
+.view--main.has-perm .card--session .status-chip { display: none; }

@@ -14,9 +14,10 @@ npm start
 Masaüstündeki **Vortex** kısayolu da aynı işi yapar.
 
 - **Çift tık**: adayı açar ya da kapatır. Üzerine gelmek açmaz.
-- **Ctrl+Alt+V**: adayı açar ya da kapatır.
+- **Ctrl+Alt+V**: adayı açar ya da kapatır. Bir izin isteği bekliyorsa ve ada kendiliğinden açıldıysa, kapatmak yerine adaya odaklanır.
 - **Esc** ya da adanın dışına tıklamak: kapatır.
 - **Claude Code'u bağla**: Ayarlar'da (dişli simgesi) ya da boş ekranda. `~/.claude/settings.json` dosyasına Vortex bağlantılarını ekler. Önce bir yedek alır, başka uygulamaların bağlantılarına dokunmaz. **Bağlantıyı kes** yalnız Vortex'in eklediklerini siler.
+- **Codex'i bağla**: Ayarlar'da ya da tepsi menüsünde. `~/.codex/hooks.json` dosyasına, Windows'un kendi `curl.exe`'sini çalıştıran Vortex kancalarını her olayın en sonuna ekler (yedek alır, başkalarının kancalarına dokunmaz). Port ve anahtar bu dosyada değil, Vortex veri klasöründeki `codex-hook.curl` dosyasında durur; port değişince Codex yeniden onay istemez. Codex kancaları ancak bir kez onaylandıktan sonra çalıştırır: Codex CLI'da `/hooks` ya da Codex uygulamasında Ayarlar › Hooks. Codex izin istekleri de adada **İzin ver / Reddet** ile yanıtlanır (Vortex en çok 50 sn bekler, sonra Codex kendi sorusunu gösterir).
 
 ## Geliştirme / Development
 

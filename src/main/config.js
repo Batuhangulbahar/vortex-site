@@ -27,6 +27,7 @@ function defaultConfig() {
     port: 47931,
     token: generateToken(),
     hooksInstalled: false,
+    codexHooksInstalled: false, // Codex: set by connect / disconnect, never from the renderer
     launchAtLogin: false,
     shortcut: 'Control+Alt+V',
     // v0.2

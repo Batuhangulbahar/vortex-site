@@ -340,3 +340,19 @@ test('preload limits bridge: status-line connect (allowNew only when exactly tru
     ['vortex:usage-refresh']
   ]);
 });
+
+test('limits: the Limits tab has its top-strip title in both locales and sits after Agents in the dock', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['head.usageA', 'head.usageB', 'tab.usage']) {
+      assert.equal(typeof dict[key], 'string', `${lang}.json missing ${key}`);
+      assert.ok(dict[key].trim(), `${lang}.json empty ${key}`);
+    }
+  }
+  const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'drawer']);
+  assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
+});

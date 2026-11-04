@@ -1,6 +1,7 @@
 'use strict';
 // Synthesized chimes (WebAudio, no audio files).
-// done = two rising notes, permission = soft double ping, error = low falling tone.
+// done = two rising notes, permission = soft double ping, error = low falling tone,
+// limit1..3 = usage limit warnings (one soft note, two rising notes, three falling notes).
 
 (function () {
   let ctx = null;
@@ -64,6 +65,19 @@
     },
     error(t) {
       note(220, t, 0.5, { type: 'triangle', peak: 0.5, glideTo: 164.8, partial: false });
+    },
+    // limits: the first warning is a single soft note; each later level adds urgency.
+    limit1(t) {
+      note(660, t, 0.14, { peak: 0.4, partial: false });
+    },
+    limit2(t) {
+      note(660, t, 0.16, { peak: 0.45, partial: false });
+      note(784, t + 0.15, 0.24, { peak: 0.45, partial: false });
+    },
+    limit3(t) {
+      note(880, t, 0.16, { type: 'triangle', peak: 0.5, partial: false });
+      note(740, t + 0.15, 0.16, { type: 'triangle', peak: 0.5, partial: false });
+      note(587, t + 0.3, 0.32, { type: 'triangle', peak: 0.5, partial: false });
     }
   };
 

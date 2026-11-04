@@ -1338,17 +1338,10 @@ function windowLabel(kind, windowMins) {
   return t('limits.window.days', { n: Math.max(1, Math.round((Number(windowMins) || 1440) / 1440)) });
 }
 
-// "16:40" within a day, else "Wed 16:40" / "Çar 16:40".
+// "16:40" within a day, "Wed 16:40" / "Çar 16:40" within six days, else "22 Nov 14:32": the same
+// text the Limits page shows.
 function resetTimeText(resetsAt) {
-  const d = new Date(resetsAt);
-  const hm = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  if (resetsAt - Date.now() < 24 * 60 * 60 * 1000) return hm;
-  try {
-    const day = new Intl.DateTimeFormat(currentLang() === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'short' }).format(d);
-    return `${day.replace(/\.$/, '')} ${hm}`;
-  } catch {
-    return hm;
-  }
+  return require('../shared/limits-format').clockText(resetsAt, Date.now(), currentLang());
 }
 
 // A warning the engine decided to deliver: the renderer plays its sound and draws the attention
@@ -2494,8 +2487,9 @@ function smokeBaseline(lang) {
     ytmusic: 'connected',
     spotify: { configured: true, connected: true, user: 'Batu', error: null },
     art: null,
-    // limits: fake usage, judged by the fixed smoke clock
-    usage: smokeUsage(),
+    // limits: fake usage below the first warning, judged by the fixed smoke clock (the limits
+    // scenes swap in their own numbers)
+    usage: smokeUsage('quiet'),
     now: SMOKE_NOW
   };
 }
@@ -2825,14 +2819,17 @@ async function smokeCodex(lang, written) {
 
 // ---------- Smoke: limits backend (no screenshots) ----------
 
-// The fake limits every later scene starts from: Claude 5-hour 64 % and weekly 31 %, Codex on the
-// free plan with one 30-day window at 8 %, all fresh at SMOKE_NOW.
-function smokeUsage() {
+// Fake limits, all judged at SMOKE_NOW. The default: Claude 5-hour 64 % and weekly 31 %, Codex on
+// the free plan with one 30-day window at 8 %, all fresh. Variants: 'quiet' (5-hour at 24 %, below
+// every warning; the baseline of the other scenes), 'alert' (5-hour at 80 %), 'sleep' (5-hour at
+// 92 %, so Lumo sleeps) and 'stale' (Claude last heard from 42 min ago, Codex signed out).
+function smokeUsage(variant) {
   const H = 60 * 60 * 1000;
-  return {
+  const five = { quiet: 24, alert: 80, sleep: 92 }[variant] || 64;
+  const usage = {
     claude: {
       agent: 'claude', source: 'statusline', status: 'ok', plan: null, blocked: false,
-      fiveHour: { kind: 'fiveHour', usedPct: 64, resetsAt: SMOKE_NOW + 2 * H + 18 * 60 * 1000, windowMins: 300 },
+      fiveHour: { kind: 'fiveHour', usedPct: five, resetsAt: SMOKE_NOW + 2 * H + 18 * 60 * 1000, windowMins: 300 },
       weekly: { kind: 'weekly', usedPct: 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 },
       other: [], updatedAt: SMOKE_NOW - 60 * 1000, checkedAt: SMOKE_NOW - 3000
     },
@@ -2843,6 +2840,15 @@ function smokeUsage() {
       updatedAt: SMOKE_NOW - 4 * 60 * 1000, checkedAt: SMOKE_NOW - 4 * 60 * 1000
     }
   };
+  if (variant === 'stale') {
+    usage.claude.updatedAt = SMOKE_NOW - 42 * 60 * 1000;
+    usage.claude.checkedAt = usage.claude.updatedAt;
+    usage.codex = {
+      agent: 'codex', source: 'app-server', status: 'not-logged-in', plan: null, blocked: false,
+      fiveHour: null, weekly: null, other: [], updatedAt: null, checkedAt: SMOKE_NOW - 2 * 60 * 1000
+    };
+  }
+  return usage;
 }
 
 function runShell(file, args, input, ms = 10000) {
@@ -2926,6 +2932,179 @@ async function smokeLimits(lang) {
   runLimits();
 }
 
+// ---------- Smoke: limits UI ----------
+
+// A Claude Code session with status-line extras (context, time, cost) for the Agents tab, and one that
+// finished with a Markdown reply (the last message preview).
+const LIMITS_SCENE = {
+  en: {
+    prompt: 'Refactor the settings store',
+    done: '## Summary\n- Moved the store to `settings-store.js`\n- **All 58 tests pass**, and the old cache is gone.\n\nNext: wire the new store into the tray.'
+  },
+  tr: {
+    prompt: 'Ayar deposunu yeniden düzenle',
+    done: '## Özet\n- Depo `settings-store.js` dosyasına taşındı\n- **58 testin hepsi geçti**, eski önbellek kaldırıldı.\n\nSıradaki: yeni depoyu tepsiye bağla.'
+  }
+};
+
+// Seven captures: the Limits page fresh and stale, the pill badge at 64 % and at 92 % (Lumo asleep),
+// a limit warning on the pill at 80 %, the Limits page with the sleep banner and Settings > Limits.
+// Fake numbers only; the warning reaches the renderer the way main delivers a real one.
+async function smokeLimitsUi(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.usage = smokeUsage();
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+
+  // The dock must hold all six tabs in the Classic size.
+  await setView('expanded');
+  await smokeTab('usage');
+  const dock = await testHook(`(() => {
+    const bar = document.getElementById('tabBar');
+    const tabs = [...bar.querySelectorAll('[data-tab]')];
+    const r = bar.getBoundingClientRect();
+    const cut = tabs.filter((b) => { const x = b.getBoundingClientRect(); return x.width < 20 || x.left < r.left - 1 || x.right > r.right + 1; }).length;
+    const vol = document.getElementById('btnVolume').getBoundingClientRect();
+    const last = tabs[tabs.length - 1].getBoundingClientRect();
+    return JSON.stringify({ tabs: tabs.length, cut, overflow: bar.scrollWidth > bar.clientWidth + 1, overlap: last.right > vol.left, size: document.getElementById('island').dataset.size });
+  })()`);
+  console.log(`[vortex-smoke] dock (${lang}): ${dock}`);
+  const d = JSON.parse(dock);
+  if (d.tabs !== 6 || d.cut || d.overflow || d.overlap || d.size !== 'classic') throw new Error(`the Classic dock does not fit six tabs: ${dock}`);
+  await capture('usage-limits', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    setSettings({ islandSize: 'large' });
+    await capture('extra-usage-limits-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+  }
+
+  ctx.fake.usage = smokeUsage('stale');
+  await capture('usage-stale', lang, written);
+
+  await setView('compact');
+  ctx.fake.usage = smokeUsage();
+  await capture('pill-pct-64', lang, written);
+  ctx.fake.usage = smokeUsage('sleep');
+  await capture('pill-pct-92', lang, written);
+
+  const alert = smokeUsage('alert');
+  ctx.fake.usage = alert;
+  sendStateNow();
+  const five = alert.claude.fiveHour;
+  signalRenderer({ type: 'limit', level: 2, agent: 'claude', kind: five.kind, windowMins: five.windowMins, usedPct: five.usedPct, resetsAt: five.resetsAt });
+  await delay(60);
+  const mode = await testHook('window.__vortexTest.getMode()');
+  if (mode !== 'limit') throw new Error(`the warning did not put the pill in limit mode (${JSON.stringify(mode)})`);
+  await capture('limit-alert', lang, written);
+  await smokeTestHook('clearLimit');
+
+  // Session cards with the status-line extras and a finished agent's preview on the Agents tab
+  // (VORTEX_SMOKE_EXTRA captures it; not one of the counted scenes).
+  ctx.fake.usage = smokeUsage('sleep');
+  const text = LIMITS_SCENE[lang];
+  const sid = `smoke-extras-${lang}`;
+  const done = `smoke-done-${lang}`;
+  const cwdA = 'C:\\dev\\vortex-demo';
+  const cwdB = 'C:\\dev\\api-server';
+  feed({ hook_event_name: 'SessionStart', session_id: sid, cwd: cwdA, source: 'startup' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: cwdA, prompt: text.prompt });
+  feed({ hook_event_name: 'PreToolUse', session_id: sid, cwd: cwdA, tool_name: 'Read', tool_input: { file_path: `${cwdA}\\src\\settings.js` }, tool_use_id: 'x1' });
+  ctx.store.setExtras(sid, { contextPct: 83.4, costUsd: 1.8, durationMs: 42 * 60 * 1000 });
+  feed({ hook_event_name: 'SessionStart', session_id: done, cwd: cwdB, source: 'startup' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: done, cwd: cwdB, prompt: text.prompt });
+  feed({ hook_event_name: 'Stop', session_id: done, cwd: cwdB, last_assistant_message: text.done });
+  ctx.store.setExtras(done, { contextPct: 37, costUsd: 0.42, durationMs: 9 * 60 * 1000 });
+  sendStateNow();
+  const extras = buildState().sessions.find((x) => x.id === sid);
+  if (!extras || extras.contextPct !== 83.4 || extras.costUsd !== 1.8) throw new Error(`session extras missing: ${JSON.stringify(extras)}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await setView('expanded');
+    await smokeTab('claude');
+    await captureSizes('extra-card-extras', lang, []);
+    await setView('compact');
+    await capture('extra-pill-pct-working', lang, []);
+  }
+  feed({ hook_event_name: 'SessionEnd', session_id: sid });
+  feed({ hook_event_name: 'SessionEnd', session_id: done });
+  sendStateNow();
+
+  await setView('expanded');
+  await smokeTab('usage');
+  await capture('lumo-sleeping', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    setSettings({ islandSize: 'large' });
+    await capture('extra-lumo-sleeping-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+  }
+  await setView('compact');
+
+  ctx.fake.usage = smokeUsage();
+  await setView('settings');
+  await smokeScrollSettings('limits');
+  await capture('settings-limits', lang, written);
+  await smokeLimitControls(lang);
+  await setView('compact');
+  ctx.fake.usage = smokeUsage('quiet');
+  sendStateNow();
+}
+
+async function waitFor(label, check, ms = 3000) {
+  const until = Date.now() + ms;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > until) throw new Error(`${label}: timed out`);
+    await delay(40);
+  }
+}
+
+// Settings > Limits driven through the real controls (no screenshots): a threshold step that would
+// break the ascending order is refused and nothing reaches the config; a valid step is saved. Then
+// the Claude limits button against the smoke copy of settings.json without a status line: the offer
+// appears, "Add it" installs with allowNew, and disconnecting gives the file back byte-identical.
+async function smokeLimitControls(lang) {
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const shown = (selector) => testHook(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); return Boolean(n && !n.hidden && n.offsetParent); })()`);
+
+  setSettings({ limitThresholds: [60, 65, 90] });
+  sendStateNow();
+  await delay(120);
+  if (!(await click('[data-stepper="threshold0"] .stepper__btn[data-step="5"]'))) throw new Error('threshold + button missing');
+  await waitFor('threshold error', () => shown('.setting[data-threshold="0"] .setting__error'));
+  if (JSON.stringify(ctx.config.get().limitThresholds) !== '[60,65,90]') throw new Error(`a refused step reached the config: ${JSON.stringify(ctx.config.get().limitThresholds)}`);
+  await click('[data-stepper="threshold0"] .stepper__btn[data-step="-5"]');
+  await waitFor('threshold saved', () => JSON.stringify(ctx.config.get().limitThresholds) === '[55,65,90]');
+  if (await shown('.setting[data-threshold="0"] .setting__error')) throw new Error('the threshold error stayed after a valid step');
+  setSettings({ limitThresholds: [60, 80, 90] });
+  sendStateNow();
+
+  const settingsPath = process.env.VORTEX_CLAUDE_SETTINGS;
+  const userData = path.resolve(app.getPath('userData'));
+  if (!settingsPath || !path.resolve(settingsPath).startsWith(userData + path.sep)) {
+    console.warn('[vortex-smoke] VORTEX_CLAUDE_SETTINGS is outside the smoke folder; the Claude limits button check is skipped');
+    return;
+  }
+  const bare = JSON.stringify({ model: 'opus', theme: 'dark' }, null, 2) + '\n';
+  fs.writeFileSync(settingsPath, bare);
+  await refreshConnection();
+  sendStateNow();
+  await delay(120);
+  await smokeScrollSettings('claudeLimits');
+  if (!(await click('#btnSl'))) throw new Error('Claude limits button missing');
+  await waitFor('status line offer', () => shown('#slNew'));
+  if (fs.readFileSync(settingsPath, 'utf8') !== bare) throw new Error('settings.json changed before the offer was accepted');
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-settings-limits-offer', lang, []);
+  await click('#btnSlAdd');
+  await waitFor('status line added', () => ctx.config.get().statuslineTapInstalled && JSON.parse(fs.readFileSync(settingsPath, 'utf8')).statusLine);
+  await waitFor('connected row', () => testHook("(() => document.getElementById('slStatus').classList.contains('is-ok'))()"));
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-settings-limits-connected', lang, []);
+  await click('#btnSl');
+  await waitFor('status line removed', () => !ctx.config.get().statuslineTapInstalled && fs.readFileSync(settingsPath, 'utf8') === bare);
+  console.log(`[vortex-smoke] limits settings (${lang}): threshold order kept, status line offer added and removed byte-identical`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -2945,10 +3124,11 @@ async function runSmoke() {
     await smokeV2(lang, written);
     await smokeCodex(lang, written);
     await smokeLimits(lang);
+    await smokeLimitsUi(lang, written);
   }
-  // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, and the
-  // 2 Codex scenes.
-  const expected = (37 + 12 + 2) * SMOKE_LANGS.length;
+  // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
+  // 2 Codex scenes and the 7 limits scenes.
+  const expected = (37 + 12 + 2 + 7) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

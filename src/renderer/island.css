@@ -4000,3 +4000,260 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 .setting__note { display: block; margin-top: 2px; color: var(--dim); }
 /* Under a permission card the one-line session rows keep the dot (status), name and agent badge. */
 .view--main.has-perm .card--session .status-chip { display: none; }
+/* ===== Limits ===== */
+/* Warning level colours (the Calm palette). Colour only ever marks a level on small things: a dot,
+   a 1.5 px ring, a thin bar, a number. Below the first threshold everything stays neutral. */
+:root {
+  --c-lim-1: #dcc583;
+  --c-lim-2: #e2a067;
+  --c-lim-3: #e5877e;
+  --lim-neutral: rgba(255, 255, 255, 0.6);
+}
+
+/* ---------- Pill: the "64%" badge ---------- */
+.pill__pct {
+  --lvl: var(--c-lim-1);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  height: 20px;
+  padding: 0 7px 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  font-size: 11.5px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  animation: mode-in 240ms var(--ease-out);
+}
+.pill__pct b { font-weight: 650; }
+.pill__pct-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--lvl); }
+.pill__pct[data-level="2"] { --lvl: var(--c-lim-2); }
+.pill__pct[data-level="3"] { --lvl: var(--c-lim-3); }
+.no-anim .pill__pct { animation: none !important; }
+
+/* ---------- Pill: limit warning mode ---------- */
+.island[data-mode="limit"] .pill__text { display: flex; }
+.island[data-alert] { --lvl: var(--c-lim-1); }
+.island[data-alert="2"] { --lvl: var(--c-lim-2); }
+.island[data-alert="3"] { --lvl: var(--c-lim-3); }
+/* A 1.5 px ring in the level colour that pulses three times, then stays thin until the warning ends. */
+.island[data-mode="limit"] .pill__ring { background: var(--lvl); animation: lim-ring 900ms ease-in-out 3; }
+.island[data-mode="limit"] .pill__face {
+  inset: 0 1.5px 1.5px;
+  border-radius: 0 0 calc(var(--r) - 1.5px) calc(var(--r) - 1.5px);
+}
+.island[data-mode="limit"] .pill::after { animation: lim-glow 900ms ease-in-out 3 !important; }
+.island[data-mode="limit"] .pill__body::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-left: 2px;
+  border-radius: 50%;
+  background: var(--lvl);
+}
+@keyframes lim-ring { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes lim-glow {
+  0%, 100% { box-shadow: 0 3px 14px rgba(0, 0, 0, 0.28); }
+  50% { box-shadow: 0 0 0 2px color-mix(in srgb, var(--lvl) 30%, transparent), 0 3px 14px rgba(0, 0, 0, 0.28); }
+}
+.no-anim .island[data-mode="limit"] .pill__ring,
+.no-anim .island[data-mode="limit"] .pill::after { animation: none !important; }
+
+/* ---------- Pill: Lumo asleep, its wake time in the date's place ---------- */
+.island[data-mode="idle"] .pill__date.is-sleep { color: var(--dim); font-size: 12.5px; font-weight: 500; }
+
+/* ---------- Lumo: sleeping ---------- */
+.lumo--sleeping { --lumo-core: #9da3c2; --lumo-edge: #5c6290; --lumo-glow: #7880ad; }
+.lumo__zz { opacity: 0; }
+.lumo__z { fill: #c9cee8; font: 700 10px var(--font); }
+.lumo__z--b { font-size: 8px; }
+.lumo--sleeping .lumo__zz { opacity: 1; }
+.lumo--sleeping .lumo__eyes { transform: scaleY(0.15); }
+.lumo--sleeping .lumo__blink { animation: none; }
+.lumo--sleeping .lumo__mouth--soft { opacity: 1; }
+.lumo--sleeping .lumo__halo { opacity: 0.45; animation: none; }
+.lumo--sleeping .lumo__flame { opacity: 0.7; animation-duration: 4s; }
+.lumo--sleeping .lumo__rig { animation: lumo-breathe 4s ease-in-out infinite; }
+.lumo--sleeping .lumo__z { animation: lumo-z 3s ease-out infinite; }
+.lumo--sleeping .lumo__z--b { animation-delay: 1.5s; }
+/* The resting pill pauses the idle motion; a sleeping Lumo keeps breathing. */
+.island .pill .lumo--sleeping .lumo__rig,
+.island .pill .lumo--sleeping .lumo__z { animation-play-state: running; }
+@keyframes lumo-breathe { 0%, 100% { transform: scale(0.97); } 50% { transform: scale(1); } }
+@keyframes lumo-z {
+  0% { opacity: 0; transform: translate(0, 2px); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate(1.5px, -5px); }
+}
+/* Screenshots and reduced motion: a still closed-eyes pose with both "z"s. */
+.no-anim .lumo--sleeping .lumo__rig,
+.no-anim .lumo--sleeping .lumo__z,
+.no-anim .lumo--sleeping .lumo__flame { animation: none !important; }
+.no-anim .lumo--sleeping .lumo__z { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .lumo--sleeping .lumo__z { opacity: 1; transform: none; }
+}
+
+/* ---------- Limits page ---------- */
+.view--usage { display: flex; flex-direction: column; gap: 6px; }
+.view--usage > .section--perm { margin-bottom: 0; }
+.usage-sleep {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 26px;
+  padding: 0 12px 0 6px;
+  border-radius: 13px;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+}
+.usage-sleep__lumo { display: flex; flex: none; width: 22px; height: 22px; }
+.usage-sleep__text { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.usage-sleep__title { flex: none; font-size: 12px; font-weight: 600; }
+.usage-sleep__reason { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--faint); font-size: 11px; }
+
+.usage { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.ublock {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 7px 11px 8px;
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+}
+.ublock__head { display: flex; align-items: center; gap: 6px; min-width: 0; height: 20px; }
+.ublock__plan { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--dim); font-size: 11.5px; white-space: nowrap; }
+.ublock__blocked {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--c-lim-3);
+}
+.ublock__age {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.ublock__age-icon { width: 11px; height: 11px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ublock__refresh { flex: none; width: 22px; height: 22px; margin-right: -5px; color: var(--dim); }
+.ublock__refresh:hover:not(:disabled) { color: #fff; }
+.ublock__refresh svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ublock__refresh.is-busy svg { animation: spin 1s linear infinite; }
+.ublock__status { margin: 0; color: var(--dim); font-size: 11.5px; line-height: 1.35; }
+.ublock__link { padding: 0 2px; font-size: 11.5px; }
+.ublock__stale { margin: 0; color: var(--faint); font-size: 10.5px; line-height: 1.3; }
+
+/* One row per window: name and reset time, then the 4 px bar and how much is used. */
+.urow { --lvl: var(--lim-neutral); display: flex; flex-direction: column; gap: 3px; margin: 0 -5px; padding: 1px 5px; border-radius: 8px; }
+.urow[data-level="1"] { --lvl: var(--c-lim-1); }
+.urow[data-level="2"] { --lvl: var(--c-lim-2); }
+.urow[data-level="3"] { --lvl: var(--c-lim-3); }
+.urow__top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; line-height: 1.25; }
+.urow__label { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.urow__reset { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 11px; }
+.urow__line { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 1.25; }
+.urow__bar { flex: 1; min-width: 40px; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+.urow__bar i { display: block; height: 100%; border-radius: inherit; background: var(--lvl); }
+.urow__pct { flex: none; font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.urow:not([data-level="0"]) .urow__pct { color: var(--lvl); }
+.urow.is-pulse { animation: lim-row 1100ms ease-in-out 1; }
+@keyframes lim-row { 0%, 100% { background: transparent; } 40% { background: color-mix(in srgb, var(--lvl) 16%, transparent); } }
+
+.island[data-size="classic"]:not([data-tab="settings"]) .view--usage { gap: 5px; padding-bottom: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .usage { gap: 6px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .ublock { gap: 4px; padding: 5px 10px 7px; border-radius: 14px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .urow__label { font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .urow__reset { font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .urow__pct { font-size: 11px; }
+/* With the sleep banner on top or a stale note below, the blocks tighten so the rows still fit. */
+.island .panel .view--usage.is-compact .usage-sleep { height: 24px; }
+.island .panel .view--usage.is-compact .ublock { gap: 2px; padding: 3px 10px 5px; }
+.island .panel .view--usage.is-compact .urow { gap: 1px; }
+
+/* ---------- Session cards: context, time and cost; last message preview ---------- */
+.session__meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.session__meta > * { flex: none; }
+.session__meta > * + *::before { content: "·"; margin: 0 6px; opacity: 0.6; }
+.ctx { --lvl: var(--lim-neutral); display: inline-flex; align-items: center; gap: 5px; }
+.ctx[data-level="2"] { --lvl: var(--c-lim-2); }
+.ctx[data-level="3"] { --lvl: var(--c-lim-3); }
+.ctx__bar { flex: none; width: 22px; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.ctx__bar i { display: block; height: 100%; background: var(--lvl); }
+.card--session .session__message.is-preview { -webkit-line-clamp: 2; }
+/* The card keeps its height: a finished agent shows its preview instead of the step list, and in the
+   Classic size the meta line takes the second step row. */
+.card--session .session__message.is-preview:not([hidden]) ~ .recent { display: none; }
+.island[data-size="classic"]:not([data-tab="settings"]) .card--session.has-meta .recent li:nth-child(n+2) { display: none; }
+.history__preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
+
+/* ---------- Settings › Limits ---------- */
+.lvl-dot { --lvl: var(--c-lim-1); display: inline-block; width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; vertical-align: 1px; background: var(--lvl); }
+.lvl-dot--2 { --lvl: var(--c-lim-2); }
+.lvl-dot--3 { --lvl: var(--c-lim-3); }
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.stepper__btn {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.stepper__btn:hover:not(:disabled) { background: var(--hover); }
+.stepper__btn:active:not(:disabled) { transform: scale(0.92); }
+.stepper__btn:disabled { opacity: 0.32; cursor: default; }
+.stepper__btn:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.55); outline-offset: 0; }
+.stepper__btn svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.stepper__value {
+  min-width: 46px;
+  padding: 2px 0;
+  border-radius: 8px;
+  text-align: center;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.stepper__value:focus-visible { box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.55); }
+.setting--stepper .setting__error { display: block; margin-top: 2px; }
+.setting__confirm { display: block; margin-top: 4px; }
+.setting__confirm .link-btn { margin-left: 2px; padding: 0 4px; font-size: 12px; }

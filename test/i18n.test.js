@@ -93,7 +93,8 @@ test('every key used in renderer, main and shared source exists', () => {
   const files = [
     ...listJs(path.join(ROOT, 'src/renderer')),
     ...listJs(path.join(ROOT, 'src/main')),
-    ...listJs(path.join(ROOT, 'src/preload'))
+    ...listJs(path.join(ROOT, 'src/preload')),
+    ...listJs(path.join(ROOT, 'src/shared'))
   ];
   const used = referencedKeys(files);
   assert.ok(used.size > 40, 'expected to find renderer keys, found ' + used.size);

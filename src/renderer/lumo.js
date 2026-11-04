@@ -1,11 +1,11 @@
 'use strict';
 // Lumo: Vortex's mascot, a small glowing light-wisp with two eyes and a flame-like tail.
 // Built from static SVG nodes (no data ever reaches markup). Moods are pure CSS classes:
-// idle | working | waiting | happy | error.
+// idle | working | waiting | happy | error | sleeping (limits: a usage limit is near its end).
 
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
-  const MOODS = ['idle', 'working', 'waiting', 'happy', 'error'];
+  const MOODS = ['idle', 'working', 'waiting', 'happy', 'error', 'sleeping'];
   let counter = 0;
 
   function el(name, attrs, parent) {
@@ -124,6 +124,12 @@
     el('path', { class: 'lumo__sparkle', d: sparklePath(8, 14, 3.2) }, sparkles);
     el('path', { class: 'lumo__sparkle', d: sparklePath(40.5, 11, 2.6) }, sparkles);
     el('path', { class: 'lumo__sparkle', d: sparklePath(41, 36, 2.1) }, sparkles);
+    // limits: two small "z" glyphs that drift up while Lumo sleeps.
+    const zz = el('g', { class: 'lumo__zz' }, svg);
+    const z1 = el('text', { class: 'lumo__z', x: '36.5', y: '16', 'text-anchor': 'middle' }, zz);
+    z1.textContent = 'z';
+    const z2 = el('text', { class: 'lumo__z lumo__z--b', x: '41.5', y: '9.5', 'text-anchor': 'middle' }, zz);
+    z2.textContent = 'z';
 
     return svg;
   }

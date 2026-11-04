@@ -9,6 +9,7 @@
   const Sound = window.VortexSound;
   const Weather = window.VortexWeather;
   const PillDate = window.VortexPillDate;
+  const Limits = window.VortexLimitsFormat;
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
@@ -38,13 +39,16 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'drawer'];
+  const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
+  const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
     home: ['head.homeA', 'head.homeB'],
     music: ['head.musicA', 'head.musicB'],
     notifications: ['head.notificationsA', 'head.notificationsB'],
     claude: ['head.claudeA', 'head.claudeB'],
+    usage: ['head.usageA', 'head.usageB'],
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
   };
@@ -60,6 +64,7 @@
     pillTitle: $('pillTitle'),
     pillSub: $('pillSub'),
     pillBadge: $('pillBadge'),
+    pillPct: $('pillPct'),
     pillClock: $('pillClock'),
     pillDate: $('pillDate'),
     pillWeather: $('pillWeather'),
@@ -102,6 +107,20 @@
     viewNotifications: $('viewNotifications'),
     viewMain: $('viewMain'),
     viewDrawer: $('viewDrawer'),
+    // limits
+    viewUsage: $('viewUsage'),
+    usageSleep: $('usageSleep'),
+    usageSleepTitle: $('usageSleepTitle'),
+    usageSleepReason: $('usageSleepReason'),
+    usageClaude: $('usageClaude'),
+    usageCodex: $('usageCodex'),
+    setLimits: $('setLimits'),
+    slStatus: $('slStatus'),
+    slText: $('slText'),
+    slNew: $('slNew'),
+    btnSlAdd: $('btnSlAdd'),
+    slError: $('slError'),
+    btnSl: $('btnSl'),
     drawerTitle: $('drawerTitle'),
     drawerList: $('drawerList'),
     drawerCount: $('drawerCount'),
@@ -225,7 +244,8 @@
   const lumos = {
     pill: Lumo.create($('pillLumo'), { size: 26 }),
     header: Lumo.create($('headerLumo'), { size: 22 }),
-    empty: Lumo.create($('emptyLumo'), { size: 52 })
+    empty: Lumo.create($('emptyLumo'), { size: 52 }),
+    usage: Lumo.create($('usageSleepLumo'), { size: 22, mood: 'sleeping' })
   };
 
   const VIEWS = {
@@ -233,6 +253,7 @@
     music: dom.viewMusic,
     notifications: dom.viewNotifications,
     claude: dom.viewMain,
+    usage: dom.viewUsage,
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
@@ -329,6 +350,16 @@
   let dragActive = false; // files from another app are being dragged over the island
   let dragEndTimer = null;
   let dragOutId = null; // a drawer tile being dragged out (its drag over the island is not a drop)
+
+  // limits
+  let limitFlash = null; // {level, agent, kind, windowMins, usedPct, resetsAt, until}: a warning on the pill
+  let limitTimer = null;
+  let usagePulse = null; // {key, until}: the Limits page row of the latest warning
+  let usageRefreshBusy = false;
+  let slBusy = false; // the status-line tap is being connected or disconnected
+  let slOffer = false; // install refused because there is no status line yet: offer to add one
+  let slNotCommand = false; // install refused because the status line is not a command
+  let thresholdErrorRow = -1; // the threshold row whose last step was refused
 
   // settings
   let cityResults = [];
@@ -1374,6 +1405,9 @@
     pillMode = mode;
     dom.island.dataset.mode = mode;
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
+    // limits: the warning ring's colour (CSS draws it only in limit mode).
+    if (mode === 'limit' && limitFlash) dom.island.dataset.alert = String(limitFlash.level);
+    else delete dom.island.dataset.alert;
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
     dom.island.dataset.size = islandSize();
     syncFrame();
@@ -1387,15 +1421,17 @@
     scheduleDoneExpiry();
   }
 
-  // Pill priority: permission > agent waiting > agent working > notification peek > volume OSD >
-  // done/error flash > music > idle. A volume change the user makes with the wheel on the pill
-  // shows above a working agent (but never above a permission), so the wheel always has feedback.
+  // Pill priority: permission > agent waiting > user volume OSD > limit warning > agent working >
+  // notification peek > volume OSD > done/error flash > music > idle. A volume change the user makes
+  // with the wheel on the pill shows above a working agent (but never above a permission), so the
+  // wheel always has feedback.
   function computeMode(tone) {
     if (testForcedMode) return testForcedMode;
     const now = Date.now();
     if (state.pending.length || tone === 'waiting') return 'claude';
     const osd = state.volume.available && now < osdUntil;
     if (osd && osdUser) return 'osd';
+    if (limitFlash && now < limitFlash.until) return 'limit';
     if (tone === 'working') return 'claude';
     if (peekCurrent) return 'peek';
     if (osd) return 'osd';
@@ -1408,12 +1444,105 @@
     dom.pillBadge.hidden = true;
     let label = '';
     if (mode === 'claude') label = renderClaudePill(top, tone);
+    else if (mode === 'limit') label = renderLimitPill();
     else if (mode === 'music') label = renderMusicPill();
     else if (mode === 'osd') label = renderOsdPill();
     else if (mode === 'peek') label = renderPeekPill();
     else label = renderIdlePill();
-    dom.pill.setAttribute('aria-label', label);
+    const pct = renderPillPct(mode);
+    dom.pill.setAttribute('aria-label', [label, pct].filter(Boolean).join(' · '));
     sizePill(mode);
+  }
+
+  // ---------- limits: pill ----------
+
+  // The clock limits are judged by (smoke scenes pin it, like the pill clock).
+  function limitsNow() {
+    return clockNow().getTime();
+  }
+
+  function limitAgentName(agent) {
+    return t(agent === 'codex' ? 'agent.codex' : 'agent.claude');
+  }
+
+  function limitWindowName(w) {
+    return w ? Limits.windowLabel(t, w.kind, w.windowMins) : '';
+  }
+
+  function limitLevel(pct) {
+    return Limits.levelFor(pct, state.settings.limitThresholds);
+  }
+
+  // Lumo sleeps (a limit is near its end) instead of resting or celebrating; live moods win.
+  function restMood(mood) {
+    return state.limits.sleep.sleeping && (mood === 'idle' || mood === 'happy') ? 'sleeping' : mood;
+  }
+
+  // The small "64%" badge: the highest limit in use, once it passes the first warning threshold.
+  // Returns its spoken label ('' when hidden).
+  function renderPillPct(mode) {
+    const peak = state.limits.peak;
+    const first = state.settings.limitThresholds[0];
+    const show = Boolean(peak) && (mode === 'idle' || mode === 'claude' || mode === 'music') &&
+      Limits.roundPct(peak.usedPct) >= first;
+    dom.pillPct.hidden = !show;
+    if (!show) return '';
+    const pct = Limits.roundPct(peak.usedPct);
+    dom.pillPct.dataset.level = String(Math.max(1, limitLevel(pct)));
+    setText(dom.pillPct.lastElementChild, t('pill.pct', { pct }));
+    const label = t('pill.pctLabel', { agent: limitAgentName(peak.agent), window: limitWindowName(peak.window), pct });
+    dom.pillPct.title = label;
+    dom.pillPct.setAttribute('aria-label', label);
+    return label;
+  }
+
+  // A warning that just crossed a threshold: "Limit 80%" / "Claude · 5-hour · 2 h 18 min".
+  function renderLimitPill() {
+    const f = limitFlash;
+    if (!f) return renderIdlePill();
+    const pct = Limits.roundPct(f.usedPct);
+    const title = t('pill.limit', { pct });
+    const parts = [limitAgentName(f.agent), Limits.windowLabel(t, f.kind, f.windowMins)];
+    const left = Limits.resetShort(t, f.resetsAt, limitsNow(), lang);
+    if (left) parts.push(left);
+    const sub = parts.join(' · ');
+    setText(dom.pillTitle, title);
+    setText(dom.pillSub, sub);
+    lumos.pill.setMood('waiting');
+    return title + ' — ' + sub;
+  }
+
+  function armLimitTimer() {
+    clearTimeout(limitTimer);
+    limitTimer = null;
+    const now = Date.now();
+    const ends = [limitFlash && limitFlash.until, usagePulse && usagePulse.until].filter((v) => v && v > now);
+    if (ends.length) limitTimer = setTimeout(() => {
+      if (limitFlash && Date.now() >= limitFlash.until) limitFlash = null;
+      if (usagePulse && Date.now() >= usagePulse.until) usagePulse = null;
+      render();
+      armLimitTimer();
+    }, Math.min(...ends) - now + 30);
+  }
+
+  // Main delivered a warning (it already applied the on/off switch and focus mode).
+  function onLimitSignal(sig) {
+    const level = [1, 2, 3].includes(sig.level) ? sig.level : 1;
+    if (state.settings.sound !== false) Sound.play('limit' + level);
+    const now = Date.now();
+    limitFlash = {
+      level,
+      agent: sig.agent === 'codex' ? 'codex' : 'claude',
+      kind: typeof sig.kind === 'string' ? sig.kind : 'days',
+      windowMins: Number.isFinite(sig.windowMins) ? sig.windowMins : null,
+      usedPct: Number.isFinite(sig.usedPct) ? sig.usedPct : 0,
+      resetsAt: Number.isFinite(sig.resetsAt) ? sig.resetsAt : null,
+      until: now + LIMIT_FLASH_MS
+    };
+    // A warning never opens the island or takes focus; an open Limits page pulses the row once.
+    usagePulse = { key: Limits.windowKey(limitFlash.agent, limitFlash.kind, limitFlash.windowMins), until: now + USAGE_PULSE_MS };
+    armLimitTimer();
+    render();
   }
 
   function renderClaudePill(top, tone) {
@@ -1443,7 +1572,7 @@
       setText(dom.pillBadge, t('pill.more', { n: others }));
       dom.pillBadge.title = others === 1 ? t('pill.moreLabelOne') : t('pill.moreLabel', { n: others });
     }
-    lumos.pill.setMood(LUMO_MOOD[tone]);
+    lumos.pill.setMood(restMood(LUMO_MOOD[tone]));
     return [title, sub].filter(Boolean).join(' — ');
   }
 
@@ -1473,13 +1602,19 @@
     const time = hhmm(now);
     setText(dom.pillClock, time);
     const format = pillDateFormat();
-    const dateText = format === 'weather' ? '' : PillDate.format(now, format, lang);
+    // limits: while Lumo sleeps, its wake time takes the date's place (the clock stays).
+    const sleep = state.limits.sleep;
+    const sleepText = sleep.sleeping
+      ? t('pill.sleeping', { time: sleep.wakeAt != null ? Limits.clockText(sleep.wakeAt, now.getTime(), lang) : '—' })
+      : '';
+    const dateText = sleepText || (format === 'weather' ? '' : PillDate.format(now, format, lang));
     dom.pillDate.hidden = !dateText;
+    dom.pillDate.classList.toggle('is-sleep', Boolean(sleepText));
     setText(dom.pillDate, dateText);
-    const w = format === 'weather' ? weatherShown() : null;
+    const w = format === 'weather' && !sleepText ? weatherShown() : null;
     dom.pillWeather.hidden = !w;
     dom.pillWeather.classList.toggle('is-stale', Boolean(w && w.stale));
-    let extra = dateText ? PillDate.spoken(now, lang) : '';
+    let extra = sleepText || (dateText ? PillDate.spoken(now, lang) : '');
     if (w) {
       const key = Weather.iconKey(w.current.icon, w.current.isDay, w.current.code);
       weatherIconInto(dom.pillWxIcon, key, 18);
@@ -1488,7 +1623,7 @@
     }
     // A session that ended in an error stays visible as a dizzy Lumo next to the clock.
     const hasError = state.sessions.some((s) => s.status === 'error');
-    lumos.pill.setMood(hasError ? 'error' : 'idle');
+    lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
     return [time, extra].filter(Boolean).join(' · ');
   }
 
@@ -1579,7 +1714,7 @@
   // ---------- render: panel ----------
 
   function renderHeader(tone) {
-    lumos.header.setMood(LUMO_MOOD[tone]);
+    lumos.header.setMood(restMood(LUMO_MOOD[tone]));
     const [a, b] = HEAD_NAMES[panelView] || HEAD_NAMES.home;
     setText(dom.hdNameA, t(a));
     setText(dom.hdNameB, t(b));
@@ -1626,6 +1761,7 @@
     else if (panelView === 'music') renderMusic();
     else if (panelView === 'notifications') renderNotifications();
     else if (panelView === 'claude') renderClaude();
+    else if (panelView === 'usage') renderUsage();
     else if (panelView === 'drawer') renderDrawer();
   }
 
@@ -1639,7 +1775,7 @@
       setText(dom.emptyHint, connected ? t('empty.connected') : t('empty.notConnected'));
       dom.emptyConnect.hidden = connected;
       dom.emptyConnect.disabled = connBusy;
-      lumos.empty.setMood(connected ? 'idle' : 'waiting');
+      lumos.empty.setMood(connected ? restMood('idle') : 'waiting');
       const error = state.connection.error;
       dom.emptyError.hidden = !error || connBusy;
       setText(dom.emptyError, error ? t('settings.error', { error: oneLine(error, 200) }) : '');
@@ -1817,9 +1953,11 @@
     const activity = make('div', 'session__activity');
     const message = make('p', 'session__message');
     const recent = make('ul', 'recent');
+    // limits: context fullness, session time and cost (Claude, from the status line); time only for Codex.
+    const meta = make('div', 'session__meta');
     const footer = make('div', 'session__footer');
-    root.append(head, prompt, activity, message, recent, footer);
-    return { root, dot, project, agent, chip, prompt, activity, message, recent, footer, sig: '' };
+    root.append(head, prompt, activity, message, recent, meta, footer);
+    return { root, dot, project, agent, chip, prompt, activity, message, recent, meta, footer, sig: '' };
   }
 
   function updateSessionCard(refs, s) {
@@ -1849,11 +1987,14 @@
       }
     }
 
-    const text = status === 'error' ? s.error || s.lastMessage : status === 'done' ? s.lastMessage : '';
+    // Feature 7: a finished agent's last message, as a two-line preview without Markdown marks.
+    const preview = status === 'done' && s.lastMessage ? Limits.previewText(s.lastMessage, 160) : '';
+    const text = status === 'error' ? s.error || s.lastMessage : preview;
     refs.message.hidden = !text;
     refs.message.classList.toggle('session__message--error', status === 'error');
-    setText(refs.message, oneLine(text, 600));
-    refs.message.title = text ? oneLine(text, 600) : '';
+    refs.message.classList.toggle('is-preview', Boolean(preview));
+    setText(refs.message, preview || oneLine(text, 600));
+    refs.message.title = text ? oneLine(status === 'done' ? s.lastMessage : text, 600) : '';
 
     const recent = Array.isArray(s.recent) ? s.recent.slice(0, RECENT_LIMIT) : [];
     // Skip the entry already shown as the live activity.
@@ -1874,18 +2015,61 @@
     }
     refs.recent.hidden = refs.recent.childElementCount === 0;
 
+    const codexTime = updateSessionMeta(refs, s);
+
     clear(refs.footer);
     const tools = Number(s.toolCount) || 0;
     const agents = Number(s.subagents) || 0;
     refs.footer.append(make('span', null, tools === 1 ? t('session.toolsOne') : t('session.toolsMany', { n: tools })));
     if (agents) refs.footer.append(make('span', null, agents === 1 ? t('session.agentsOne') : t('session.agentsMany', { n: agents })));
+    if (codexTime) refs.footer.append(make('span', 'session__dur', codexTime));
     refs.footer.append(make('span', null, relTime(s.updatedAt)));
+  }
+
+  // limits: "▬ context 41% · 42 min · ≈ $1.80" on Claude cards (from the status line; parts without
+  // data are left out), rebuilt only when the shown text changes. Codex has no status line: its card
+  // shows only the time since the session started, in the footer row (returned here).
+  function updateSessionMeta(refs, s) {
+    if (agentOf(s) === 'codex') {
+      refs.meta.hidden = true;
+      refs.root.classList.remove('has-meta');
+      const started = toMs(s.startedAt);
+      return started > 0 ? Limits.durationText(t, Math.max(60000, Date.now() - started)) : '';
+    }
+    const ctx = Number.isFinite(s.contextPct) ? Limits.roundPct(s.contextPct) : null;
+    const dur = Number.isFinite(s.durationMs) ? Limits.durationText(t, s.durationMs) : '';
+    const cost = Number.isFinite(s.costUsd) ? Limits.costText(t, s.costUsd, lang) : '';
+    const sig = [lang, ctx, dur, cost].join('|');
+    refs.meta.hidden = ctx == null && !dur && !cost;
+    refs.root.classList.toggle('has-meta', !refs.meta.hidden);
+    if (refs.metaSig === sig) return '';
+    refs.metaSig = sig;
+    clear(refs.meta);
+    if (ctx != null) {
+      const part = make('span', 'ctx');
+      const bar = make('span', 'ctx__bar');
+      const fill = make('i');
+      fill.style.width = ctx + '%';
+      bar.append(fill);
+      // Context fills up at 80 % (level 2 colour) and is nearly full at 90 % (level 3).
+      part.dataset.level = ctx >= 90 ? '3' : ctx >= 80 ? '2' : '0';
+      part.append(bar, make('span', null, t('card.context', { pct: ctx })));
+      refs.meta.append(part);
+    }
+    if (dur) refs.meta.append(make('span', 'session__dur', dur));
+    if (cost) {
+      const node = make('span', 'session__cost', cost);
+      node.title = t('card.costHint');
+      refs.meta.append(node);
+    }
+    refs.meta.title = dur && cost ? t('card.thisSession', { duration: dur, cost }) : '';
+    return '';
   }
 
   function renderHistory() {
     const list = state.history.slice(0, HISTORY_LIMIT);
     const minute = Math.floor(Date.now() / 30000);
-    const sig = lang + '|' + minute + '|' + JSON.stringify(list.map((h) => [h.id, h.endedAt, h.status, h.prompt, agentOf(h)]));
+    const sig = lang + '|' + minute + '|' + JSON.stringify(list.map((h) => [h.id, h.endedAt, h.status, h.prompt, h.lastMessage, agentOf(h)]));
     dom.historyEmpty.hidden = list.length > 0;
     if (sig === historySig) return;
     historySig = sig;
@@ -1903,6 +2087,9 @@
       const promptNode = make('span', 'history__prompt', prompt || t('session.noPrompt'));
       if (h.lastMessage) promptNode.title = oneLine(h.lastMessage, 600);
       main.append(promptNode);
+      // Feature 7: the agent's last message, one line.
+      const preview = h.lastMessage ? Limits.previewText(h.lastMessage, 160) : '';
+      if (preview) main.append(make('span', 'history__preview', preview));
       const meta = make('div', 'history__meta');
       const tools = Number(h.toolCount) || 0;
       meta.append(make('div', null, relTime(h.endedAt || h.startedAt)));
@@ -2170,6 +2357,173 @@
     setText(dom.homeClaudeText, chip);
     dom.homeClaude.title = text;
     dom.homeClaude.setAttribute('aria-label', text);
+  }
+
+  // ---------- render: limits page ----------
+
+  const USAGE_STATUS_KEYS = {
+    claude: { off: 'limits.tapOff', 'no-data': 'limits.noData', 'no-limits': 'limits.claudeNoLimits' },
+    codex: {
+      off: 'limits.codexOff',
+      'not-logged-in': 'limits.codexNotLoggedIn',
+      'api-key-auth': 'limits.codexApiKey',
+      'codex-missing': 'limits.codexMissing',
+      timeout: 'limits.codexError',
+      error: 'limits.codexError'
+    }
+  };
+
+  function renderUsage() {
+    const L = state.limits;
+    const now = limitsNow();
+    const sleep = L.sleep;
+    dom.usageSleep.hidden = !sleep.sleeping;
+    // The Classic panel is short: with the sleep banner or a stale note the blocks tighten so the
+    // rows still fit without scrolling.
+    dom.viewUsage.classList.toggle('is-compact', sleep.sleeping || L.stale.claude || L.stale.codex);
+    if (sleep.sleeping) {
+      lumos.usage.setMood('sleeping');
+      const time = sleep.wakeAt != null ? Limits.clockText(sleep.wakeAt, now, lang) : '—';
+      setText(dom.usageSleepTitle, t('limits.sleeping', { time }));
+      const r = sleep.reason;
+      let reason = '';
+      if (r && r.usedPct != null) {
+        reason = t('limits.sleepReason', {
+          agent: limitAgentName(r.agent),
+          window: Limits.windowLabel(t, r.kind, r.windowMins),
+          pct: Limits.roundPct(r.usedPct)
+        });
+      } else if (r) reason = limitAgentName(r.agent) + ' · ' + t('limits.blocked');
+      setText(dom.usageSleepReason, reason);
+    }
+    renderUsageBlock(dom.usageClaude, 'claude', L.usage.claude, L.stale.claude, now);
+    renderUsageBlock(dom.usageCodex, 'codex', L.usage.codex, L.stale.codex, now);
+  }
+
+  // One agent: badge, plan and age on top, then a row per window (or a status line), then the
+  // stale note. Rebuilt only when something visible changed (about once a minute for countdowns).
+  function renderUsageBlock(host, agent, u, stale, now) {
+    const windows = Limits.orderedWindows(u);
+    const statusKey = USAGE_STATUS_KEYS[agent][u.status] || null;
+    // A failed Codex read keeps its last good numbers: they stay, with the reason under them.
+    const showRows = windows.length > 0 && !(agent === 'claude' && u.status === 'off');
+    let statusText = '';
+    if (statusKey && (!showRows || agent === 'codex')) statusText = t(statusKey);
+    else if (!showRows && agent === 'claude') statusText = t('limits.noData');
+    const pulse = usagePulse && Date.now() < usagePulse.until ? usagePulse.key : '';
+    const rows = showRows ? windows.map((w) => {
+      const pct = Limits.roundPct(w.usedPct);
+      const past = Limits.isPast(w, now);
+      const key = Limits.windowKey(agent, w.kind, w.windowMins);
+      return {
+        key,
+        label: Limits.windowLabel(t, w.kind, w.windowMins),
+        pct: past ? 0 : pct,
+        used: past ? '' : t('limits.used', { pct }),
+        level: past ? 0 : limitLevel(pct),
+        reset: Limits.resetText(t, w.resetsAt, now, lang),
+        pulse: key === pulse
+      };
+    }) : [];
+    const ago = u.updatedAt != null ? Limits.ageText(t, u.updatedAt, now) : '';
+    const view = {
+      lang,
+      plan: u.plan ? t('limits.plan', { plan: u.plan.charAt(0).toUpperCase() + u.plan.slice(1) }) : '',
+      blocked: agent === 'codex' && u.blocked,
+      age: ago,
+      ageFull: ago ? t('limits.updated', { ago }) : '',
+      rows,
+      statusText,
+      settingsLink: (agent === 'claude' && u.status === 'off') || (agent === 'codex' && u.status === 'off'),
+      stale: Boolean(stale) && showRows ? t('limits.stale', { agent: limitAgentName(agent) }) : '',
+      busy: agent === 'codex' && usageRefreshBusy
+    };
+    const sig = JSON.stringify(view);
+    if (host.dataset.sig === sig) return;
+    host.dataset.sig = sig;
+    const hadFocus = host.contains(document.activeElement) ? document.activeElement.dataset.action : null;
+    clear(host);
+
+    const head = make('div', 'ublock__head');
+    const chip = agentChip();
+    setAgentChip(chip, { agent });
+    head.append(chip);
+    if (view.plan) head.append(make('span', 'ublock__plan', view.plan));
+    if (view.blocked) head.append(make('span', 'ublock__blocked', t('limits.blocked')));
+    // "4 min ago" behind a small clock; the whole "Updated 4 min ago" is its tooltip and label.
+    if (view.age) {
+      const ageNode = make('span', 'ublock__age');
+      ageNode.append(svgIcon(['M8 2.8a5.2 5.2 0 1 1 0 10.4a5.2 5.2 0 1 1 0-10.4z', 'M8 5.2V8l1.9 1.3'], 'ublock__age-icon'),
+        make('span', 'ublock__age-text', view.age));
+      ageNode.title = view.ageFull;
+      ageNode.setAttribute('aria-label', view.ageFull);
+      head.append(ageNode);
+    } else head.append(make('span', 'ublock__age'));
+    if (agent === 'codex') {
+      const refresh = make('button', 'icon-btn icon-btn--xs ublock__refresh');
+      refresh.type = 'button';
+      refresh.dataset.action = 'usage-refresh';
+      refresh.disabled = view.busy;
+      refresh.classList.toggle('is-busy', view.busy);
+      refresh.setAttribute('aria-label', t('limits.refresh'));
+      refresh.title = t('limits.refresh');
+      refresh.append(svgIcon(['M12.6 6.4A4.8 4.8 0 1 0 12.8 9.6', 'M12.9 3.4v3.2H9.7'], 'ublock__refresh-icon'));
+      head.append(refresh);
+    }
+    host.append(head);
+
+    for (const r of rows) {
+      const row = make('div', 'urow');
+      row.dataset.key = r.key;
+      row.dataset.level = String(r.level);
+      if (r.pulse) row.classList.add('is-pulse');
+      // Two lines: the window and its reset, then the bar and how much is used.
+      const top = make('div', 'urow__top');
+      top.append(make('span', 'urow__label', r.label));
+      if (r.reset) {
+        const reset = make('span', 'urow__reset', r.reset);
+        reset.title = r.reset;
+        top.append(reset);
+      }
+      const line = make('div', 'urow__line');
+      const bar = make('div', 'urow__bar');
+      const fill = make('i');
+      fill.style.width = r.pct + '%';
+      bar.append(fill);
+      line.append(bar);
+      if (r.used) line.append(make('span', 'urow__pct', r.used));
+      row.append(top, line);
+      host.append(row);
+    }
+    if (view.statusText) {
+      const p = make('p', 'ublock__status', view.statusText);
+      if (view.settingsLink) {
+        const b = make('button', 'link-btn ublock__link', t('limits.openSettings'));
+        b.type = 'button';
+        b.dataset.action = 'usage-settings';
+        p.append(' ', b);
+      }
+      host.append(p);
+    }
+    if (view.stale) host.append(make('p', 'ublock__stale', view.stale));
+    if (hadFocus) {
+      const again = host.querySelector('[data-action="' + hadFocus + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  // Opening the Limits page or pressing Refresh asks main to read Codex again (main throttles it to
+  // once a minute); the new numbers arrive with the next state.
+  function requestUsageRefresh(manual) {
+    if (usageRefreshBusy) return;
+    if (manual) usageRefreshBusy = true;
+    if (expanded && panelView === 'usage') renderUsage();
+    call('usageRefresh')
+      .catch(() => {})
+      .then(() => {
+        usageRefreshBusy = false;
+        if (expanded && panelView === 'usage') renderUsage();
+      });
   }
 
   // ---------- render: music ----------
@@ -3174,6 +3528,7 @@
     dom.btnConnUpdate.hidden = !(c.installed && c.upToDate === false);
     dom.btnConnUpdate.disabled = connBusy;
     renderCodexSettings();
+    renderLimitSettings();
 
     const key = shortcutLabel(s.shortcut);
     setText(dom.shortcutKey, key);
@@ -3250,6 +3605,125 @@
       })
       .then(() => {
         codexBusy = false;
+        render();
+      });
+  }
+
+  // ---------- limits: Settings › Limits ----------
+
+  function stepperValue(which) {
+    const s = state.settings;
+    if (which === 'sleepAt') return s.lumoSleepAt;
+    const i = Number(which.slice(-1));
+    return s.limitThresholds[i];
+  }
+
+  function stepperRange(which) {
+    return which === 'sleepAt' ? [50, 100] : [5, 100];
+  }
+
+  function renderLimitSettings() {
+    for (const box of document.querySelectorAll('.stepper[data-stepper]')) {
+      const which = box.dataset.stepper;
+      const value = stepperValue(which);
+      const [lo, hi] = stepperRange(which);
+      const out = box.querySelector('.stepper__value');
+      const text = Limits.pctText(value, lang);
+      setText(out, text);
+      out.setAttribute('aria-valuenow', String(value));
+      out.setAttribute('aria-valuetext', text);
+      const labelId = out.getAttribute('aria-labelledby');
+      const label = labelId && $(labelId) ? $(labelId).textContent : '';
+      const [down, up] = box.querySelectorAll('.stepper__btn');
+      down.disabled = value <= lo;
+      up.disabled = value >= hi;
+      down.setAttribute('aria-label', t('settings.stepDown', { label }));
+      up.setAttribute('aria-label', t('settings.stepUp', { label }));
+      down.title = down.getAttribute('aria-label');
+      up.title = up.getAttribute('aria-label');
+    }
+    for (const row of document.querySelectorAll('.setting[data-threshold]')) {
+      row.querySelector('.setting__error').hidden = Number(row.dataset.threshold) !== thresholdErrorRow;
+    }
+
+    const c = state.connection.statusline;
+    dom.slStatus.classList.remove('is-ok', 'is-warn', 'is-off');
+    let text;
+    if (slBusy) {
+      text = t('settings.busy');
+      dom.slStatus.classList.add('is-warn');
+    } else if (c.installed && !c.upToDate) {
+      text = t('settings.outdated');
+      dom.slStatus.classList.add('is-warn');
+    } else if (c.installed) {
+      text = t('settings.claudeLimitsConnected');
+      dom.slStatus.classList.add('is-ok');
+    } else {
+      text = t('settings.claudeLimitsOff');
+      dom.slStatus.classList.add('is-off');
+    }
+    setText(dom.slText, text);
+    dom.slNew.hidden = !slOffer || c.installed || slBusy;
+    dom.btnSlAdd.disabled = slBusy;
+    const error = c.error ? t('settings.error', { error: oneLine(c.error, 200) })
+      : slNotCommand && !c.installed ? t('settings.claudeLimitsNotCommand') : '';
+    dom.slError.hidden = !error || slBusy;
+    setText(dom.slError, error);
+    setText(dom.btnSl, c.installed ? (c.upToDate ? t('settings.disconnect') : t('settings.update')) : t('settings.connect'));
+    dom.btnSl.classList.toggle('btn--primary', !c.installed || !c.upToDate);
+    dom.btnSl.disabled = slBusy;
+  }
+
+  // One step of a stepper. A threshold change that would break the ascending order is refused
+  // with an inline note and nothing is sent.
+  function stepLimit(which, delta) {
+    const [lo, hi] = stepperRange(which);
+    const value = clamp(stepperValue(which) + delta, lo, hi);
+    if (value === stepperValue(which)) return;
+    if (which === 'sleepAt') {
+      changeSetting({ lumoSleepAt: value });
+      return;
+    }
+    const i = Number(which.slice(-1));
+    const next = state.settings.limitThresholds.slice();
+    next[i] = value;
+    if (!Limits.validThresholds(next)) {
+      thresholdErrorRow = i;
+      renderLimitSettings();
+      return;
+    }
+    thresholdErrorRow = -1;
+    changeSetting({ limitThresholds: next });
+  }
+
+  function runStatusline(action, allowNew) {
+    if (slBusy) return;
+    slBusy = true;
+    render();
+    call(action === 'disconnect' ? 'statuslineDisconnect' : 'statuslineConnect', allowNew === true)
+      .then((result) => {
+        if (!isObj(result)) return;
+        if (result.error) {
+          state.connection = Object.assign({}, state.connection, {
+            statusline: Object.assign({}, state.connection.statusline, { error: String(result.error) })
+          });
+          return;
+        }
+        const st = result.statuslineState;
+        slOffer = st === 'refused-no-statusline';
+        slNotCommand = st === 'refused-not-command';
+        const { statuslineState, ...connection } = result;
+        state.connection = Object.assign({}, state.connection, connection);
+        state.connection.codex = normCodexConnection(state.connection.codex);
+        state.connection.statusline = normStatuslineConnection(state.connection.statusline);
+      })
+      .catch((err) => {
+        state.connection = Object.assign({}, state.connection, {
+          statusline: Object.assign({}, state.connection.statusline, { error: String((err && err.message) || err) })
+        });
+      })
+      .then(() => {
+        slBusy = false;
         render();
       });
   }
@@ -3431,6 +3905,7 @@
     if (pillMode === 'claude') return 'claude';
     if (pillMode === 'music') return 'music';
     if (pillMode === 'peek') return 'notifications';
+    if (pillMode === 'limit') return 'usage';
     return lastTab;
   }
 
@@ -3475,6 +3950,7 @@
       syncViewAttr();
       if (view) view.scrollTop = 0;
       dom.claudeStrip.scrollLeft = 0;
+      if (panelView === 'usage') requestUsageRefresh(false);
       startTick();
       // Keyboard users land in the panel, not on the hidden pill (and never directly on Allow).
       if (!autoExpanded) dom.panel.focus({ preventScroll: true });
@@ -3604,6 +4080,7 @@
       if (next !== 'settings') lastTab = next;
       else navPinned = false;
       enterView(VIEWS[next], dir, frameChange);
+      if (next === 'usage' && expanded) requestUsageRefresh(false);
     }
     syncViewAttr();
     renderHeader(primary() ? primary().tone : 'idle');
@@ -3910,6 +4387,32 @@
     dom.btnConnUpdate.addEventListener('click', () => runConnection('connect'));
     dom.emptyConnect.addEventListener('click', () => runConnection('connect'));
     dom.btnCodex.addEventListener('click', () => runCodexConnection(state.connection.codex.installed ? 'disconnect' : 'connect'));
+
+    // limits: Settings steppers (buttons, or Arrow Up / Down on the focused value) and the status-line tap.
+    for (const box of document.querySelectorAll('.stepper[data-stepper]')) {
+      box.addEventListener('click', (e) => {
+        const b = e.target.closest('.stepper__btn');
+        if (b && !b.disabled) stepLimit(box.dataset.stepper, Number(b.dataset.step) || 0);
+      });
+      box.querySelector('.stepper__value').addEventListener('keydown', (e) => {
+        const step = { ArrowUp: 5, ArrowRight: 5, ArrowDown: -5, ArrowLeft: -5 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        stepLimit(box.dataset.stepper, step);
+      });
+    }
+    dom.btnSl.addEventListener('click', () => {
+      const c = state.connection.statusline;
+      runStatusline(c.installed && c.upToDate ? 'disconnect' : 'connect', false);
+    });
+    dom.btnSlAdd.addEventListener('click', () => runStatusline('connect', true));
+    // limits: the Limits page (blocks are rebuilt, so clicks are handled here).
+    dom.viewUsage.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-action]');
+      if (!b || b.disabled) return;
+      if (b.dataset.action === 'usage-refresh') requestUsageRefresh(true);
+      else if (b.dataset.action === 'usage-settings') openSettingsAt(dom.setLimits);
+    });
     dom.btnCodexUpdate.addEventListener('click', () => runCodexConnection('connect'));
 
     // Home
@@ -4032,6 +4535,10 @@
 
   function onSignal(sig) {
     if (!sig || typeof sig !== 'object') return;
+    if (sig.type === 'limit') {
+      onLimitSignal(sig);
+      return;
+    }
     if (sig.type === 'done' && sig.sessionId) {
       doneAt.set(sig.sessionId, Date.now());
       render();
@@ -4259,6 +4766,8 @@
     dropPeeks();
     osdUntil = 0;
     osdUser = false;
+    limitFlash = null;
+    usagePulse = null;
     searchResults = [];
     searchMessage = null;
     searchSource = null;
@@ -4346,7 +4855,7 @@
         applyState(raw);
       },
       forcePill(mode) {
-        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek'].includes(mode) ? mode : null;
+        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek', 'limit'].includes(mode) ? mode : null;
         render();
       },
       setClock(value) {
@@ -4364,6 +4873,13 @@
       clearPeek() {
         dropPeeks();
         osdUntil = 0;
+        render();
+      },
+      // limits: ends a warning on the pill at once.
+      clearLimit() {
+        limitFlash = null;
+        usagePulse = null;
+        armLimitTimer();
         render();
       },
       // Music tab search with canned results (no network): musicSearch(query, results[, source]).
@@ -4402,6 +4918,8 @@
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'claude' ? rowOf('#btnConn')
           : which === 'codex' ? rowOf('#btnCodex')
+          : which === 'limits' ? $('setLimits')
+          : which === 'claudeLimits' ? rowOf('#btnSl')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;

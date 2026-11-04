@@ -21,6 +21,11 @@ const DEFAULT_PILL_DATE = 'short';
 const DEFAULT_LIMIT_THRESHOLDS = [60, 80, 90];
 const DEFAULT_LUMO_SLEEP_AT = 90;
 
+// theme: 'formal' (pure black, graphite surfaces, one monochrome accent; the default) or 'calm'
+// (the soft periwinkle look with the WebGL light).
+const THEMES = ['formal', 'calm'];
+const DEFAULT_THEME = 'formal';
+
 function defaultConfig() {
   return {
     language: null, // null = auto from OS locale
@@ -57,7 +62,9 @@ function defaultConfig() {
     limitThresholds: DEFAULT_LIMIT_THRESHOLDS.slice(),
     lumoSleepAt: DEFAULT_LUMO_SLEEP_AT,
     codexUsage: true, // read Codex limits through codex app-server every 10 minutes
-    statuslineTapInstalled: false // set by the status-line connect / disconnect, never from the renderer
+    statuslineTapInstalled: false, // set by the status-line connect / disconnect, never from the renderer
+    // theme
+    theme: DEFAULT_THEME
   };
 }
 
@@ -75,6 +82,10 @@ function isLimitThresholds(value) {
     value.every((n, i) => Number.isInteger(n) && n >= 5 && n <= 100 && (i === 0 || n > value[i - 1]));
 }
 
+function isTheme(value) {
+  return THEMES.includes(value);
+}
+
 function isLumoSleepAt(value) {
   return Number.isInteger(value) && value >= 50 && value <= 100;
 }
@@ -85,7 +96,8 @@ const CHOICES = {
   islandSize: { valid: isIslandSize, fallback: DEFAULT_ISLAND_SIZE },
   pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE },
   limitThresholds: { valid: isLimitThresholds, fallback: DEFAULT_LIMIT_THRESHOLDS },
-  lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT }
+  lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT },
+  theme: { valid: isTheme, fallback: DEFAULT_THEME }
 };
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -228,6 +240,6 @@ function publicView(cfg) {
 
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
-  SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE, DEFAULT_LIMIT_THRESHOLDS,
-  DEFAULT_LUMO_SLEEP_AT
+  isTheme, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE, DEFAULT_LIMIT_THRESHOLDS,
+  DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME
 };

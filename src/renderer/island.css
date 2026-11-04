@@ -4352,3 +4352,291 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 .island[data-focus="on"][data-tab="home"] #homeClaude { justify-content: center; width: 24px; padding: 0; }
 .island[data-size="classic"][data-focus="on"][data-tab="home"] #homeClaude { width: 23px; }
 .island[data-focus="on"][data-tab="home"] #homeClaude .hchip__text { display: none; }
+
+/* ===== Theme selector ===== */
+/* Settings › General: each choice draws a small swatch of its own palette over its name. The swatch
+   colours are fixed, so both choices read the same whichever theme is active. */
+.segmented--theme .seg__swatch {
+  position: relative;
+  display: block;
+  width: 52px;
+  height: 20px;
+  margin-bottom: 4px;
+  border-radius: 3px 3px 8px 8px;
+  overflow: hidden;
+}
+.segmented--theme .seg__swatch i {
+  position: absolute;
+  left: 8px;
+  right: 16px;
+  top: 9px;
+  height: 1.5px;
+  border-radius: 1px;
+}
+.segmented--theme .seg__swatch b {
+  position: absolute;
+  right: 6px;
+  top: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.seg__swatch--formal { background: #000; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22); }
+.seg__swatch--formal i { background: #fff; }
+.seg__swatch--formal b { background: #8a8a8a; }
+.seg__swatch--calm {
+  background:
+    radial-gradient(80% 120% at 50% 140%, rgba(169, 177, 227, 0.45), transparent 70%),
+    #0b0b12;
+  box-shadow: inset 0 0 0 1px rgba(169, 177, 227, 0.35);
+}
+.seg__swatch--calm i { background: #a9b1e3; }
+.seg__swatch--calm b { background: #b3a8e6; }
+.segmented--theme button[aria-checked="true"] .seg__swatch { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.segmented--theme .seg__name { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.segmented--theme button[aria-checked="true"] .seg__name { color: #fff; }
+.view--settings .segmented--theme button { min-height: 56px; justify-content: flex-end; padding: 7px 4px 6px; }
+/* A setting the theme holds (Effects in Formal): the row stays readable, the switch is dimmed. */
+.switch:disabled { opacity: 0.35; cursor: default; }
+/* The state dot beside Lumo exists in every theme; only Formal shows it. */
+.lumo__dot { opacity: 0; fill: transparent; }
+
+/* ===== Theme: Formal ===== */
+/* The default theme: a pure black base, graphite surfaces, white and grey text and one monochrome
+   accent. State colours (running, waiting, done, error and the 60 / 80 / 90 limit levels) appear
+   only as dots, 1-1.5 px lines and small badges, never as large coloured areas. The WebGL light is
+   off (shader.js reads data-theme). Everything is scoped, so the Calm rules above stay untouched;
+   this section comes last and wins the cascade. */
+html[data-theme="formal"], .island[data-theme="formal"] {
+  --bg: #000000;
+  --bg-2: #0a0a0a;
+  --bg-3: #1f1f1f;
+  --raised: #141414;
+  --hover: #1c1c1c;
+  --hover-2: #262626;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-2: rgba(255, 255, 255, 0.12);
+  --text: #ffffff;
+  --dim: #b3b3b3;            /* 10.6:1 on #000 */
+  --faint: #7a7a7a;          /* 4.9:1 on #000, ok for small text */
+  --c-accent: #e6e6e6;       /* the single monochrome accent */
+  --accent: #e6e6e6;
+  --c-alert: #3a3a3a;        /* filled badges: graphite with white text */
+  --c-violet: #e6e6e6; --c-sky: #e6e6e6; --c-pink: #e6e6e6; --c-blue: #e6e6e6; --c-purple: #e6e6e6;
+  --c-claude: #e6e6e6; --c-codex: #e6e6e6;   /* agent chips are outlined, not coloured */
+  /* State colours: dots, 1-1.5 px lines, small badges ONLY */
+  --c-working: #8ab4f8;
+  --c-amber: #f2c94c;  /* waiting */
+  --c-green: #6fcf97;  /* done */
+  --c-red: #eb5757;    /* error */
+  --c-yellow: #f2c94c;
+  --c-lim-1: #f2c94c;  /* 60 % */
+  --c-lim-2: #f2994a;  /* 80 % */
+  --c-lim-3: #eb5757;  /* 90 % */
+  --glass: #0f0f0f;
+  --glass-hover: #171717;
+  --glass-edge: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  --glass-chip: #1a1a1a;
+  --glass-pop: rgba(10, 10, 10, 0.96);
+  --fx-tint: #000000;
+  /* The first-look names some older rules still read. */
+  --violet: #e6e6e6;
+  --cyan: #e6e6e6;
+  --amber: #f2c94c;
+  --green: #6fcf97;
+  --red: #eb5757;
+}
+.island[data-theme="formal"][data-tone="idle"]    { --tone: #e6e6e6; --tone-2: #ffffff; --glow: transparent; }
+.island[data-theme="formal"][data-tone="working"] { --tone: #8ab4f8; --tone-2: #c6dafc; --glow: transparent; }
+.island[data-theme="formal"][data-tone="waiting"] { --tone: #f2c94c; --tone-2: #f7dc8a; --glow: transparent; }
+.island[data-theme="formal"][data-tone="done"]    { --tone: #6fcf97; --tone-2: #a9e3c1; --glow: transparent; }
+.island[data-theme="formal"][data-tone="error"]   { --tone: #eb5757; --tone-2: #f39a9a; --glow: transparent; }
+.island[data-theme="formal"][data-tone] { --fx-tint: #000000; }
+
+/* ---------- No light: the panel and pill stay pure black ---------- */
+.island[data-theme="formal"] .fx { display: none !important; }
+.island[data-theme="formal"][data-fx] .panel {
+  background: #000;
+  box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line), inset 0 -1px 0 var(--line);
+}
+.island[data-theme="formal"][data-fx] .pill__face { background: #000; }
+.island[data-theme="formal"][data-fx].is-dragover .panel { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.55); }
+
+/* ---------- Pill ---------- */
+.island[data-theme="formal"] .pill__ring { background: #000; }
+.island[data-theme="formal"][data-tone="working"] .pill__ring { background: #242424; }
+.island[data-theme="formal"][data-tone="waiting"] .pill__ring { background: color-mix(in srgb, var(--c-amber) 50%, #000); }
+.island[data-theme="formal"][data-tone="done"] .pill__ring { background: color-mix(in srgb, var(--c-green) 32%, #000); }
+.island[data-theme="formal"][data-tone="error"] .pill__ring { background: color-mix(in srgb, var(--c-red) 36%, #000); }
+.island[data-theme="formal"][data-mode="music"] .pill__ring,
+.island[data-theme="formal"][data-mode="music"][data-playing] .pill__ring,
+.island[data-theme="formal"][data-mode="peek"] .pill__ring { background: #1a1a1a; }
+.island[data-theme="formal"]:not([data-mode="limit"]) .pill:hover .pill__ring { background: #242424; }
+/* limits: the warning ring keeps its level colour (a 1.5 px line). */
+.island[data-theme="formal"][data-mode="limit"] .pill__ring { background: var(--lvl); }
+.island[data-theme="formal"] .pill__badge { background: #1f1f1f; color: #e6e6e6; }
+.island[data-theme="formal"] .pill__date { color: #b3b3b3; }
+.island[data-theme="formal"][data-mode="claude"] .pill__body::after { box-shadow: none; }
+.island[data-theme="formal"] .pill__art { background: #141414; }
+.island[data-theme="formal"] .pill__pct { background: #1f1f1f; color: #e6e6e6; }
+.island[data-theme="formal"] .eq i { background: #e6e6e6; }
+.island[data-theme="formal"] .peek__more { background: #3a3a3a; color: #fff; }
+
+/* ---------- Tab dock ---------- */
+.island[data-theme="formal"] .tabs__tab[data-tab] { --tab-c: #000000; }
+.island[data-theme="formal"] .tabs__tab:not([aria-selected="true"]) { color: #7a7a7a; }
+.island[data-theme="formal"] .tabs__tab:not([aria-selected="true"]):hover { background: #1c1c1c; color: #ffffff; }
+.island[data-theme="formal"] .tabs__tab[aria-selected="true"],
+.island[data-theme="formal"] .dock .tabs__tab[aria-selected="true"] {
+  background: #ededed;
+  box-shadow: none;
+  color: #000000;
+  text-shadow: none;
+}
+.island[data-theme="formal"] .tabs__tab[aria-selected="true"] svg { stroke: #000000; }
+.island[data-theme="formal"] .tabs__badge { background: #3a3a3a; color: #fff; }
+.island[data-theme="formal"] .tabs__tab[aria-selected="true"] .tabs__badge { background: #000; color: #fff; }
+
+/* ---------- Buttons ---------- */
+.island[data-theme="formal"] .btn {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px #3a3a3a;
+  color: #ffffff;
+}
+.island[data-theme="formal"] .btn:hover,
+.island[data-theme="formal"] .btn--deny:hover { background: #1c1c1c; color: #ffffff; }
+.island[data-theme="formal"] .btn--allow,
+.island[data-theme="formal"] .btn--primary {
+  background: #ffffff;
+  box-shadow: none;
+  color: #000000;
+}
+.island[data-theme="formal"] .btn--allow:hover,
+.island[data-theme="formal"] .btn--primary:hover { background: #e6e6e6; color: #000000; }
+.island[data-theme="formal"] .btn--allow:disabled,
+.island[data-theme="formal"] .btn--primary:disabled { background: #2a2a2a; color: #6a6a6a; opacity: 1; }
+.island[data-theme="formal"] .link-btn:hover { background: #1c1c1c; color: #ffffff; }
+.island[data-theme="formal"] .hchip,
+.island[data-theme="formal"] .mchip { background: #1a1a1a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.island[data-theme="formal"] button.hchip:hover,
+.island[data-theme="formal"] .mchip:hover,
+.island[data-theme="formal"] .mchip.is-open { background: #262626; }
+.island[data-theme="formal"] .mchip.is-on { background: #1f1f1f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); color: #fff; }
+.island[data-theme="formal"] .hchip--static { color: #e6e6e6; }
+.island[data-theme="formal"] .hchip.is-soon { color: var(--dim); }
+.island[data-theme="formal"] .hchip--focus.is-on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4); }
+
+/* Round buttons: the play buttons are white with a black glyph. */
+.island[data-theme="formal"] .round-btn { background: #ffffff; color: #000000; box-shadow: none; }
+.island[data-theme="formal"] .round-btn:hover { background: #e6e6e6; }
+
+/* ---------- Switches and choices ---------- */
+.island[data-theme="formal"] .switch { background: #2a2a2a; }
+.island[data-theme="formal"] .switch[aria-checked="true"] { background: #e6e6e6; }
+.island[data-theme="formal"] .switch[aria-checked="true"] .switch__knob { background: #000000; box-shadow: none; }
+.island[data-theme="formal"] .segmented { background: #141414; }
+.island[data-theme="formal"] .segmented button[aria-checked="true"] { background: #2a2a2a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+
+/* ---------- Progress bars: grey track, white neutral fill; limit and context bars keep the level ---------- */
+.island[data-theme="formal"] .view--music .range--progress::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(90deg, #e6e6e6, #e6e6e6) 0 0 / var(--pct) 100% no-repeat,
+    #1f1f1f;
+}
+.island[data-theme="formal"] .view--music .range--progress::-webkit-slider-thumb { box-shadow: none; }
+.island[data-theme="formal"] .perm__bar { background: #1f1f1f; }
+.island[data-theme="formal"] .urow__bar,
+.island[data-theme="formal"] .ctx__bar { background: #1f1f1f; }
+
+/* ---------- Cards and tiles: graphite, a hairline edge, no glow from below ---------- */
+.island[data-theme="formal"] .card,
+.island[data-theme="formal"] .recent-card,
+.island[data-theme="formal"] .nitem,
+.island[data-theme="formal"] .hero,
+.island[data-theme="formal"] .mini,
+.island[data-theme="formal"] .home__side .mini,
+.island[data-theme="formal"] .sgroup__card,
+.island[data-theme="formal"] .ublock,
+.island[data-theme="formal"] .utoday,
+.island[data-theme="formal"] .usage-sleep,
+.island[data-theme="formal"] .dtile__hit {
+  background: #0f0f0f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.island[data-theme="formal"] .nitem:hover,
+.island[data-theme="formal"] .dtile__hit:hover { background: #171717; }
+.island[data-theme="formal"] .nlist--compact .nitem { background: transparent; box-shadow: none; }
+.island[data-theme="formal"] .nlist--compact .nitem:hover { background: #171717; }
+.island[data-theme="formal"] .forecast__day { background: #141414; box-shadow: none; }
+.island[data-theme="formal"] .np.is-empty .np__art { background: #141414; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.island[data-theme="formal"] .np__source { background: #1a1a1a; color: #e6e6e6; }
+/* The permission card: graphite with a thin waiting-colour edge instead of an amber wash. */
+.island[data-theme="formal"] .card--perm {
+  background: #0f0f0f;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-amber) 45%, transparent);
+}
+/* Status chips: small graphite badges; only the word takes the state colour. */
+.island[data-theme="formal"] .status-chip { background: #1a1a1a; }
+.island[data-theme="formal"] .status-chip--working { color: var(--c-working); }
+.island[data-theme="formal"] .status-chip--waiting { color: var(--c-amber); }
+.island[data-theme="formal"] .status-chip--done { color: var(--c-green); }
+.island[data-theme="formal"] .status-chip--error { color: var(--c-red); }
+.island[data-theme="formal"] .dot--working { background: var(--c-working); box-shadow: none; }
+.island[data-theme="formal"] .dot--waiting { box-shadow: none; }
+.island[data-theme="formal"] .hd__eyes i { background: var(--tone); box-shadow: none; }
+
+/* ---------- Agent badges: outlined ---------- */
+.island[data-theme="formal"] .agent-chip {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px #4a4a4a;
+  color: #e6e6e6;
+}
+
+/* ---------- Drawer: white outlines on graphite instead of the yellows ---------- */
+.island[data-theme="formal"] .drawer__drop {
+  background: #0f0f0f;
+  box-shadow: inset 0 0 0 1px #e6e6e6;
+}
+.island[data-theme="formal"] .drawer__drop svg { stroke: #e6e6e6; }
+.island[data-theme="formal"].is-dragover .drawer__drop { background: #1c1c1c; box-shadow: inset 0 0 0 1.5px #ffffff; }
+.island[data-theme="formal"].is-dragover .drawer__drop svg { stroke: #ffffff; }
+.island[data-theme="formal"] .drawer__phone,
+.island[data-theme="formal"] .drawer__phone.is-soon {
+  background: #0f0f0f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  color: #e6e6e6;
+}
+.island[data-theme="formal"] .drawer__phone:hover { background: #1c1c1c; }
+
+/* ---------- Settings ---------- */
+.island[data-theme="formal"] .snav__item[aria-current="true"] { background: #1a1a1a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.island[data-theme="formal"] .snav__item[aria-current="true"] svg { color: #ffffff; }
+.island[data-theme="formal"] .segmented--size button[aria-checked="true"] .seg__frame { border-color: #e6e6e6; background: #1a1a1a; }
+
+/* ---------- Popovers ---------- */
+.island[data-theme="formal"] .menu,
+.island[data-theme="formal"] .hd__menu,
+.island[data-theme="formal"] .src-menu,
+.island[data-theme="formal"] .volpop {
+  background: rgba(10, 10, 10, 0.96);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+
+/* ---------- Lumo: one white palette; the mood shows as a small dot, not a recolour ---------- */
+.island[data-theme="formal"] .lumo,
+.island[data-theme="formal"] .lumo--idle,
+.island[data-theme="formal"] .lumo--working,
+.island[data-theme="formal"] .lumo--waiting,
+.island[data-theme="formal"] .lumo--happy,
+.island[data-theme="formal"] .lumo--error { --lumo-core: #f2f2f2; --lumo-edge: #bdbdbd; --lumo-glow: rgba(255, 255, 255, 0.14); }
+.island[data-theme="formal"] .lumo--sleeping { --lumo-core: #8a8a8a; --lumo-edge: #5a5a5a; --lumo-glow: rgba(255, 255, 255, 0.08); }
+.island[data-theme="formal"] .lumo__eye,
+.island[data-theme="formal"] .lumo__mouth--o { fill: #111111; }
+.island[data-theme="formal"] .lumo__line { stroke: #111111; }
+.island[data-theme="formal"] .lumo--happy .lumo__cheek { opacity: 0; }
+.island[data-theme="formal"] .lumo__q { fill: #e6e6e6; }
+.island[data-theme="formal"] .lumo__sparkle { fill: #ffffff; }
+.island[data-theme="formal"] .lumo__z { fill: #b3b3b3; }
+.island[data-theme="formal"] .lumo--waiting .lumo__dot { opacity: 1; fill: var(--c-amber); }
+.island[data-theme="formal"] .lumo--error .lumo__dot { opacity: 1; fill: var(--c-red); }
+.island[data-theme="formal"] .lumo--happy .lumo__dot { opacity: 1; fill: var(--c-green); }

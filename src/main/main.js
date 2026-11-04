@@ -1541,7 +1541,9 @@ const SETTABLE = {
   limitAlerts: isBool,
   limitThresholds: (v) => require('./config').isLimitThresholds(v),
   lumoSleepAt: (v) => require('./config').isLumoSleepAt(v),
-  codexUsage: isBool
+  codexUsage: isBool,
+  // theme: 'formal' or 'calm', checked by config.js
+  theme: (v) => require('./config').isTheme(v)
 };
 
 function validCity(v) {
@@ -2370,6 +2372,8 @@ async function smokeLanguage(lang, written) {
   const editInput = { file_path: `${cwdA}\\src\\settings.js`, old_string: 'theme', new_string: 'theme, darkMode' };
   feed({ hook_event_name: 'PreToolUse', session_id: A, cwd: cwdA, tool_name: 'Edit', tool_input: editInput, tool_use_id: 'a2' });
   await capture('working', lang, written);
+  // theme: the same pill in the Calm theme, so the old look stays covered.
+  await captureCalm('calm-compact', lang, written);
 
   feed({ hook_event_name: 'SessionStart', session_id: B, cwd: cwdB, source: 'startup', model: 'claude-opus-5-5' });
   feed({ hook_event_name: 'UserPromptSubmit', session_id: B, cwd: cwdB, prompt: text.promptB });
@@ -2380,6 +2384,7 @@ async function smokeLanguage(lang, written) {
   feed({ hook_event_name: 'PostToolUse', session_id: A, cwd: cwdA, tool_name: 'Edit', tool_input: editInput, tool_response: {}, tool_use_id: 'a2' });
   await setView('expanded');
   await captureSizes('expanded-sessions', lang, written);
+  await captureCalm('calm-agents', lang, written);
   await setView('compact');
 
   // The permission request goes through the real hook server (which calls store.handle).
@@ -2455,7 +2460,63 @@ async function smokeLanguage(lang, written) {
     await smokeScrollSettings(which);
     await capture(`settings-${which}`, lang, written);
   }
+  await smokeThemeChoice(lang, written);
   await setView('compact');
+}
+
+// theme: the scene in the Calm theme, then back to Formal (the default).
+async function captureCalm(state, lang, written) {
+  setSettings({ theme: 'calm' });
+  await capture(state, lang, written);
+  setSettings({ theme: 'formal' });
+}
+
+// theme: Settings › General with the theme choice, after clicking both tiles for real (renderer ->
+// IPC -> config). Formal holds the Effects switch off and disabled but keeps the stored value.
+async function smokeThemeChoice(lang, written) {
+  const probe = () => testHook(`(() => {
+    const island = document.getElementById('island');
+    const fx = document.querySelector('.sgroup[data-group="general"] .switch[data-setting="effects"]');
+    const checked = [...document.querySelectorAll('#themeSeg button[aria-checked="true"]')].map((b) => b.dataset.themeChoice);
+    const canvas = document.getElementById('fxPanel');
+    return JSON.stringify({
+      island: island.dataset.theme, html: document.documentElement.dataset.theme, checked,
+      fxDisabled: fx.disabled, fxChecked: fx.getAttribute('aria-checked'),
+      canvas: canvas ? getComputedStyle(canvas).display : null,
+      hint: document.getElementById('effectsHint').textContent
+    });
+  })()`);
+  const click = (value) => testHook(`(() => {
+    const b = document.querySelector('#themeSeg button[data-theme-choice="${value}"]');
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  const waitTheme = async (value) => {
+    const until = Date.now() + 3000;
+    while (Date.now() < until && ctx.config.get().theme !== value) await delay(40);
+    sendStateNow();
+    await delay(120);
+  };
+  const effectsBefore = ctx.config.get().effects;
+  await smokeScrollSettings('theme');
+  if (!(await click('calm'))) throw new Error('the theme choice is missing');
+  await waitTheme('calm');
+  const calm = JSON.parse(await probe());
+  if (ctx.config.get().theme !== 'calm' || calm.island !== 'calm' || calm.html !== 'calm' || calm.checked.join() !== 'calm' || calm.fxDisabled) {
+    throw new Error(`choosing Calm did not apply: ${JSON.stringify(calm)}`);
+  }
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-settings-theme-calm', lang, []);
+  await click('formal');
+  await waitTheme('formal');
+  const formal = JSON.parse(await probe());
+  if (ctx.config.get().theme !== 'formal' || formal.island !== 'formal' || formal.html !== 'formal' || formal.checked.join() !== 'formal' ||
+    !formal.fxDisabled || formal.fxChecked !== 'false' || formal.canvas !== 'none') {
+    throw new Error(`choosing Formal did not apply: ${JSON.stringify(formal)}`);
+  }
+  if (ctx.config.get().effects !== effectsBefore) throw new Error('switching themes changed the stored Effects value');
+  console.log(`[vortex-smoke] theme (${lang}): Calm and Formal applied through Settings; Effects locked in Formal (stored ${effectsBefore}); hint "${formal.hint}"`);
+  await capture('settings-theme', lang, written);
 }
 
 // ---------- Smoke: v0.2 scenes (fake data only; no helper process, no network) ----------
@@ -2756,6 +2817,7 @@ async function smokeV2(lang, written) {
   await setView('expanded');
   await smokeTab('home');
   await captureSizes('home-tab', lang, written);
+  await captureCalm('calm-home', lang, written);
   await smokeTab('music');
   await captureSizes('music-tab', lang, written);
   // Effects: the still CSS fallback (as without WebGL), then the Effects switch off.
@@ -3317,8 +3379,9 @@ async function runSmoke() {
     await smokeFocusKeys(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
-  // 2 Codex scenes, the 7 limits scenes and the 4 summary / focus / keys scenes (focus-on is two).
-  const expected = (37 + 12 + 2 + 7 + 4) * SMOKE_LANGS.length;
+  // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two) and
+  // the 4 theme scenes (settings-theme and the Calm home, agents and compact views).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

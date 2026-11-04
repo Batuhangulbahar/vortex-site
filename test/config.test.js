@@ -333,3 +333,29 @@ test('focus: set({doNotDisturb}) is an alias for focusMode and never stores the 
   config.set({ focusMode: false });
   assert.equal(createConfig(dir).get().focusMode, false);
 });
+
+test('theme: defaults to formal for new configs and for existing configs without the key', () => {
+  assert.equal(createConfig(tempDir()).get().theme, 'formal');
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, effects: false, token: 'e'.repeat(48) }));
+  const value = createConfig(dir).get();
+  assert.equal(value.theme, 'formal');
+  assert.equal(value.effects, false); // the stored Effects choice is kept as it was
+});
+
+test('theme: calm is kept, set() refuses anything else, and a bad value on disk falls back to formal', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'calm', token: 'e'.repeat(48) }));
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().theme, 'calm');
+  for (const bad of ['dark', '', null, 1, { a: 1 }, 'Formal']) {
+    assert.equal(cfg.set({ theme: bad }).theme, 'calm');
+  }
+  assert.equal(cfg.set({ theme: 'formal' }).theme, 'formal');
+  assert.equal(createConfig(dir).get().theme, 'formal');
+
+  const bad = tempDir();
+  fs.writeFileSync(path.join(bad, 'config.json'), JSON.stringify({ theme: 'neon', token: 'e'.repeat(48) }));
+  assert.equal(createConfig(bad).get().theme, 'formal');
+  assert.equal(readDisk(bad).theme, 'formal');
+});

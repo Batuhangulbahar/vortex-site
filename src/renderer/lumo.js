@@ -2,6 +2,7 @@
 // Lumo: Vortex's mascot, a small glowing light-wisp with two eyes and a flame-like tail.
 // Built from static SVG nodes (no data ever reaches markup). Moods are pure CSS classes:
 // idle | working | waiting | happy | error | sleeping (limits: a usage limit is near its end).
+// theme: in the Formal theme Lumo keeps one white palette and a small dot shows the mood instead.
 
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
@@ -130,6 +131,9 @@
     z1.textContent = 'z';
     const z2 = el('text', { class: 'lumo__z lumo__z--b', x: '41.5', y: '9.5', 'text-anchor': 'middle' }, zz);
     z2.textContent = 'z';
+    // theme: a small state dot beside Lumo. Only the Formal theme shows it (waiting, error, happy),
+    // in place of recolouring Lumo; island.css draws it.
+    el('circle', { class: 'lumo__dot', cx: '41', cy: '37', r: '3.4' }, svg);
 
     return svg;
   }

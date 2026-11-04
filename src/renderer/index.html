@@ -383,6 +383,18 @@
               <div class="sgroup__card">
                 <div class="setting setting--column">
                   <div class="setting__text">
+                    <span id="themeLabel" class="setting__label" data-i18n="settings.theme">Theme</span>
+                  </div>
+                  <!-- theme: each choice shows a small swatch of its own palette (fixed colours, so both
+                       read the same whichever theme is active). -->
+                  <div id="themeSeg" class="segmented segmented--2 segmented--preview segmented--theme" role="radiogroup" aria-labelledby="themeLabel">
+                    <button type="button" role="radio" data-theme-choice="formal"><span class="seg__swatch seg__swatch--formal" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.formal">Formal</span></button>
+                    <button type="button" role="radio" data-theme-choice="calm"><span class="seg__swatch seg__swatch--calm" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.calm">Calm</span></button>
+                  </div>
+                </div>
+
+                <div class="setting setting--column">
+                  <div class="setting__text">
                     <span id="langLabel" class="setting__label" data-i18n="settings.language">Language</span>
                   </div>
                   <div id="langSeg" class="segmented" role="radiogroup" aria-labelledby="langLabel">
@@ -439,7 +451,7 @@
                 <div class="setting">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.effects">Effects</span>
-                    <span class="setting__hint" data-i18n="settings.effectsHint"></span>
+                    <span id="effectsHint" class="setting__hint" data-i18n="settings.effectsHint"></span>
                   </div>
                   <button type="button" class="switch" role="switch" data-setting="effects" data-i18n-label="settings.effects"><span class="switch__knob"></span></button>
                 </div>

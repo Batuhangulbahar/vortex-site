@@ -5,8 +5,9 @@
 // idle periwinkle, soft lilac while a song plays) mixed, on the panel, with the one calm accent.
 // All tints are soft and desaturated and the light stays low: a quiet glow, not a neon one.
 //
-// It reads everything it needs from #island (data-fx, data-tone, data-mode, data-playing,
-// data-tab, .is-expanded), so island.js only has to set data-fx from the "effects" setting.
+// It reads everything it needs from #island (data-fx, data-theme, data-tone, data-mode, data-playing,
+// data-tab, .is-expanded), so island.js only has to set data-fx from the "effects" setting and
+// data-theme from the theme. The Formal theme keeps the light off whatever "effects" says.
 // Cost control: at most ~30 frames a second; nothing runs while the panel is closed (panel layer)
 // or open (pill layer), while the page is hidden, after IDLE_MS without input or a state change,
 // under prefers-reduced-motion (one still frame instead), or in smoke mode (one frame at a fixed
@@ -125,7 +126,8 @@
   }
 
   function effectsOn() {
-    return island.dataset.fx !== 'off';
+    // theme: Formal is pure black, so the light stays off there.
+    return island.dataset.fx !== 'off' && island.dataset.theme !== 'formal';
   }
 
   // Target colours for a layer: state first; only an idle island gives way to music pink (a done
@@ -422,7 +424,8 @@
     wasResizing = resizing;
     const next = [
       island.dataset.fx, island.dataset.tone, island.dataset.mode, island.dataset.playing,
-      island.dataset.tab, hasClass('is-expanded'), hasClass('is-dragover'), island.dataset.visible
+      island.dataset.tab, hasClass('is-expanded'), hasClass('is-dragover'), island.dataset.visible,
+      island.dataset.theme
     ].join('|');
     if (next === snapshot) return;
     const wasOpen = snapshot.split('|')[5] === 'true';
@@ -430,7 +433,7 @@
     lastActivity = performance.now();
     // Opening shows the right tint at once; later changes ease over.
     refresh(hasClass('is-expanded') && !wasOpen);
-  }).observe(island, { attributes: true, attributeFilter: ['class', 'data-fx', 'data-tone', 'data-mode', 'data-playing', 'data-tab', 'data-visible'] });
+  }).observe(island, { attributes: true, attributeFilter: ['class', 'data-fx', 'data-theme', 'data-tone', 'data-mode', 'data-playing', 'data-tab', 'data-visible'] });
 
   for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) {
     window.addEventListener(type, poke, { passive: true, capture: true });

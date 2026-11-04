@@ -209,6 +209,8 @@
     notifEmpty: $('notifEmpty'),
     // settings
     langSeg: $('langSeg'),
+    themeSeg: $('themeSeg'),
+    effectsHint: $('effectsHint'),
     sizeSeg: $('sizeSeg'),
     pillDateSeg: $('pillDateSeg'),
     connStatus: $('connStatus'),
@@ -441,7 +443,7 @@
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
       focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
-      pillDate: 'short',
+      pillDate: 'short', theme: 'formal',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false
     }, src.settings || {});
@@ -1435,6 +1437,10 @@
     if (mode === 'limit' && limitFlash) dom.island.dataset.alert = String(limitFlash.level);
     else delete dom.island.dataset.alert;
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
+    // theme: on #island (scoped rules, read by shader.js) and on <html> (page-level tokens).
+    const theme = themeName();
+    dom.island.dataset.theme = theme;
+    if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
     dom.island.dataset.focus = state.settings.focusMode === true ? 'on' : 'off';
     dom.island.dataset.size = islandSize();
     syncFrame();
@@ -3584,6 +3590,11 @@
     return state.settings && state.settings.islandSize === 'large' ? 'large' : 'classic';
   }
 
+  // theme: 'formal' (the default) unless Calm was chosen.
+  function themeName() {
+    return state.settings && state.settings.theme === 'calm' ? 'calm' : 'formal';
+  }
+
   // ---------- settings: group list ----------
 
   // The list on the left of Settings lights the group in view. A click on it scrolls there and
@@ -3629,9 +3640,16 @@
 
   function renderSwitches() {
     const s = state.settings;
+    // theme: Formal keeps the light off, so its switch reads off and cannot be changed there; the
+    // stored value stays as it was and comes back with Calm.
+    const fxLocked = themeName() === 'formal';
     for (const sw of document.querySelectorAll('.switch[data-setting]')) {
-      sw.setAttribute('aria-checked', String(!!s[sw.dataset.setting]));
+      const locked = fxLocked && sw.dataset.setting === 'effects';
+      sw.setAttribute('aria-checked', String(locked ? false : !!s[sw.dataset.setting]));
+      sw.disabled = locked;
+      sw.closest('.setting')?.classList.toggle('is-locked', locked);
     }
+    if (dom.effectsHint) setText(dom.effectsHint, t(fxLocked ? 'settings.effectsFormal' : 'settings.effectsHint'));
   }
 
   // Each choice shows today's date in that format (in the UI language) above its name; the
@@ -3657,6 +3675,12 @@
       const checked = b.dataset.lang === current;
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1; // roving tabindex: one Tab stop, arrow keys move the choice
+    }
+    const theme = themeName();
+    for (const b of dom.themeSeg.querySelectorAll('button[data-theme-choice]')) {
+      const checked = b.dataset.themeChoice === theme;
+      b.setAttribute('aria-checked', String(checked));
+      b.tabIndex = checked ? 0 : -1;
     }
     const size = islandSize();
     for (const b of dom.sizeSeg.querySelectorAll('button')) {
@@ -4533,6 +4557,20 @@
       changeSetting({ pillDate: next.dataset.pillDate });
       next.focus();
     });
+    dom.themeSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-theme-choice]');
+      if (b) changeSetting({ theme: b.dataset.themeChoice });
+    });
+    dom.themeSeg.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...dom.themeSeg.querySelectorAll('button[data-theme-choice]')];
+      const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+      const next = buttons[(current + step + buttons.length) % buttons.length];
+      changeSetting({ theme: next.dataset.themeChoice });
+      next.focus();
+    });
     dom.sizeSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-size]');
       if (b) changeSetting({ islandSize: b.dataset.size });
@@ -5108,6 +5146,7 @@
           return n && n.closest('.setting');
         };
         const target = which === 'effects' ? rowOf('[data-setting="effects"]')
+          : which === 'theme' ? rowOf('#themeSeg')
           : which === 'size' ? rowOf('#sizeSeg')
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')

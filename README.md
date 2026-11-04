@@ -31,4 +31,4 @@ npm test                       # birim testleri / unit tests
 VORTEX_SMOKE=<klasör> VORTEX_DEV_DIR=<klasör> npx electron .   # 16 ekran görüntüsü / 16 screenshots
 ```
 
-Tasarım ve modül sözleşmesi: [docs/SPEC.md](docs/SPEC.md).
+Tasarım ve modül sözleşmesi: [docs/SPEC.md](docs/SPEC.md), [docs/SPEC-v0.2.md](docs/SPEC-v0.2.md), [docs/SPEC-v0.4.md](docs/SPEC-v0.4.md).

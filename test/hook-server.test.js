@@ -499,3 +499,24 @@ test('onHookEvent sees every hook event after the store, Codex ones normalized',
   await request(port, { path: CODEX, headers: auth, body: { session_id: 'x1', hook_event_name: 'SessionEnd' } });
   assert.deepEqual(events.map((e) => [e.agent, e.hook_event_name]), [['claude', 'Stop'], ['codex', 'Stop'], ['codex', 'SessionEnd']]);
 });
+
+test('onDecision reports answers given in Vortex, never timeouts', async (t) => {
+  const store = createSessionStore();
+  const cfg = { token: TOKEN, answerPermissions: true, permissionWaitSeconds: 5 };
+  const decisions = [];
+  const server = createHookServer({ store, getConfig: () => cfg, onDecision: (agent, behavior) => decisions.push([agent, behavior]) });
+  const port = await server.start(0);
+  t.after(() => server.stop());
+  const first = request(port, { headers: auth, body: permBody });
+  const a = await waitFor(() => store.getState().pending[0]);
+  server.decide(a.id, 'deny');
+  await first;
+  const second = request(port, { path: '/vortex-hook/codex', headers: auth, body: { ...permBody, session_id: 'c1', turn_id: 'x' } });
+  const b = await waitFor(() => store.getState().pending[0]);
+  server.decide(b.id, 'allow');
+  await second;
+  assert.deepEqual(decisions, [['claude', 'deny'], ['codex', 'allow']]);
+  cfg.permissionWaitSeconds = 0.1;
+  await request(port, { headers: auth, body: { ...permBody, session_id: 's2' } });
+  assert.equal(decisions.length, 2);
+});

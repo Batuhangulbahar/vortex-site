@@ -39,7 +39,9 @@ function defaultConfig() {
     weatherAutoLocation: true,
     pcNotifications: true,
     notificationContent: true,
-    doNotDisturb: false,
+    // focus: one switch that silences PC notification peeks and agent done / error sounds and toasts;
+    // permission requests and the last limit warning still come through. Replaces doNotDisturb.
+    focusMode: false,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
@@ -158,7 +160,18 @@ function createConfig(dir) {
         current[key] = clone(rule.fallback);
         if (key in data) badChoice = true;
       }
-      dirty = !hasToken || badChoice;
+      // focus: the old "Do not disturb" switch becomes focus mode, and its key leaves the file.
+      let migrated = false;
+      if (Object.hasOwn(data, 'doNotDisturb')) {
+        if (!Object.hasOwn(data, 'focusMode') && data.doNotDisturb === true) current.focusMode = true;
+        delete current.doNotDisturb;
+        migrated = true;
+      }
+      if (typeof current.focusMode !== 'boolean') {
+        current.focusMode = false;
+        migrated = true;
+      }
+      dirty = !hasToken || badChoice || migrated;
     }
   } catch (err) {
     lastError = err;
@@ -186,6 +199,11 @@ function createConfig(dir) {
       if (isPlainObject(partial)) {
         for (const [key, value] of Object.entries(partial)) {
           if (value === undefined) continue;
+          // focus: the old key is an alias that sets focus mode.
+          if (key === 'doNotDisturb') {
+            if (typeof value === 'boolean') current.focusMode = value;
+            continue;
+          }
           // Own keys only: 'constructor' or 'toString' must not reach Object.prototype.
           const rule = Object.hasOwn(CHOICES, key) ? CHOICES[key] : null;
           if (rule && !rule.valid(value)) continue;

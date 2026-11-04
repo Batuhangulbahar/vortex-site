@@ -10,6 +10,7 @@
   const Weather = window.VortexWeather;
   const PillDate = window.VortexPillDate;
   const Limits = window.VortexLimitsFormat;
+  const PermKeys = window.VortexPermKeys;
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
@@ -68,6 +69,7 @@
     pillClock: $('pillClock'),
     pillDate: $('pillDate'),
     pillWeather: $('pillWeather'),
+    pillFocus: $('pillFocus'),
     pillWxIcon: $('pillWxIcon'),
     pillWxTemp: $('pillWxTemp'),
     pillArtBtn: $('pillArtBtn'),
@@ -114,6 +116,9 @@
     usageSleepReason: $('usageSleepReason'),
     usageClaude: $('usageClaude'),
     usageCodex: $('usageCodex'),
+    usageToday: $('usageToday'),
+    usageTodayRows: $('usageTodayRows'),
+    usageTodayNote: $('usageTodayNote'),
     setLimits: $('setLimits'),
     slStatus: $('slStatus'),
     slText: $('slText'),
@@ -164,6 +169,8 @@
     homeClaude: $('homeClaude'),
     homeClaudeDot: $('homeClaudeDot'),
     homeClaudeText: $('homeClaudeText'),
+    chipFocus: $('chipFocus'),
+    chipFocusText: $('chipFocusText'),
     // music
     npCard: $('npCard'),
     npArt: $('npArt'),
@@ -360,6 +367,11 @@
   let slOffer = false; // install refused because there is no status line yet: offer to add one
   let slNotCommand = false; // install refused because the status line is not a command
   let thresholdErrorRow = -1; // the threshold row whose last step was refused
+  let todaySig = '';
+
+  // keyboard Y / N on the oldest permission card (only while the island window has focus)
+  let keysArmedAt = 0; // restarts whenever the window gains focus
+  let keysForced = false; // smoke: show the key hints and treat the window as focused
 
   // settings
   let cityResults = [];
@@ -428,7 +440,7 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      doNotDisturb: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
+      focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
       pillDate: 'short',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false
@@ -528,8 +540,20 @@
       },
       thresholds: validThresholds(src.thresholds) ? src.thresholds.slice() : settings.limitThresholds.slice(),
       sleepAt: Number.isInteger(src.sleepAt) ? src.sleepAt : settings.lumoSleepAt,
-      stale: { claude: stale.claude === true, codex: stale.codex === true }
+      stale: { claude: stale.claude === true, codex: stale.codex === true },
+      today: normToday(src.today)
     };
+  }
+
+  // The daily summary: per agent, sessions with a prompt, Vortex approvals and active time.
+  function normToday(d) {
+    const src = isObj(d) ? d : {};
+    const one = (a) => {
+      const x = isObj(a) ? a : {};
+      const n = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+      return { sessions: n(x.sessions), allowed: n(x.allowed), denied: n(x.denied), activeMs: n(x.activeMs) };
+    };
+    return { claude: one(src.claude), codex: one(src.codex) };
   }
 
   // Codex: the hook connection block of state.connection.
@@ -1062,8 +1086,10 @@
   function toneOf(session, waitingIds, now) {
     if (waitingIds.has(session.id) || session.status === 'waiting') return 'waiting';
     if (session.status === 'working') return 'working';
-    if (session.status === 'error') return flashing(errorAt, session, now) ? 'error' : 'idle';
-    if (session.status === 'done') return flashing(doneAt, session, now) ? 'done' : 'idle';
+    // focus: a finished or failed agent does not flash the pill (its dot and lists still update).
+    const quiet = state.settings.focusMode === true;
+    if (session.status === 'error') return !quiet && flashing(errorAt, session, now) ? 'error' : 'idle';
+    if (session.status === 'done') return !quiet && flashing(doneAt, session, now) ? 'done' : 'idle';
     return 'idle';
   }
 
@@ -1279,7 +1305,7 @@
 
   function canPeek() {
     const s = state.settings;
-    return !expanded && !s.doNotDisturb && s.pcNotifications !== false && state.pending.length === 0;
+    return !expanded && !s.focusMode && s.pcNotifications !== false && state.pending.length === 0;
   }
 
   function peekAge(item) {
@@ -1409,6 +1435,7 @@
     if (mode === 'limit' && limitFlash) dom.island.dataset.alert = String(limitFlash.level);
     else delete dom.island.dataset.alert;
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
+    dom.island.dataset.focus = state.settings.focusMode === true ? 'on' : 'off';
     dom.island.dataset.size = islandSize();
     syncFrame();
     // Also for shader.js; set on every render so it never stays 'true' after the music has gone.
@@ -1417,7 +1444,10 @@
     renderPill(top, tone, mode);
     renderHeader(tone);
     renderTabs();
+    // The focus switch also sits in the Notifications header: keep every switch in step.
+    renderSwitches();
     if (expanded) renderPanel();
+    syncKeysLive();
     scheduleDoneExpiry();
   }
 
@@ -1621,6 +1651,10 @@
       setText(dom.pillWxTemp, temp(w.current.temp));
       extra = weatherLabel(w);
     }
+    // focus: a small ring after the clock and date while focus mode is on.
+    const focus = state.settings.focusMode === true;
+    dom.pillFocus.hidden = !focus;
+    if (focus) extra = [extra, t('focus.pill')].filter(Boolean).join(' · ');
     // A session that ended in an error stays visible as a dizzy Lumo next to the clock.
     const hasError = state.sessions.some((s) => s.status === 'error');
     lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
@@ -1801,7 +1835,10 @@
       }
       if (dom.permList.children[index] !== refs.root) dom.permList.insertBefore(refs.root, dom.permList.children[index] || null);
       updatePermCard(refs, p);
+      // Y / N always answer the oldest request: the first card.
+      refs.root.classList.toggle('is-key-target', index === 0);
     });
+    syncKeysLive();
   }
 
   function buildPermCard(p) {
@@ -1812,16 +1849,26 @@
     const agent = agentChip();
     const tool = make('span', 'chip');
     head.append(project, agent, tool);
+    // The kind of request, then (while the window has focus) the Y / N hint on the same line, so the
+    // card keeps its height and the session rows under it stay in view.
     const kind = make('div', 'perm__kind');
+    const kindText = make('span', 'perm__kind-text');
+    const keys = make('span', 'perm__keys');
+    kind.append(kindText, keys);
     const code = make('pre', 'code');
     const note = make('p', 'perm__note');
     note.hidden = true;
     const footer = make('div', 'perm__footer');
     const time = make('span', 'perm__time');
+    // Each button carries its key (shown only while the window has focus, see syncKeysLive).
     const deny = make('button', 'btn btn--deny');
     deny.type = 'button';
+    const denyLabel = make('span', 'btn__label');
+    deny.append(denyLabel, make('kbd', 'perm__kbd', 'N'));
     const allow = make('button', 'btn btn--allow');
     allow.type = 'button';
+    const allowLabel = make('span', 'btn__label');
+    allow.append(allowLabel, make('kbd', 'perm__kbd', 'Y'));
     footer.append(time, deny, allow);
     const bar = make('div', 'perm__bar');
     const fill = make('span');
@@ -1834,7 +1881,7 @@
 
     root.append(head, kind, code, note, footer, bar);
     const refs = {
-      root, project, agent, tool, kind, code, note, time, deny, allow, bar,
+      root, project, agent, tool, kind, kindText, code, note, time, deny, allow, denyLabel, allowLabel, keys, bar,
       armedAt: performance.now() + ARM_MS,
       downAt: -Infinity
     };
@@ -1875,14 +1922,16 @@
     setText(refs.tool, p.tool || '');
     refs.tool.hidden = !p.tool;
     refs.tool.title = p.tool || '';
-    setText(refs.kind, permKindText(p.kind));
+    setText(refs.kindText, permKindText(p.kind));
     setText(refs.code, p.input || p.target || '');
     // The card cannot show exactly what Allow would approve: only the terminal may allow it.
     const unsafe = p.truncated === true || p.suspicious === true;
     refs.note.hidden = !unsafe;
     setText(refs.note, p.suspicious ? t('perm.suspicious') : p.truncated ? t('perm.truncated') : '');
-    setText(refs.deny, t('perm.deny'));
-    setText(refs.allow, t('perm.allow'));
+    setText(refs.denyLabel, t('perm.deny'));
+    setText(refs.allowLabel, t('perm.allow'));
+    setText(refs.keys, t('perm.keysHint'));
+    refs.keys.setAttribute('aria-label', t('perm.keysLabel'));
 
     const left = (Number(p.expiresAt) || 0) - Date.now();
     const status = decisions.get(p.id);
@@ -1903,6 +1952,65 @@
     refs.deny.classList.toggle('is-arming', wait > 0);
     if (wait > 0) scheduleArmRender(wait);
     refs.bar.hidden = p.expiresAt == null;
+  }
+
+  // ---------- keyboard Y / N ----------
+
+  // The key hints, the focus outline on the oldest card and the keys themselves work only while the
+  // island window has focus (a click on it, or Ctrl+Alt+V while a request is pending). Vortex never
+  // takes Y or N from other apps.
+  function keysFocused() {
+    return keysForced || document.hasFocus();
+  }
+
+  function syncKeysLive() {
+    dom.island.classList.toggle('keys-live', expanded && state.pending.length > 0 && keysFocused());
+  }
+
+  function onWindowFocus() {
+    // A key pressed right as the window takes focus may have been aimed at another app.
+    keysArmedAt = performance.now() + ARM_MS;
+    syncKeysLive();
+  }
+
+  function shakeCard(node) {
+    node.classList.remove('is-shake');
+    void node.offsetWidth;
+    node.classList.add('is-shake');
+  }
+
+  function onPermKey(e) {
+    if (!expanded || !state.pending.length) return;
+    const p = state.pending[0];
+    const refs = permCards.get(p.id);
+    if (!refs || !refs.root.isConnected) return;
+    const target = e.target && e.target.nodeType === 1 ? e.target : null;
+    const status = decisions.get(p.id);
+    const expired = p.expiresAt != null && (Number(p.expiresAt) || 0) - Date.now() <= 0;
+    const input = {
+      key: e.key,
+      repeat: e.repeat,
+      ctrl: e.ctrlKey,
+      alt: e.altKey,
+      meta: e.metaKey,
+      shift: e.shiftKey,
+      targetTag: target ? target.tagName : '',
+      targetEditable: Boolean(target && target.isContentEditable),
+      armed: performance.now() >= Math.max(armedAt(refs), keysArmedAt),
+      allowDisabled: p.truncated === true || p.suspicious === true,
+      locked: status === 'sending' || status === 'failed' || expired,
+      hasPending: true,
+      focused: keysFocused()
+    };
+    const behavior = PermKeys.keyDecision(input);
+    if (behavior) {
+      e.preventDefault();
+      decide(p.id, behavior);
+    } else if (PermKeys.blockedAllow(input)) {
+      // Allow is locked for this card: only the terminal can approve it.
+      e.preventDefault();
+      shakeCard(refs.root);
+    }
   }
 
   function decide(id, behavior) {
@@ -2357,6 +2465,19 @@
     setText(dom.homeClaudeText, chip);
     dom.homeClaude.title = text;
     dom.homeClaude.setAttribute('aria-label', text);
+    renderFocusChip();
+  }
+
+  // focus: the Home chip is a small ring while off and "Focus on" while on; a click toggles it.
+  function renderFocusChip() {
+    const on = state.settings.focusMode === true;
+    dom.chipFocus.classList.toggle('is-on', on);
+    dom.chipFocus.classList.toggle('hchip--icon', !on);
+    dom.chipFocus.setAttribute('aria-pressed', String(on));
+    dom.chipFocusText.hidden = !on;
+    const label = on ? t('focus.on') : t('focus.off');
+    dom.chipFocus.title = label + ' · ' + t('focus.hint');
+    dom.chipFocus.setAttribute('aria-label', label);
   }
 
   // ---------- render: limits page ----------
@@ -2398,6 +2519,49 @@
     }
     renderUsageBlock(dom.usageClaude, 'claude', L.usage.claude, L.stale.claude, now);
     renderUsageBlock(dom.usageCodex, 'codex', L.usage.codex, L.stale.codex, now);
+    renderToday(L.today);
+  }
+
+  // The Today card: one row per agent (sessions · allowed · denied · active time), the note that
+  // only approvals given in Vortex count, or "Nothing yet today".
+  function renderToday(today) {
+    const agents = ['claude', 'codex'];
+    const any = agents.some((a) => {
+      const x = today[a];
+      return x.sessions || x.allowed || x.denied || x.activeMs >= 60000;
+    });
+    const view = any ? agents.map((a) => {
+      const x = today[a];
+      return [
+        a,
+        x.sessions === 1 ? t('summary.sessionsOne') : t('summary.sessions', { n: x.sessions }),
+        t('summary.allowed', { n: x.allowed }),
+        t('summary.denied', { n: x.denied }),
+        t('summary.active', { time: Limits.durationText(t, x.activeMs) })
+      ];
+    }) : null;
+    const sig = lang + '|' + JSON.stringify(view);
+    if (sig === todaySig) return;
+    todaySig = sig;
+    clear(dom.usageTodayRows);
+    dom.usageTodayNote.hidden = !view;
+    if (!view) {
+      dom.usageTodayRows.append(make('p', 'utoday__empty', t('summary.empty')));
+      return;
+    }
+    for (const [agent, ...parts] of view) {
+      const row = make('div', 'utoday__row');
+      row.dataset.agent = agent;
+      const chip = agentChip();
+      setAgentChip(chip, { agent });
+      const stats = make('span', 'utoday__stats');
+      parts.forEach((text, i) => {
+        if (i) stats.append(make('span', 'utoday__sep', '·'));
+        stats.append(make('span', 'utoday__stat', text));
+      });
+      row.append(chip, stats);
+      dom.usageTodayRows.append(row);
+    }
   }
 
   // One agent: badge, plan and age on top, then a row per window (or a status line), then the
@@ -4188,6 +4352,8 @@
     // itself for that request closes again once nothing is pending.
     const claim = (e) => {
       if (e && e.target && e.target.closest && e.target.closest('.btn--allow, .btn--deny')) return;
+      // Y / N answering a request is not "real use" either.
+      if (e && e.type === 'keydown' && state.pending.length && PermKeys.keyIntent(e.key)) return;
       autoExpanded = false;
     };
     dom.panel.addEventListener('pointerdown', claim, true);
@@ -4326,6 +4492,10 @@
       }
       setExpanded(false);
     });
+    document.addEventListener('keydown', onPermKey);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('blur', syncKeysLive);
+    dom.chipFocus.addEventListener('click', () => changeSetting({ focusMode: state.settings.focusMode !== true }));
     document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
     document.addEventListener('pointerdown', (e) => {
       if (openMenu && !e.target.closest('.menu')) {
@@ -4544,6 +4714,8 @@
       render();
     }
     if (sig.type === 'done' || sig.type === 'permission' || sig.type === 'error') {
+      // focus: only permission requests keep their sound and bump.
+      if (state.settings.focusMode === true && sig.type !== 'permission') return;
       if (state.settings.sound !== false) Sound.play(sig.type);
       if (!expanded) {
         dom.pill.classList.remove('is-bump');
@@ -4875,6 +5047,28 @@
         osdUntil = 0;
         render();
       },
+      // keyboard: shows the Y / N hints and lets keys through as if the window had focus (smoke
+      // windows are never focused).
+      setKeyHints(on) {
+        keysForced = Boolean(on);
+        keysArmedAt = 0;
+        syncKeysLive();
+        return dom.island.classList.contains('keys-live');
+      },
+      // Sends a real keydown to the document, as a key press on the focused island would.
+      pressKey(key, target) {
+        const node = target ? document.querySelector(target) : document.body;
+        (node || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+        return true;
+      },
+      // Scrolls the Limits page down to the Today card.
+      scrollUsage(which) {
+        const node = which === 'today' ? dom.usageToday : null;
+        if (!node) return false;
+        const box = dom.viewUsage;
+        box.scrollTop = Math.max(0, node.offsetTop - box.offsetTop - 4);
+        return box.scrollTop;
+      },
       // limits: ends a warning on the pill at once.
       clearLimit() {
         limitFlash = null;
@@ -4916,6 +5110,7 @@
         const target = which === 'effects' ? rowOf('[data-setting="effects"]')
           : which === 'size' ? rowOf('#sizeSeg')
           : which === 'pillDate' ? rowOf('#pillDateSeg')
+          : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')
           : which === 'claude' ? rowOf('#btnConn')
           : which === 'codex' ? rowOf('#btnCodex')
           : which === 'limits' ? $('setLimits')

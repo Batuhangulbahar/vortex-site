@@ -92,7 +92,8 @@ test('v0.2 defaults are present', () => {
   assert.equal(value.weatherAutoLocation, true);
   assert.equal(value.pcNotifications, true);
   assert.equal(value.notificationContent, true);
-  assert.equal(value.doNotDisturb, false);
+  assert.equal(value.focusMode, false);
+  assert.equal('doNotDisturb' in value, false);
   assert.deepEqual(value.mutedApps, []);
   assert.equal(value.ytmusicClientId, null);
   assert.equal(value.ytmusicToken, null);
@@ -275,4 +276,60 @@ test('bad limit values on disk fall back to their defaults and are rewritten', (
   // The fallback is a copy: changing the value never changes the default.
   createConfig(dir).set({ limitThresholds: [10, 20, 30] });
   assert.deepEqual(require('../src/main/config').DEFAULT_LIMIT_THRESHOLDS, [60, 80, 90]);
+});
+
+// ---------- focus mode ----------
+
+function writeConfig(dir, data) {
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ token: 'f'.repeat(48), ...data }));
+}
+
+function readDisk(dir) {
+  return JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+}
+
+test('focus: doNotDisturb=true on disk becomes focusMode=true and the old key is removed', () => {
+  const dir = tempDir();
+  writeConfig(dir, { doNotDisturb: true, sound: false });
+  const value = createConfig(dir).get();
+  assert.equal(value.focusMode, true);
+  assert.equal('doNotDisturb' in value, false);
+  const disk = readDisk(dir);
+  assert.equal(disk.focusMode, true);
+  assert.equal('doNotDisturb' in disk, false);
+  assert.equal(disk.sound, false);
+});
+
+test('focus: doNotDisturb=false migrates to focusMode=false; an explicit focusMode wins', () => {
+  const a = tempDir();
+  writeConfig(a, { doNotDisturb: false });
+  assert.equal(createConfig(a).get().focusMode, false);
+  assert.equal('doNotDisturb' in readDisk(a), false);
+  const b = tempDir();
+  writeConfig(b, { doNotDisturb: true, focusMode: false });
+  assert.equal(createConfig(b).get().focusMode, false);
+  assert.equal('doNotDisturb' in readDisk(b), false);
+});
+
+test('focus: a config without either key gets focusMode=false; a non-boolean is repaired', () => {
+  const a = tempDir();
+  writeConfig(a, {});
+  assert.equal(createConfig(a).get().focusMode, false);
+  const b = tempDir();
+  writeConfig(b, { focusMode: 'yes' });
+  assert.equal(createConfig(b).get().focusMode, false);
+  assert.equal(readDisk(b).focusMode, false);
+});
+
+test('focus: set({doNotDisturb}) is an alias for focusMode and never stores the old key', () => {
+  const dir = tempDir();
+  const config = createConfig(dir);
+  config.set({ doNotDisturb: true });
+  assert.equal(config.get().focusMode, true);
+  assert.equal('doNotDisturb' in config.get(), false);
+  assert.equal('doNotDisturb' in readDisk(dir), false);
+  config.set({ doNotDisturb: 'nope' });
+  assert.equal(config.get().focusMode, true);
+  config.set({ focusMode: false });
+  assert.equal(createConfig(dir).get().focusMode, false);
 });

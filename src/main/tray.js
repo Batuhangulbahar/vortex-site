@@ -8,7 +8,7 @@ const electron = require('electron');
 const ASSETS = path.join(__dirname, '..', '..', 'assets');
 
 // Pure: builds a Menu template from the current view of the app.
-// view: { lang, visible, installed, codexInstalled, language /* setting: null|'en'|'tr' */ }
+// view: { lang, visible, installed, codexInstalled, focus, language /* setting: null|'en'|'tr' */ }
 // t: (lang, key, params) => string
 function buildMenuTemplate(view, t, actions) {
   const lang = view.lang;
@@ -18,6 +18,8 @@ function buildMenuTemplate(view, t, actions) {
     { label: tr(view.visible ? 'tray.hide' : 'tray.show'), click: () => actions.toggleVisible() },
     { label: tr('tray.expand'), click: () => actions.expand() },
     { label: tr('tray.settings'), click: () => actions.openSettings() },
+    // focus: the same switch as Settings > General and the Home header chip.
+    { label: tr('tray.focus'), type: 'checkbox', checked: Boolean(view.focus), click: () => actions.toggleFocus() },
     { type: 'separator' },
     view.installed
       ? { label: tr('tray.disconnect'), click: () => actions.disconnect() }
@@ -55,7 +57,7 @@ function loadTrayImage() {
 }
 
 // getView(): see buildMenuTemplate. actions: toggleVisible, expand, openSettings,
-// connect, disconnect, codexConnect, codexDisconnect, setLanguage(setting), quit, click.
+// connect, disconnect, codexConnect, codexDisconnect, toggleFocus, setLanguage(setting), quit, click.
 function createTray({ getView, t, actions }) {
   const { Tray, Menu } = electron;
   const tray = new Tray(loadTrayImage());

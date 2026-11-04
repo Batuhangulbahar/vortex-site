@@ -12,7 +12,7 @@ const {
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 
 function setup(cfg = {}, extra = {}) {
-  const config = { pcNotifications: true, notificationContent: true, doNotDisturb: false, mutedApps: [], ...cfg };
+  const config = { pcNotifications: true, notificationContent: true, focusMode: false, mutedApps: [], ...cfg };
   const helpers = [];
   const spawned = [];
   const fakeCreateHelper = (opts) => {
@@ -119,14 +119,21 @@ test('notificationContent=false: title and body never leave main', () => {
   assert.equal(n.getState().items[0].contentHidden, false);
 });
 
-test('do not disturb collects silently: no peek, still listed and unread', () => {
-  const { n, toast, peeks, config } = setup({ doNotDisturb: true });
+test('focus mode collects silently: no peek, still listed and unread', () => {
+  const { n, toast, peeks, config } = setup({ focusMode: true });
   toast(1);
   assert.equal(peeks.length, 0);
   assert.equal(n.getState().items.length, 1);
   assert.equal(n.getState().unread, 1);
-  config.doNotDisturb = false;
+  config.focusMode = false;
   toast(2);
+  assert.equal(peeks.length, 1);
+  assert.equal(n.getState().items.length, 2);
+});
+
+test('the retired doNotDisturb key no longer silences peeks on its own', () => {
+  const { toast, peeks } = setup({ doNotDisturb: true });
+  toast(1);
   assert.equal(peeks.length, 1);
 });
 

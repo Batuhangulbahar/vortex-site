@@ -669,3 +669,43 @@ test('extras are dropped when the session ends, after 30 quiet minutes, and capp
   assert.equal(byId('x0').contextPct, null, 'the oldest extras were pushed out');
   assert.equal(byId('x19').contextPct, 19);
 });
+
+// ---------- daily summary feed ----------
+
+test('status events: every change reports from / to / agent, a prompt reports once per prompt', () => {
+  const { store, clock, ev } = setup();
+  const statuses = [];
+  const prompts = [];
+  store.on('status', (e) => statuses.push(`${e.agent}:${e.from}>${e.to}@${e.at}`));
+  store.on('prompt', (e) => prompts.push(`${e.agent}:${e.id}@${e.at}`));
+  ev('SessionStart', { source: 'startup' });
+  ev('UserPromptSubmit', { prompt: 'go' });
+  ev('PreToolUse', { tool_name: 'Read', tool_input: { file_path: 'a.js' }, tool_use_id: 't1' });
+  const req = store.addPending({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'ls' } });
+  clock.advance(1);
+  store.resolvePending(req.id);
+  ev('Stop', { last_assistant_message: 'ok' });
+  ev('UserPromptSubmit', { prompt: 'again' });
+  ev('UserPromptSubmit', { prompt: 'and again' }); // still working: no status change, still a prompt
+  ev('SessionEnd', {});
+  assert.deepEqual(statuses, [
+    'claude:idle>working@1002',
+    'claude:working>waiting@1003',
+    'claude:waiting>working@1004',
+    'claude:working>done@1005',
+    'claude:done>working@1006',
+    'claude:working>ended@1008'
+  ]);
+  assert.deepEqual(prompts, ['claude:s1@1002', 'claude:s1@1006', 'claude:s1@1007']);
+});
+
+test('status events carry the Codex agent and report sessions removed as stale', () => {
+  const { store, clock } = setup();
+  const statuses = [];
+  store.on('status', (e) => statuses.push(`${e.id}:${e.agent}:${e.from}>${e.to}`));
+  store.handle({ session_id: 'c1', agent: 'codex', hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+  store.handle({ session_id: 'c1', agent: 'codex', hook_event_name: 'Stop', last_assistant_message: 'y' });
+  clock.advance(STALE_MS + 1);
+  store.clearStale();
+  assert.deepEqual(statuses, ['c1:codex:idle>working', 'c1:codex:working>done', 'c1:codex:done>ended']);
+});

@@ -76,8 +76,16 @@ test('tray menu template is localized and reflects state', () => {
 
   const tpl = buildMenuTemplate({ lang: 'tr', visible: true, installed: false, codexInstalled: false, language: 'tr' }, t, actions);
   const labels = tpl.filter((i) => i.label).map((i) => i.label);
-  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.connect', 'tr:tray.codexConnect',
-    'tr:tray.language', 'tr:tray.quit']);
+  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.focus', 'tr:tray.connect',
+    'tr:tray.codexConnect', 'tr:tray.language', 'tr:tray.quit']);
+  // focus: a checkbox that mirrors the setting and toggles it.
+  const focus = tpl.find((i) => i.label === 'tr:tray.focus');
+  assert.equal(focus.type, 'checkbox');
+  assert.equal(focus.checked, false);
+  focus.click();
+  assert.deepEqual(calls.pop(), ['toggleFocus']);
+  const on = buildMenuTemplate({ lang: 'en', visible: true, installed: false, codexInstalled: false, focus: true, language: null }, t, actions);
+  assert.equal(on.find((i) => i.label === 'en:tray.focus').checked, true);
   const langMenu = tpl.find((i) => i.submenu).submenu;
   assert.deepEqual(langMenu.map((i) => i.checked), [false, false, true]);
   assert.equal(langMenu[2].label, 'Türkçe');
@@ -103,7 +111,7 @@ test('tray keys exist in both locales when the locale files are present', (t) =>
   const tr = path.join(ROOT, 'src', 'shared', 'locales', 'tr.json');
   if (!fs.existsSync(en) || !fs.existsSync(tr)) return t.skip('locales not written yet');
   const keys = ['tray.show', 'tray.hide', 'tray.expand', 'tray.settings', 'tray.connect', 'tray.disconnect', 'tray.codexConnect',
-    'tray.codexDisconnect', 'agent.claude', 'agent.codex', 'tray.language',
+    'tray.codexDisconnect', 'tray.focus', 'agent.claude', 'agent.codex', 'tray.language',
     'tray.languageAuto', 'tray.quit', 'notify.doneTitle', 'notify.doneBody', 'notify.permissionTitle',
     'notify.permissionBody', 'notify.errorTitle', 'notify.errorBody'];
   for (const file of [en, tr]) {

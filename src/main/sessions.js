@@ -263,11 +263,19 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     emitter.emit('change', getState());
   }
 
+  // Every status change, for the daily summary's active time: {id, agent, from, to, at}. A session
+  // that leaves the store reports to:'ended'.
+  function statusEvent(s, from, to) {
+    if (from === to) return;
+    emitter.emit('status', { id: s.id, agent: s.agent, from, to, at: now() });
+  }
+
   // Signals fire only on transitions INTO a state.
   function setStatus(s, status) {
     const prev = s.status;
     s.status = status;
     if (prev === status) return;
+    statusEvent(s, prev, status);
     if (status === 'done') signal('done', s);
     else if (status === 'error') signal('error', s);
     else if (status === 'waiting') signal('permission', s);
@@ -282,6 +290,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
       others.sort(byAge)[0];
     if (!pick) return;
     sessions.delete(pick.id);
+    statusEvent(pick, pick.status, 'ended');
     for (const [pid, p] of pending) if (p.sessionId === pick.id) pending.delete(pid);
   }
 
@@ -409,7 +418,8 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
         if (event.source !== 'compact') setStatus(s, 'idle');
         break;
       case 'UserPromptSubmit': {
-        const wasWorking = s.status === 'working';
+        const before = s.status;
+        const wasWorking = before === 'working';
         s.prompt = clip(event.prompt !== undefined ? event.prompt : event.prompt_text, PROMPT_MAX);
         s.promptAt = t;
         s.recorded = false;
@@ -417,7 +427,12 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
         s.error = null;
         s.toolCount = 0;
         s.status = 'working';
-        if (!wasWorking) signal('working', s);
+        if (!wasWorking) {
+          statusEvent(s, before, 'working');
+          signal('working', s);
+        }
+        // The daily summary counts the sessions that got a prompt today.
+        emitter.emit('prompt', { id: s.id, agent: s.agent, at: t });
         break;
       }
       case 'PreToolUse':
@@ -484,6 +499,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     if (!s) return false;
     if (s.prompt && !s.recorded) record(s, s.status === 'error' ? 'error' : 'done', t);
     sessions.delete(s.id);
+    statusEvent(s, s.status, 'ended');
     extras.delete(s.id);
     for (const [pid, p] of pending) if (p.sessionId === s.id) pending.delete(pid);
     changed();
@@ -571,7 +587,10 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     if (s && !keepWaiting && s.status === 'waiting' && !hasPendingFor(s.id)) {
       s.updatedAt = now();
       if (toStatus === 'idle') toIdle(s);
-      else s.status = 'working';
+      else {
+        s.status = 'working';
+        statusEvent(s, 'waiting', 'working');
+      }
     }
     changed();
     return { ...req };
@@ -586,6 +605,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
       const quiet = s.status === 'done' || s.status === 'idle' || s.status === 'error';
       if (quiet && t - s.updatedAt >= STALE_MS) {
         sessions.delete(s.id);
+        statusEvent(s, s.status, 'ended');
         extras.delete(s.id);
         count += 1;
       } else if (isStuck(s) && t - s.updatedAt >= STUCK_MS) {

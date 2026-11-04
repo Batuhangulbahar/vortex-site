@@ -129,7 +129,9 @@ function decisionBody(behavior, agent = 'claude') {
 
 // onStatusline(body, raw): a status-line payload (called after the 204 has gone out).
 // onHookEvent(event): every hook event after the store saw it (Codex events already normalized).
-function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent } = {}) {
+// onDecision(agent, behavior): an Allow or Deny given in Vortex reached the agent (timeouts and
+// answers given in the terminal never call it).
+function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent, onDecision } = {}) {
   const held = new Map(); // pending id -> { res, timer, agent }
   let server = null;
   let port = null;
@@ -410,6 +412,13 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     if (!entry) return false;
     store.resolvePending(id);
     sendJson(entry.res, 200, decisionBody(behavior, entry.agent));
+    if (typeof onDecision === 'function') {
+      try {
+        onDecision(entry.agent, behavior);
+      } catch {
+        // observers never break the answer
+      }
+    }
     return true;
   }
 

@@ -161,7 +161,7 @@ test('v0.2 UI string families are complete', () => {
     'tab.home', 'tab.music', 'tab.notifications', 'tab.claude',
     'music.spStep1', 'music.spStep2', 'music.spStep3',
     'weather.feels', 'weather.wind', 'weather.humidity', 'weather.stale',
-    'notif.muteApp', 'notif.unmuteApp', 'notif.dnd', 'notif.clearAll', 'notif.deniedHelp',
+    'notif.muteApp', 'notif.unmuteApp', 'focus.label', 'notif.clearAll', 'notif.deniedHelp',
     'volume.level', 'volume.muted', 'settings.spotifyClientIdHint'
   ];
   for (const key of required) {
@@ -187,4 +187,19 @@ test('every weather code and icon family has a localized condition name', () => 
     const key = Weather.conditionKey(null, icon);
     assert.ok(key in en && key in tr, 'condition key for icon ' + icon);
   }
+});
+
+test('step 4 strings: summary, keyboard hints and focus mode; the old DND key is gone', () => {
+  const keys = ['summary.title', 'summary.sessions', 'summary.sessionsOne', 'summary.allowed', 'summary.denied',
+    'summary.active', 'summary.note', 'summary.empty', 'perm.keysHint', 'perm.keysLabel', 'focus.label', 'focus.hint',
+    'focus.on', 'focus.off', 'focus.pill', 'tray.focus'];
+  for (const key of keys) {
+    assert.ok(key in en, 'missing en key ' + key);
+    assert.ok(key in tr, 'missing tr key ' + key);
+  }
+  assert.equal('notif.dnd' in en, false);
+  assert.equal('notif.dnd' in tr, false);
+  assert.equal(tr['focus.label'], 'Odak modu');
+  assert.equal(tr['summary.title'], 'Bugün');
+  assert.equal(i18nModule.createI18n({ en, tr }).t('tr', 'summary.active', { time: '1 sa 12 dk' }), '1 sa 12 dk etkin');
 });

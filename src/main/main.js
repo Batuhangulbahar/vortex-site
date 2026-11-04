@@ -114,6 +114,8 @@ const ctx = {
   statuslineSeen: new Map(), // session id -> {hash, at} of the last status-line payload
   wakeTimer: null,
   limitsKey: '',
+  summary: null, // the daily summary (sessions, Vortex decisions, active time per agent)
+  midnightTimer: null,
   settingsQueue: Promise.resolve(), // settings.json edits (hooks + status line) run one at a time
   fake: null // smoke mode: fake v0.2 data
 };
@@ -383,6 +385,8 @@ function notifyFor(sig) {
   // An expanded island only counts as "seen" while it has focus: it may have opened itself for a
   // permission request while the user is away.
   if (!cfg.notifications) return;
+  // focus: only permission requests still get a Windows toast.
+  if (cfg.focusMode && sig.type !== 'permission') return;
   if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
   if (!Notification.isSupported()) return;
   const agent = t(sig.agent === 'codex' ? 'agent.codex' : 'agent.claude');
@@ -693,12 +697,12 @@ function notificationsState() {
   };
 }
 
-// A new PC notification: peek on the pill unless DND, muted, disabled or a permission card is up.
+// A new PC notification: peek on the pill unless focus mode, muted, disabled or a permission card is up.
 function onNotificationPeek(item) {
   scheduleBroadcast();
   if (!isObj(item)) return;
   const cfg = ctx.config.get();
-  if (!cfg.pcNotifications || cfg.doNotDisturb || mutedSet(cfg).has(item.appId)) return;
+  if (!cfg.pcNotifications || cfg.focusMode || mutedSet(cfg).has(item.appId)) return;
   const pending = safeCall(() => ctx.store.getState().pending, []);
   if (Array.isArray(pending) && pending.length) return;
   signalRenderer({ type: 'notification', ...presentNotification(item, cfg) });
@@ -945,6 +949,13 @@ function createPipeline(historyFile) {
   store.on('signal', (sig) => {
     if (store === ctx.store) onSignal(sig);
   });
+  // The daily summary: sessions that got a prompt and the time spent working or waiting.
+  store.on('prompt', (data) => {
+    if (store === ctx.store && ctx.summary) ctx.summary.onEvent('prompt', data);
+  });
+  store.on('status', (data) => {
+    if (store === ctx.store && ctx.summary) ctx.summary.onEvent('status', data);
+  });
   const server = createHookServer({
     store,
     getConfig: () => ctx.config.get(),
@@ -957,6 +968,9 @@ function createPipeline(historyFile) {
       if (store === ctx.store && event && event.agent === 'codex' && ctx.codexPoller) {
         ctx.codexPoller.onHookEvent(event.hook_event_name);
       }
+    },
+    onDecision: (agent, behavior) => {
+      if (store === ctx.store && ctx.summary) ctx.summary.onDecision(agent, behavior);
     },
     onDecisionNeeded: () => {
       if (store !== ctx.store) return;
@@ -1321,8 +1335,44 @@ function limitsState() {
     sleep: U.sleepState(usage, { sleepAt: cfg.lumoSleepAt, now }),
     thresholds: Array.isArray(cfg.limitThresholds) ? cfg.limitThresholds.slice() : [60, 80, 90],
     sleepAt: cfg.lumoSleepAt,
-    stale: { claude: U.isStale(usage.claude, now), codex: U.isStale(usage.codex, now) }
+    stale: { claude: U.isStale(usage.claude, now), codex: U.isStale(usage.codex, now) },
+    today: todayState()
   };
+}
+
+// ---------- Daily summary ----------
+
+const EMPTY_AGENT_DAY = Object.freeze({ sessions: 0, allowed: 0, denied: 0, activeMs: 0 });
+
+// Smoke scenes show fixed numbers (ctx.fake.today, else an empty day) so screenshots never depend
+// on how long the run took; the real summary still counts in the background.
+function todayState() {
+  if (ctx.fake) return ctx.fake.today || { claude: { ...EMPTY_AGENT_DAY }, codex: { ...EMPTY_AGENT_DAY } };
+  if (!ctx.summary) return { claude: { ...EMPTY_AGENT_DAY }, codex: { ...EMPTY_AGENT_DAY } };
+  return safeCall(() => ctx.summary.today(), { claude: { ...EMPTY_AGENT_DAY }, codex: { ...EMPTY_AGENT_DAY } });
+}
+
+function startSummary() {
+  const { createDailySummary } = require('./daily-summary');
+  // Smoke: memory only; the file is never read or written.
+  const file = SMOKE ? null : path.join(app.getPath('userData'), 'daily-summary.json');
+  ctx.summary = createDailySummary({ file, onChange: scheduleBroadcast });
+  scheduleMidnight();
+}
+
+// A new local day is a new key: broadcast just after midnight so the Today card starts at zero.
+function scheduleMidnight() {
+  if (ctx.midnightTimer) clearTimeout(ctx.midnightTimer);
+  const { nextLocalMidnight } = require('./daily-summary');
+  const now = Date.now();
+  const ms = Math.min(Math.max(1000, nextLocalMidnight(now) - now + 500), MAX_WAKE_TIMER_MS);
+  ctx.midnightTimer = setTimeout(() => {
+    ctx.midnightTimer = null;
+    if (ctx.summary) safeCall(() => ctx.summary.tick(), false);
+    scheduleBroadcast();
+    scheduleMidnight();
+  }, ms);
+  if (ctx.midnightTimer.unref) ctx.midnightTimer.unref();
 }
 
 // What can change by the clock alone (a window resetting, data going stale, Lumo waking).
@@ -1474,6 +1524,8 @@ const SETTABLE = {
   weatherAutoLocation: isBool,
   pcNotifications: isBool,
   notificationContent: isBool,
+  // focus: one switch for focus mode; doNotDisturb is kept one more release as an alias for it.
+  focusMode: isBool,
   doNotDisturb: isBool,
   mutedApps: (v) => Array.isArray(v) && v.length <= 200 && v.every((a) => typeof a === 'string' && a.length > 0 && a.length <= 512),
   // Spotify Client IDs are 32 hex characters; '' clears it.
@@ -1554,12 +1606,17 @@ function registerShortcut() {
   }
 }
 
+// Old setting names that now set another key.
+const ALIASES = { doNotDisturb: 'focusMode' };
+
 function setSettings(partial) {
   const patch = {};
   if (partial && typeof partial === 'object') {
     for (const [key, value] of Object.entries(partial)) {
       if (Object.prototype.hasOwnProperty.call(SETTABLE, key) && SETTABLE[key](value)) {
-        patch[key] = NORMALIZE[key] ? NORMALIZE[key](value) : value;
+        const name = Object.hasOwn(ALIASES, key) ? ALIASES[key] : key;
+        if (name !== key && Object.hasOwn(partial, name)) continue; // the real key wins
+        patch[name] = NORMALIZE[key] ? NORMALIZE[key](value) : value;
       }
     }
   }
@@ -1567,11 +1624,11 @@ function setSettings(partial) {
     ctx.config.set(patch);
     if ('launchAtLogin' in patch) applyLoginItem(patch.launchAtLogin);
     if ('shortcut' in patch) registerShortcut();
-    if ('language' in patch) updateTray();
+    if ('language' in patch || 'focusMode' in patch) updateTray();
     if (('weatherCity' in patch || 'weatherAutoLocation' in patch) && ctx.weather) {
       callService(ctx.weather, ['applyConfig', 'refresh'], [], 'weather config').then(() => scheduleBroadcast());
     }
-    if (['pcNotifications', 'notificationContent', 'doNotDisturb', 'mutedApps'].some((k) => k in patch)) {
+    if (['pcNotifications', 'notificationContent', 'focusMode', 'mutedApps'].some((k) => k in patch)) {
       applyNotificationConfig();
     }
     if ('codexUsage' in patch) applyCodexUsage(patch.codexUsage);
@@ -1966,6 +2023,7 @@ function createAppTray() {
       visible: ctx.visible,
       installed: ctx.connection.installed,
       codexInstalled: Boolean(ctx.connection.codex && ctx.connection.codex.installed),
+      focus: ctx.config.get().focusMode === true,
       language: ctx.config.get().language
     }),
     actions: {
@@ -1980,6 +2038,7 @@ function createAppTray() {
       disconnect: () => disconnectClaude(),
       codexConnect: () => connectCodex(),
       codexDisconnect: () => disconnectCodex(),
+      toggleFocus: () => setSettings({ focusMode: ctx.config.get().focusMode !== true }),
       setLanguage: (language) => setSettings({ language }),
       quit: () => app.quit()
     }
@@ -2004,10 +2063,11 @@ async function start() {
   if (SMOKE) {
     ctx.config.set({
       sound: false, notifications: false, hooksInstalled: false, codexHooksInstalled: false, launchAtLogin: false,
-      statuslineTapInstalled: false
+      statuslineTapInstalled: false, focusMode: false
     });
   }
   startLimits();
+  startSummary();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2035,7 +2095,11 @@ async function start() {
         console.warn('[vortex] clearStale failed:', errMessage(err));
       }
     }, CLEAR_STALE_MS),
-    setInterval(runLimits, LIMITS_TICK_MS)
+    setInterval(runLimits, LIMITS_TICK_MS),
+    setInterval(() => {
+      // A long session counts on the current day.
+      if (ctx.summary) safeCall(() => ctx.summary.tick(), false);
+    }, LIMITS_TICK_MS)
   );
 
   if (DEMO) require('./demo')[DEMO_KIND === 'reel' ? 'runReel' : 'runDemo'](demoApi()).catch(failSmoke);
@@ -2049,9 +2113,14 @@ function shutdown() {
   stopServices();
   if (ctx.codexPoller) ctx.codexPoller.stop();
   if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
+  if (ctx.midnightTimer) clearTimeout(ctx.midnightTimer);
   try {
     if (ctx.usage) ctx.usage.flush();
     if (ctx.alertSaver) ctx.alertSaver.flush();
+    if (ctx.summary) {
+      ctx.summary.tick();
+      ctx.summary.flush();
+    }
   } catch {
     // ignore
   }
@@ -3105,6 +3174,126 @@ async function smokeLimitControls(lang) {
   console.log(`[vortex-smoke] limits settings (${lang}): threshold order kept, status line offer added and removed byte-identical`);
 }
 
+// ---------- Smoke: daily summary, keyboard Y / N, focus mode ----------
+
+const SMOKE_TODAY = {
+  claude: { sessions: 3, allowed: 5, denied: 1, activeMs: 72 * 60 * 1000 },
+  codex: { sessions: 1, allowed: 0, denied: 0, activeMs: 18 * 60 * 1000 }
+};
+
+const KEYS_SCENE = {
+  en: { prompt: 'Clean up the build folder' },
+  tr: { prompt: 'Derleme klasörünü temizle' }
+};
+
+// Four captures: the Today card on the Limits page, focus mode on the idle pill and on the Home chip,
+// and a permission card with its Y / N hints. Beyond the pictures: a finished agent does not flash
+// the pill in focus mode, a Y typed into a text field answers nothing, and N pressed on the island
+// really denies the request through the hook server and is counted by the daily summary.
+async function smokeFocusKeys(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+
+  ctx.fake.today = SMOKE_TODAY;
+  await setView('expanded');
+  await smokeTab('usage');
+  sendStateNow();
+  await delay(120);
+  const scrolled = await testHook("window.__vortexTest.scrollUsage('today')");
+  const today = await testHook(`(() => {
+    const rows = [...document.querySelectorAll('#usageTodayRows .utoday__row')];
+    const box = document.getElementById('viewUsage').getBoundingClientRect();
+    const card = document.getElementById('usageToday').getBoundingClientRect();
+    const cut = rows.some((r) => r.scrollWidth > r.clientWidth + 1);
+    return JSON.stringify({ rows: rows.length, text: rows.map((r) => r.textContent), inView: card.bottom <= box.bottom + 1 && card.top >= box.top - 1, cut });
+  })()`);
+  console.log(`[vortex-smoke] today (${lang}): scroll ${scrolled} ${today}`);
+  const td = JSON.parse(today);
+  if (td.rows !== 2 || td.cut || !td.inView) throw new Error(`the Today card does not show both agents in view: ${today}`);
+  await capture('usage-today', lang, written);
+  ctx.fake.today = null;
+  await setView('compact');
+
+  // Focus mode: the ring on the idle pill and the chip on Home.
+  setSettings({ focusMode: true });
+  if (ctx.config.get().focusMode !== true) throw new Error('focusMode was not saved');
+  await capture('focus-on-pill', lang, written);
+  const glyph = await testHook("(() => { const n = document.getElementById('pillFocus'); return Boolean(n && !n.hidden && n.offsetWidth > 0); })()");
+  if (!glyph) throw new Error('the focus glyph is not on the idle pill');
+  await setView('expanded');
+  await smokeTab('home');
+  await capture('focus-on-home', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    setSettings({ islandSize: 'large' });
+    await capture('extra-focus-on-home-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+    await smokeTab('notifications');
+    await capture('extra-focus-on-notifications', lang, []);
+    await setView('settings');
+    await smokeScrollSettings('focus');
+    await capture('extra-settings-focus', lang, []);
+  }
+  await setView('compact');
+  const quietId = `smoke-quiet-${lang}`;
+  feed({ hook_event_name: 'SessionStart', session_id: quietId, cwd: 'C:\\dev\\api-server', source: 'startup' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: quietId, cwd: 'C:\\dev\\api-server', prompt: 'x' });
+  feed({ hook_event_name: 'Stop', session_id: quietId, cwd: 'C:\\dev\\api-server', last_assistant_message: 'ok' });
+  sendStateNow();
+  await delay(120);
+  const quietMode = await testHook('window.__vortexTest.getMode()');
+  if (quietMode !== 'idle') throw new Error(`a finished agent flashed the pill in focus mode (${quietMode})`);
+  feed({ hook_event_name: 'SessionEnd', session_id: quietId });
+  setSettings({ doNotDisturb: false }); // the old name still switches focus mode
+  if (ctx.config.get().focusMode !== false || 'doNotDisturb' in ctx.config.get()) throw new Error('the doNotDisturb alias did not set focusMode');
+
+  // A permission card with the key hints, then the keys for real.
+  const sid = `smoke-keys-${lang}`;
+  const cwd = 'C:\\dev\\vortex-demo';
+  const before = ctx.summary.today().claude;
+  feed({ hook_event_name: 'SessionStart', session_id: sid, cwd, source: 'startup' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd, prompt: KEYS_SCENE[lang].prompt });
+  const permission = {
+    hook_event_name: 'PermissionRequest', session_id: sid, cwd, transcript_path: '', permission_mode: 'default',
+    tool_name: 'Bash', tool_input: { command: 'rm -rf build/', description: 'Remove the build folder' }, tool_use_id: 'k1'
+  };
+  const reply = postHook(permission);
+  const pending = await waitForPending(sid, 3000);
+  if (!pending) throw new Error('the keyboard scene got no pending request');
+  await setView('expanded');
+  await smokeTab('claude');
+  const live = await testHook("window.__vortexTest.setKeyHints(true)");
+  if (live !== true) throw new Error('the key hints did not show');
+  await capture('perm-keys', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    setSettings({ islandSize: 'large' });
+    await capture('extra-perm-keys-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+  }
+  await smokeTestHook('pressKey', 'y', '#searchInput');
+  await delay(150);
+  if (!buildState().pending.some((p) => p.id === pending.id)) throw new Error('a Y typed into a text field answered the request');
+  await smokeTestHook('pressKey', 'n');
+  const answer = await withTimeout(reply, 5000, 'keyboard permission reply');
+  let behavior = null;
+  try {
+    behavior = JSON.parse(answer.body).hookSpecificOutput.decision.behavior;
+  } catch {
+    // reported below
+  }
+  if (behavior !== 'deny') throw new Error(`N did not deny the request: ${JSON.stringify(answer)}`);
+  const after = ctx.summary.today().claude;
+  if (after.denied !== before.denied + 1 || after.sessions !== before.sessions + 1) {
+    throw new Error(`the daily summary did not count the keyboard answer: ${JSON.stringify({ before, after })}`);
+  }
+  console.log(`[vortex-smoke] keys (${lang}): Y in a text field ignored, N denied through the hook server; summary ${JSON.stringify(after)}`);
+  await smokeTestHook('setKeyHints', false);
+  feed({ hook_event_name: 'SessionEnd', session_id: sid });
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -3125,10 +3314,11 @@ async function runSmoke() {
     await smokeCodex(lang, written);
     await smokeLimits(lang);
     await smokeLimitsUi(lang, written);
+    await smokeFocusKeys(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
-  // 2 Codex scenes and the 7 limits scenes.
-  const expected = (37 + 12 + 2 + 7) * SMOKE_LANGS.length;
+  // 2 Codex scenes, the 7 limits scenes and the 4 summary / focus / keys scenes (focus-on is two).
+  const expected = (37 + 12 + 2 + 7 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

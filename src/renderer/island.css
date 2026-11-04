@@ -4257,3 +4257,98 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 .setting--stepper .setting__error { display: block; margin-top: 2px; }
 .setting__confirm { display: block; margin-top: 4px; }
 .setting__confirm .link-btn { margin-left: 2px; padding: 0 4px; font-size: 12px; }
+
+/* ===== Daily summary ===== */
+/* The Today card at the bottom of the Limits page: one row per agent, then the note. */
+.utoday {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 11px 8px;
+  border-radius: 16px;
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+}
+.utoday__title { margin: 0; font-size: 12px; font-weight: 600; line-height: 18px; }
+.utoday__rows { display: flex; flex-direction: column; gap: 3px; }
+.utoday__row { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; column-gap: 8px; min-width: 0; }
+.utoday__row .agent-chip { justify-self: start; }
+.utoday__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+  color: var(--dim);
+  font-size: 11.5px;
+  line-height: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.utoday__stat { white-space: nowrap; }
+.utoday__stat:first-child { color: #fff; font-weight: 600; }
+.utoday__sep { color: var(--faint); }
+.utoday__note { margin: 0; color: var(--faint); font-size: 10.5px; line-height: 1.3; }
+.utoday__empty { margin: 0; color: var(--dim); font-size: 11.5px; line-height: 17px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .utoday { gap: 3px; padding: 5px 10px 7px; border-radius: 14px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .utoday__stats { font-size: 11px; }
+
+/* ===== Keyboard Y / N ===== */
+/* Key hints and the outline on the card the keys answer show only while the window has focus. */
+.btn__label { pointer-events: none; }
+.perm__kbd {
+  display: none;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  margin-left: 6px;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: 1px;
+  box-shadow: inset 0 0 0 1px currentColor;
+  opacity: 0.55;
+  pointer-events: none;
+}
+.island.keys-live .perm__kbd { display: inline-grid; }
+.perm__kind-text { flex: none; }
+.perm__keys { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--faint); font-size: 10.5px; }
+.perm__keys::before { content: "·"; margin-right: 6px; }
+.island.keys-live .perm__keys { display: block; }
+.island.keys-live .card--perm.is-key-target { outline: 1px solid rgba(255, 255, 255, 0.85); outline-offset: -1px; }
+.card--perm.is-shake { animation: perm-shake 360ms ease-in-out 1; }
+@keyframes perm-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+.island[data-size="classic"]:not([data-tab="settings"]) .perm__keys { font-size: 10px; }
+
+/* ===== Focus mode ===== */
+/* A 10 px ring with a centre dot after the clock and date on the idle pill. */
+.pill__focus { display: none; }
+.island[data-mode="idle"] .pill__focus:not([hidden]) {
+  display: flex;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  color: rgba(255, 255, 255, 0.75);
+  animation: mode-in 240ms var(--ease-out);
+}
+.pill__focus svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+.pill__focus .pill__focus-dot { fill: currentColor; stroke: none; }
+.no-anim .pill__focus { animation: none !important; }
+/* The Home chip: a quiet ring while off, "Focus on" with a light edge while on. */
+.hchip__focus-dot { fill: currentColor; stroke: none; }
+.hchip--focus { flex: none; color: var(--dim); }
+.hchip--focus.is-on { color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4); }
+/* The header has room for one worded chip: with focus on, the agent chip on Home keeps only its
+   status dot (its full text stays the tooltip and label). */
+.island[data-focus="on"][data-tab="home"] #homeClaude { justify-content: center; width: 24px; padding: 0; }
+.island[data-size="classic"][data-focus="on"][data-tab="home"] #homeClaude { width: 23px; }
+.island[data-focus="on"][data-tab="home"] #homeClaude .hchip__text { display: none; }

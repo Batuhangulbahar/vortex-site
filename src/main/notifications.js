@@ -12,7 +12,7 @@
 //   open(id)                  Promise<boolean>: launch the app (explorer.exe shell:AppsFolder\<appId>)
 //   dismiss(id) / clear() / markRead()
 //   pause() / resume()        stop/restart polling while the session is locked or suspended
-//   events: 'change' (no payload), 'peek' (one renderer-safe item; never while doNotDisturb is on)
+//   events: 'change' (no payload), 'peek' (one renderer-safe item; never while focusMode is on)
 //
 // Privacy: items live in memory only (max 50) and are never written to disk or logged. When
 // notificationContent is false, title and body never leave this module.
@@ -77,7 +77,8 @@ function readSettings(getConfig) {
   return {
     enabled: cfg.pcNotifications !== false,
     content: cfg.notificationContent !== false,
-    dnd: cfg.doNotDisturb === true,
+    // focus: focus mode collects notifications quietly (listed, never peeked).
+    dnd: cfg.focusMode === true,
     muted: new Set(Array.isArray(cfg.mutedApps) ? cfg.mutedApps.filter((a) => typeof a === 'string') : [])
   };
 }

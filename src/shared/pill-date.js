@@ -8,6 +8,7 @@
 //   numeric      "03/11"       / "03.11"  (day first in both)
 //   weekdayOnly  "Tuesday"     / "Salı"
 //   weather      no date: the pill shows the weather instead (the pre-v0.5 look)
+//   countdown    no date: the nearest limit renewal counts down instead (limits-format.js)
 // English uses en-GB (day before month), like the date in the panel's top strip.
 
 (function (root, factory) {
@@ -18,7 +19,7 @@
     root.VortexPillDate = api;
   }
 })(typeof self !== 'undefined' ? self : this, function () {
-  const FORMATS = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather'];
+  const FORMATS = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather', 'countdown'];
   const DEFAULT_FORMAT = 'short';
 
   const OPTIONS = {
@@ -75,11 +76,11 @@
     return dd + (lang === 'tr' ? '.' : '/') + mm;
   }
 
-  // The text the pill shows, or '' for 'weather' (and for an invalid date).
+  // The text the pill shows, or '' for 'weather' and 'countdown' (and for an invalid date).
   function format(date, fmt, lang) {
     if (!(date instanceof Date) || !Number.isFinite(date.getTime())) return '';
     const f = normalizeFormat(fmt);
-    if (f === 'weather') return '';
+    if (f === 'weather' || f === 'countdown') return ''; // countdown: the renderer asks limits-format.js
     if (f === 'numeric') return numeric(date, lang);
     try {
       // "Tue, 3 Nov" -> "Tue 3 Nov"; "Sal." style trailing dots are dropped. Single spaces only.

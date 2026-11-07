@@ -215,6 +215,52 @@
     return out.length > limit ? out.slice(0, limit - 1).trimEnd() + '…' : out;
   }
 
+  // countdown: "2d 4h" / "2g 4sa" from a day up ("2d" when the hours are 0), "1h 12m" / "1sa 12dk"
+  // under a day ("12m" / "12dk" under an hour); rounded up to the minute, never below one.
+  function compactDuration(t, ms) {
+    const mins = Math.max(1, Math.ceil((finite(ms) ? ms : 0) / 60000));
+    if (mins >= 1440) {
+      const d = Math.floor(mins / 1440);
+      const h = Math.floor((mins % 1440) / 60);
+      return h ? t('dur.cdh', { d, h }) : t('dur.cd', { d });
+    }
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return h ? t('dur.chm', { h, m }) : t('dur.cm', { m });
+  }
+
+  // countdown: the window the closed pill counts down to: the fresh Claude 5-hour window, else the
+  // Claude weekly one, else whichever renewal is nearest; null when nothing has a reset time.
+  function countdownWindow(usage, now) {
+    const c = usage && usage.claude;
+    const fresh = (w) => Boolean(w) && finite(w.usedPct) && finite(w.resetsAt) && w.resetsAt > now;
+    if (c && fresh(c.fiveHour)) return { agent: 'claude', window: c.fiveHour };
+    if (c && fresh(c.weekly)) return { agent: 'claude', window: c.weekly };
+    return nearestRenewal(usage, now);
+  }
+
+  // countdown: "5h 1h 12m" / "5s 1sa 12dk", "7d 2d 4h" / "7g 2g 4sa", "30d 20d 3h" / "30g 20g 3sa";
+  // '' when no window has a reset time. `lang` is accepted like the other texts (numbers only).
+  function countdownText(t, usage, now, lang) { // eslint-disable-line no-unused-vars
+    const hit = countdownWindow(usage, now);
+    if (!hit) return '';
+    const w = hit.window;
+    const compact = compactDuration(t, w.resetsAt - now);
+    if (w.kind === 'fiveHour') return t('pill.cdFive') + ' ' + compact;
+    if (w.kind === 'weekly') return t('pill.cdWeek') + ' ' + compact;
+    return t('pill.cdDays', { n: dayCount(w.windowMins) }) + ' ' + compact;
+  }
+
+  // countdown: the spoken form for screen readers, "Weekly limit renews in 2d 4h"; '' when none.
+  function countdownLabel(t, usage, now) {
+    const hit = countdownWindow(usage, now);
+    if (!hit) return '';
+    const w = hit.window;
+    const left = w.resetsAt - now;
+    const time = left < DAY_MS ? durationText(t, left, { ceil: true }) : compactDuration(t, left);
+    return t('pill.countdownLabel', { window: windowLabel(t, w.kind, w.windowMins), time });
+  }
+
   return {
     DEFAULT_THRESHOLDS,
     roundPct,
@@ -235,6 +281,12 @@
     isPast,
     orderedWindows,
     windowKey,
-    previewText
+    previewText,
+    // countdown
+    nearestRenewal,
+    compactDuration,
+    countdownWindow,
+    countdownText,
+    countdownLabel
   };
 });

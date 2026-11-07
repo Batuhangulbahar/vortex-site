@@ -108,6 +108,7 @@ const ctx = {
   usage: null,
   alertState: null,
   alertSaver: null,
+  lastUsage: null, // celebrate: the usage of the previous runLimits() (null at start)
   codexPoller: null,
   statuslineError: null, // the last status-line tap install / remove failed
   statuslineNodePath: null, // the Node.js the tap command runs with (found at install / startup)
@@ -173,6 +174,8 @@ const SHELL_FALLBACK = {
   'dur.days': '{n} days',
   'dur.dayOne': '1 day',
   'dur.hourOne': '1 hour',
+  'notify.renewedTitle': '{window} limit renewed',
+  'notify.renewedBody': '{agent} · {pct}% used',
   'limits.window.fiveHour': '5-hour',
   'limits.window.weekly': 'Weekly',
   'limits.window.days': '{n}-day',
@@ -1474,6 +1477,19 @@ function onRenewAlert(alert) {
   showToast(title, body);
 }
 
+// celebrate: a window renewed since the previous run. The renderer wakes Lumo, plays the cheer and
+// shows the card; Windows gets a toast when notifications are on (never in smoke, never over a
+// focused open island, never in focus mode).
+function onRenewed(r) {
+  signalRenderer({ type: 'renewed', agent: r.agent, kind: r.kind, windowMins: r.windowMins, usedPct: r.usedPct, resetsAt: r.resetsAt });
+  if (SMOKE) return;
+  const cfg = ctx.config.get();
+  if (!cfg.notifications || !Notification.isSupported() || cfg.focusMode === true) return;
+  if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
+  const agent = t(r.agent === 'codex' ? 'agent.codex' : 'agent.claude');
+  showToast(t('notify.renewedTitle', { window: windowLabel(r.kind, r.windowMins) }), t('notify.renewedBody', { agent, pct: Math.round(r.usedPct) }));
+}
+
 // Runs the warning engine on the real usage, saves its state, delivers what passes the gate,
 // re-arms Lumo's wake timer and broadcasts when the clock alone changed something.
 function runLimits() {
@@ -1501,6 +1517,16 @@ function runLimits() {
     console.warn('[vortex] limit check failed:', errMessage(err));
     return;
   }
+  // celebrate: compare with the previous run's usage on the result state (reminders included).
+  let renewed = [];
+  try {
+    const r = require('./limit-renew').detectRenewals(ctx.lastUsage, usage, renew.state, now);
+    renew.state = r.state;
+    renewed = r.renewed;
+  } catch (err) {
+    console.warn('[vortex] renewal check failed:', errMessage(err));
+  }
+  ctx.lastUsage = usage;
   if (JSON.stringify(renew.state) !== JSON.stringify(ctx.alertState)) {
     ctx.alertState = renew.state;
     if (ctx.alertSaver) ctx.alertSaver.schedule();
@@ -1511,6 +1537,7 @@ function runLimits() {
   for (const alert of renew.alerts) {
     if (shouldDeliver(alert, cfg)) onRenewAlert(alert);
   }
+  for (const r of renewed) onRenewed(r);
   scheduleWake(usage, cfg, now);
   const key = limitsKey();
   if (key !== ctx.limitsKey) {
@@ -3039,16 +3066,19 @@ async function smokeCodex(lang, written) {
 // Fake limits, all judged at SMOKE_NOW. The default: Claude 5-hour 64 % and weekly 31 %, Codex on
 // the free plan with one 30-day window at 8 %, all fresh. Variants: 'quiet' (5-hour at 24 %, below
 // every warning; the baseline of the other scenes), 'alert' (5-hour at 80 %), 'sleep' (5-hour at
-// 92 %, so Lumo sleeps), 'stale' (Claude last heard from 42 min ago, Codex signed out) and
-// 'renew' (weekly at 62 %, renewing in exactly two days: the renewal reminder scene).
+// 92 %, so Lumo sleeps), 'stale' (Claude last heard from 42 min ago, Codex signed out), 'renew'
+// (weekly at 62 %, renewing in exactly two days: the renewal reminder scene) and 'fresh'
+// (celebrate: 5-hour and weekly both at 3 %, the look right after a renewal).
 function smokeUsage(variant) {
   const H = 60 * 60 * 1000;
-  const five = { quiet: 24, alert: 80, sleep: 92 }[variant] || 64;
+  const five = { quiet: 24, alert: 80, sleep: 92, fresh: 3 }[variant] || 64;
   // pace: 'out' keeps the 5-hour at 64 % but the weekly at 70 %, so the estimate says it runs out.
   // renew: 'renew' puts the weekly 2 days before renewal so the reminder scene fires.
   const weekly = variant === 'renew'
     ? { kind: 'weekly', usedPct: 62, resetsAt: SMOKE_NOW + 2 * 24 * H, windowMins: 10080 }
-    : { kind: 'weekly', usedPct: variant === 'out' ? 70 : 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 };
+    : variant === 'fresh'
+      ? { kind: 'weekly', usedPct: 3, resetsAt: SMOKE_NOW + 7 * 24 * H, windowMins: 10080 }
+      : { kind: 'weekly', usedPct: variant === 'out' ? 70 : 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 };
   const usage = {
     claude: {
       agent: 'claude', source: 'statusline', status: 'ok', plan: null, blocked: false,
@@ -3249,6 +3279,8 @@ const LIMITS_SCENE = {
 // Seven captures: the Limits page fresh and stale, the pill badge at 64 % and at 92 % (Lumo asleep),
 // a limit warning on the pill at 80 %, the Limits page with the sleep banner and Settings > Limits.
 // Fake numbers only; the warning reaches the renderer the way main delivers a real one.
+// Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
+// renewed card with a happy Lumo after a renewal signal.
 async function smokeLimitsUi(lang, written) {
   await resetPipeline();
   ctx.fake = smokeBaseline(lang);
@@ -3310,6 +3342,36 @@ async function smokeLimitsUi(lang, written) {
   const renewAttr = await testHook('document.getElementById("island").dataset.alert || null');
   if (renewMode !== 'limit' || renewAttr !== 'renew') throw new Error(`the renewal reminder did not reach the pill (${JSON.stringify({ renewMode, renewAttr })})`);
   await capture('limit-renew', lang, written);
+  await smokeTestHook('clearLimit');
+
+  // countdown: "5h 2h 18m" / "5s 2sa 18dk" in the date's place, and six tiles in Settings.
+  ctx.fake.usage = smokeUsage();
+  sendStateNow();
+  setSettings({ pillDate: 'countdown' });
+  await delay(60);
+  const cdText = await testHook('document.getElementById("pillDate").textContent');
+  const cdWant = lang === 'tr' ? '5s 2sa 18dk' : '5h 2h 18m';
+  if (cdText !== cdWant) throw new Error(`the countdown pill shows ${JSON.stringify(cdText)}, wanted ${JSON.stringify(cdWant)}`);
+  await capture('pill-countdown', lang, written);
+  setSettings({ pillDate: 'short' });
+  const tiles = await testHook('[...document.querySelectorAll("#pillDateSeg button[data-pill-date]")].map((b) => b.dataset.pillDate).join(",")');
+  if (tiles !== 'short,weekday,numeric,weekdayOnly,weather,countdown') throw new Error(`#pillDateSeg tiles: ${JSON.stringify(tiles)}`);
+
+  // celebrate: the weekly window renewed (both windows fresh at 3 %).
+  ctx.fake.usage = smokeUsage('fresh');
+  sendStateNow();
+  signalRenderer({ type: 'renewed', agent: 'claude', kind: 'weekly', windowMins: 10080, usedPct: 3, resetsAt: SMOKE_NOW + 7 * 24 * 60 * 60 * 1000 });
+  await delay(60);
+  const renewedState = await testHook(`JSON.stringify({
+    mode: window.__vortexTest.getMode(),
+    alert: document.getElementById('island').dataset.alert,
+    happy: document.querySelector('#pillLumo svg').classList.contains('lumo--happy'),
+    title: document.getElementById('pillTitle').textContent
+  })`);
+  const rs = JSON.parse(renewedState);
+  if (rs.mode !== 'limit' || rs.alert !== 'renewed' || !rs.happy) throw new Error(`the renewal did not reach the pill: ${renewedState}`);
+  console.log(`[vortex-smoke] renewed (${lang}): ${renewedState}`);
+  await capture('limit-renewed', lang, written);
   await smokeTestHook('clearLimit');
 
   // Session cards with the status-line extras and a finished agent's preview on the Agents tab
@@ -3583,9 +3645,10 @@ async function runSmoke() {
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
   // the 4 theme scenes (settings-theme and the Calm home, agents and compact views) and the
-  // 2 renewal scenes (the reminder on the pill and Settings > Limits at the reminder choices) and
-  // the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2) * SMOKE_LANGS.length;
+  // 2 renewal reminder scenes (the reminder on the pill and Settings > Limits at the reminder
+  // choices), the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out) and
+  // the 2 renewal scenes (the countdown pill and the renewed card).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

@@ -1,7 +1,8 @@
 'use strict';
 // Synthesized chimes (WebAudio, no audio files).
 // done = two rising notes, permission = soft double ping, error = low falling tone,
-// limit1..3 = usage limit warnings (one soft note, two rising notes, three falling notes).
+// limit1..3 = usage limit warnings (one soft note, two rising notes, three falling notes),
+// renewed = a limit renewed (three rising notes, a small cheer).
 
 (function () {
   let ctx = null;
@@ -83,6 +84,12 @@
     renew(t) {
       note(587.33, t, 0.16, { peak: 0.35, partial: false });
       note(659.25, t + 0.15, 0.16, { peak: 0.35, partial: false });
+    },
+    // celebrate: three rising sine notes (C5, E5, G5) when a limit window renews.
+    renewed(t) {
+      note(523.25, t, 0.14, { peak: 0.45 });
+      note(659.25, t + 0.12, 0.14, { peak: 0.45 });
+      note(783.99, t + 0.24, 0.14, { peak: 0.45 });
     }
   };
 

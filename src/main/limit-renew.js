@@ -5,8 +5,14 @@
 // new state plus the reminders to deliver. Each step ("2 days before", "1 day before", "1 hour
 // before") fires at most once per limit window, also across restarts, and re-arms when the window
 // changes. Electron-free.
+//
+// celebrate: detectRenewals() spots a tracked window that has just renewed — a later reset time, or
+// a reset time that has passed, together with less usage than before — and remembers the renewed
+// window's reset time in state.celebrated so each renewal is cheered exactly once. A window seen
+// for the first time (nothing to compare with) is never celebrated: a fresh install or a restart
+// does not cheer.
 
-const { AGENTS, SAME_WINDOW_MS, isFresh } = require('./usage');
+const { AGENTS, SAME_WINDOW_MS, isFresh, windowsOf } = require('./usage');
 const { normalizeState, windowKey } = require('./limit-alerts');
 
 const DAY_MS = 86400000;
@@ -100,6 +106,49 @@ function evaluateRenew(usage, state, { days = RENEW_DAYS_DEFAULT, hourAlert = fa
   return { state: next, alerts };
 }
 
+// The previous run's window with the same key, or null.
+function previousWindow(prevUsage, agent, w) {
+  if (!prevUsage || typeof prevUsage !== 'object') return null;
+  const key = windowKey(agent, w);
+  return windowsOf(prevUsage[agent]).find((p) => p && finite(p.usedPct) && windowKey(agent, p) === key) || null;
+}
+
+// celebrate: detectRenewals(prevUsage, usage, state, now)
+//   -> { state, renewed: [{ agent, kind, windowMins, usedPct, resetsAt }] }
+// Never mutates the given state. Entries whose key is no longer in usage are pruned; at most
+// MAX_ENTRIES are kept.
+function detectRenewals(prevUsage, usage, state, now) {
+  const at = finite(now) ? now : Date.now();
+  const next = normalizeState(state);
+  const celebrated = { ...next.celebrated };
+  const renewed = [];
+  const seen = new Set();
+  for (const agent of AGENTS) {
+    for (const w of windowsOf(usage && usage[agent])) {
+      if (!isFresh(w, at) || !finite(w.resetsAt) || !finite(w.usedPct)) continue;
+      const key = windowKey(agent, w);
+      seen.add(key);
+      const p = previousWindow(prevUsage, agent, w);
+      if (!p || !finite(p.resetsAt)) continue; // first sight: only remembered, never celebrated
+      const later = w.resetsAt - p.resetsAt > SAME_WINDOW_MS;
+      const ended = p.resetsAt <= at;
+      if (!(later || ended) || !(w.usedPct < p.usedPct)) continue;
+      if (celebrated[key] === w.resetsAt) continue;
+      celebrated[key] = w.resetsAt;
+      renewed.push({ agent, kind: w.kind, windowMins: w.windowMins == null ? null : w.windowMins, usedPct: w.usedPct, resetsAt: w.resetsAt });
+    }
+  }
+  for (const key of Object.keys(celebrated)) {
+    if (!seen.has(key)) delete celebrated[key];
+  }
+  const keys = Object.keys(celebrated);
+  if (keys.length > MAX_ENTRIES) {
+    for (const key of keys.slice(0, keys.length - MAX_ENTRIES)) delete celebrated[key];
+  }
+  return { state: { ...next, celebrated }, renewed };
+}
+
 module.exports = {
-  evaluateRenew, isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT, CATCH_UP_MS, DAY_MS, HOUR_MS
+  evaluateRenew, detectRenewals, isLimitRenewDays, normalizeRenewDays, windowKey,
+  RENEW_DAYS_DEFAULT, CATCH_UP_MS, DAY_MS, HOUR_MS, SAME_WINDOW_MS, MAX_ENTRIES
 };

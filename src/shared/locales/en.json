@@ -516,5 +516,21 @@
   "settings.spotifyClientIdInvalid": "That doesn't look like a Client ID (32 letters and digits).",
   "settings.spotifyClientIdSaved": "Saved. Now press Connect.",
   "settings.spotifyClientIdCleared": "Client ID removed.",
-  "settings.save": "Save"
+  "settings.save": "Save",
+
+  "renewed.weekly": "Weekly limit renewed",
+  "renewed.fiveHour": "5-hour limit renewed",
+  "renewed.days": "{n}-day limit renewed",
+  "notify.renewedTitle": "{window} limit renewed",
+  "notify.renewedBody": "{agent} · {pct}% used",
+  "pill.cdFive": "5h",
+  "pill.cdWeek": "7d",
+  "pill.cdDays": "{n}d",
+  "pill.countdownLabel": "{window} limit renews in {time}",
+  "dur.cd": "{d}d",
+  "dur.cdh": "{d}d {h}h",
+  "dur.chm": "{h}h {m}m",
+  "dur.cm": "{m}m",
+  "settings.pillDateCountdown": "Countdown",
+  "settings.pillDateNoCountdown": "No data"
 }

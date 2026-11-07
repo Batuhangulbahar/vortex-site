@@ -19,6 +19,7 @@ test('each format in English', () => {
   assert.equal(PillDate.format(WED, 'numeric', 'en'), '04/11');
   assert.equal(PillDate.format(WED, 'weekdayOnly', 'en'), 'Wednesday');
   assert.equal(PillDate.format(WED, 'weather', 'en'), '');
+  assert.equal(PillDate.format(WED, 'countdown', 'en'), ''); // countdown: limits-format.js fills it in
 });
 
 test('each format in Turkish', () => {
@@ -56,6 +57,13 @@ test('unknown formats fall back to short; bad dates give an empty string', () =>
   assert.equal(PillDate.format(null, 'short', 'en'), '');
   assert.equal(PillDate.normalizeFormat('weather'), 'weather');
   assert.equal(PillDate.normalizeFormat('nope'), 'short');
+});
+
+test('countdown is a known format that shows no date of its own', () => {
+  assert.ok(PillDate.FORMATS.includes('countdown'));
+  assert.equal(PillDate.FORMATS[PillDate.FORMATS.length - 1], 'countdown');
+  assert.equal(PillDate.format(WED, 'countdown', 'tr'), '');
+  assert.equal(PillDate.normalizeFormat('countdown'), 'countdown');
 });
 
 test('spoken date is the full date for screen readers', () => {

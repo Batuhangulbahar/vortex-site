@@ -285,3 +285,84 @@ test('pace and chart: the renderer loads pace.js before island.js and has the ch
   assert.equal(tTr('chart.bar', { day: 'Cumartesi 31 Ekim', pct: '7,3' }), 'Cumartesi 31 Ekim: %7,3');
   assert.equal(tEn('chart.empty', { day: 'Monday 26 October' }), 'Monday 26 October: no data');
 });
+
+// countdown: the closed pill's renewal countdown.
+function cdUsage(opts) {
+  const o = opts || {};
+  return {
+    claude: {
+      fiveHour: o.five === undefined ? { kind: 'fiveHour', usedPct: 64, resetsAt: NOW + H + 12 * MIN, windowMins: 300 } : o.five,
+      weekly: o.weekly === undefined ? { kind: 'weekly', usedPct: 31, resetsAt: NOW + 2 * 24 * H + 4 * H, windowMins: 10080 } : o.weekly,
+      other: []
+    },
+    codex: { fiveHour: null, weekly: null, other: o.codex || [] }
+  };
+}
+
+test('compact durations: days and hours, hours and minutes, minutes only, rounded up', () => {
+  assert.equal(F.compactDuration(tEn, 2 * 24 * H + 4 * H), '2d 4h');
+  assert.equal(F.compactDuration(tTr, 2 * 24 * H + 4 * H), '2g 4sa');
+  assert.equal(F.compactDuration(tEn, 2 * 24 * H), '2d');
+  assert.equal(F.compactDuration(tTr, 2 * 24 * H), '2g');
+  assert.equal(F.compactDuration(tEn, H + 12 * MIN), '1h 12m');
+  assert.equal(F.compactDuration(tTr, H + 12 * MIN), '1sa 12dk');
+  assert.equal(F.compactDuration(tEn, 12 * MIN), '12m');
+  assert.equal(F.compactDuration(tTr, 12 * MIN), '12dk');
+  assert.equal(F.compactDuration(tEn, 11 * MIN + 1000), '12m'); // a running minute counts
+  assert.equal(F.compactDuration(tEn, 0), '1m');
+  assert.equal(F.compactDuration(tEn, 23 * H + 59 * MIN + 30 * 1000), '1d');
+});
+
+test('countdown text: the 5-hour window first, then weekly, then the nearest other, else nothing', () => {
+  assert.equal(F.countdownText(tEn, cdUsage(), NOW, 'en'), '5h 1h 12m');
+  assert.equal(F.countdownText(tTr, cdUsage(), NOW, 'tr'), '5s 1sa 12dk');
+  assert.equal(F.countdownText(tEn, cdUsage({ five: null }), NOW, 'en'), '7d 2d 4h');
+  assert.equal(F.countdownText(tTr, cdUsage({ five: null }), NOW, 'tr'), '7g 2g 4sa');
+  // A 5-hour window whose reset has passed does not count; the weekly one takes over.
+  const past = { kind: 'fiveHour', usedPct: 64, resetsAt: NOW - 1, windowMins: 300 };
+  assert.equal(F.countdownText(tEn, cdUsage({ five: past }), NOW, 'en'), '7d 2d 4h');
+  // Codex 30-day only.
+  const codex = [{ kind: 'days', usedPct: 8, resetsAt: NOW + 20 * 24 * H + 3 * H, windowMins: 43200 }];
+  assert.equal(F.countdownText(tEn, cdUsage({ five: null, weekly: null, codex }), NOW, 'en'), '30d 20d 3h');
+  assert.equal(F.countdownText(tTr, cdUsage({ five: null, weekly: null, codex }), NOW, 'tr'), '30g 20g 3sa');
+  // Nothing with a reset time.
+  const spend = [{ kind: 'spend', usedPct: 5, resetsAt: null, windowMins: null }];
+  assert.equal(F.countdownText(tEn, cdUsage({ five: null, weekly: null, codex: spend }), NOW, 'en'), '');
+  assert.equal(F.countdownText(tEn, null, NOW, 'en'), '');
+  // The spoken label names the window.
+  assert.equal(F.countdownLabel(tEn, cdUsage(), NOW), '5-hour limit renews in 1 h 12 min');
+  assert.equal(F.countdownLabel(tTr, cdUsage({ five: null }), NOW), 'Haftalık limit 2g 4sa sonra yenilenir');
+  assert.equal(F.countdownLabel(tEn, null, NOW), '');
+});
+
+test('nearest renewal: the soonest finite reset across both agents, Claude first on ties', () => {
+  const codex = [{ kind: 'days', usedPct: 8, resetsAt: NOW + 30 * MIN, windowMins: 43200 }];
+  const hit = F.nearestRenewal(cdUsage({ codex }), NOW);
+  assert.equal(hit.agent, 'codex');
+  assert.equal(hit.window.kind, 'days');
+  const tie = [{ kind: 'days', usedPct: 8, resetsAt: NOW + H + 12 * MIN, windowMins: 43200 }];
+  assert.equal(F.nearestRenewal(cdUsage({ codex: tie }), NOW).agent, 'claude');
+  assert.equal(F.nearestRenewal(cdUsage({ five: null, weekly: null }), NOW), null);
+  assert.equal(F.nearestRenewal({ claude: { fiveHour: { kind: 'fiveHour', usedPct: 1, resetsAt: null, windowMins: 300 } } }, NOW), null);
+});
+
+test('celebrate / countdown: renderer pieces exist (cheer sound, sixth tile, hop animation)', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
+  const sound = read('sound.js');
+  assert.ok(sound.includes('    renewed(t) {'), 'sound.js has no renewed pattern');
+  assert.match(sound, /renewed\(t\) \{[\s\S]*523\.25[\s\S]*659\.25[\s\S]*783\.99/);
+  const html = read('index.html');
+  const tiles = [...html.matchAll(/data-pill-date="([a-zA-Z]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(tiles, ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather', 'countdown']);
+  assert.match(html, /id="pillDateSeg" class="segmented segmented--6 segmented--preview"/);
+  const css = read('island.css');
+  assert.ok(css.includes('@keyframes lumo-cheer'), 'lumo-cheer keyframes');
+  assert.ok(css.includes('.island.is-celebrating .lumo__rig { animation: lumo-cheer'), 'is-celebrating rule');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{\s*\.island\.is-celebrating \.lumo__rig \{ animation: none; \}/);
+  assert.ok(css.includes('html.no-anim .island.is-celebrating .lumo__rig { animation: none !important; }'));
+  assert.ok(css.includes('.island[data-alert="renewed"] .pill__ring'), 'renewed ring');
+  assert.ok(css.includes('.segmented--6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }'));
+  const js = read('island.js');
+  assert.ok(js.includes("sig.type === 'renewed'"), 'island.js routes the renewed signal');
+  assert.ok(js.includes("Sound.play(renewed ? 'renewed'"), 'island.js plays the cheer');
+});

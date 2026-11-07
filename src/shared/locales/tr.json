@@ -516,5 +516,21 @@
   "settings.spotifyClientIdInvalid": "Bu bir Client ID'ye benzemiyor (32 harf ve rakamdan oluşur).",
   "settings.spotifyClientIdSaved": "Kaydedildi. Şimdi Bağla'ya bas.",
   "settings.spotifyClientIdCleared": "Client ID kaldırıldı.",
-  "settings.save": "Kaydet"
+  "settings.save": "Kaydet",
+
+  "renewed.weekly": "Haftalık limit yenilendi",
+  "renewed.fiveHour": "5 saatlik limit yenilendi",
+  "renewed.days": "{n} günlük limit yenilendi",
+  "notify.renewedTitle": "{window} limit yenilendi",
+  "notify.renewedBody": "{agent} · %{pct} kullanıldı",
+  "pill.cdFive": "5s",
+  "pill.cdWeek": "7g",
+  "pill.cdDays": "{n}g",
+  "pill.countdownLabel": "{window} limit {time} sonra yenilenir",
+  "dur.cd": "{d}g",
+  "dur.cdh": "{d}g {h}sa",
+  "dur.chm": "{h}sa {m}dk",
+  "dur.cm": "{m}dk",
+  "settings.pillDateCountdown": "Geri sayım",
+  "settings.pillDateNoCountdown": "Veri yok"
 }

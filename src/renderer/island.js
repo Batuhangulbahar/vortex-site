@@ -44,6 +44,7 @@
   const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
+  const CELEBRATE_MS = 1600; // celebrate: how long the island carries is-celebrating (Lumo's hop)
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
     home: ['head.homeA', 'head.homeB'],
@@ -365,8 +366,10 @@
   let dragOutId = null; // a drawer tile being dragged out (its drag over the island is not a drop)
 
   // limits
-  let limitFlash = null; // {level, agent, kind, windowMins, usedPct, resetsAt, until}: a warning on the pill
+  let limitFlash = null; // {type, level, agent, kind, windowMins, usedPct, resetsAt, until}: a warning (or a renewal) on the pill
   let limitTimer = null;
+  let celebrating = false; // celebrate: #island.is-celebrating while Lumo hops
+  let celebrateTimer = null;
   let usagePulse = null; // {key, until}: the Limits page row of the latest warning
   let usageRefreshBusy = false;
   let slBusy = false; // the status-line tap is being connected or disconnected
@@ -1497,9 +1500,14 @@
     dom.island.dataset.mode = mode;
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
     // limits: the warning ring's colour (CSS draws it only in limit mode).
-    // renew: a renewal reminder gets its own (calm) ring colour instead of a level.
-    if (mode === 'limit' && limitFlash) dom.island.dataset.alert = limitFlash.type === 'renew' ? 'renew' : String(limitFlash.level);
+    // renew: a renewal reminder gets its own (calm) ring colour instead of a level; celebrate: a
+    // renewal is "renewed" (a green ring) and the island hops for a moment.
+    if (mode === 'limit' && limitFlash) {
+      dom.island.dataset.alert = limitFlash.type === 'renew' ? 'renew'
+        : limitFlash.type === 'renewed' ? 'renewed' : String(limitFlash.level);
+    }
     else delete dom.island.dataset.alert;
+    dom.island.classList.toggle('is-celebrating', celebrating);
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
     // theme: on #island (scoped rules, read by shader.js) and on <html> (page-level tokens).
     const theme = themeName();
@@ -1573,8 +1581,16 @@
     return Limits.levelFor(pct, state.settings.limitThresholds);
   }
 
+  // celebrate: a renewal flash is on the pill (Lumo is awake and happy for its duration).
+  function celebratingFlash() {
+    return Boolean(limitFlash) && limitFlash.type === 'renewed' && Date.now() < limitFlash.until;
+  }
+
   // Lumo sleeps (a limit is near its end) instead of resting or celebrating; live moods win.
+  // celebrate: while a renewal flash is on, a resting Lumo is happy even if another window still
+  // says sleep; after the flash the sleep rule applies again.
   function restMood(mood) {
+    if (celebratingFlash() && (mood === 'idle' || mood === 'happy' || mood === 'sleeping')) return 'happy';
     return state.limits.sleep.sleeping && (mood === 'idle' || mood === 'happy') ? 'sleeping' : mood;
   }
 
@@ -1719,6 +1735,7 @@
   }
 
   // A warning that just crossed a threshold: "Limit 80%" / "Claude · 5-hour · 2 h 18 min".
+  // celebrate: a renewal: "Weekly limit renewed" / "Claude · 3% used" with a happy Lumo.
   function renderLimitPill() {
     const f = limitFlash;
     if (!f) return renderIdlePill();
@@ -1730,6 +1747,16 @@
       setText(dom.pillTitle, title);
       setText(dom.pillSub, sub);
       lumos.pill.setMood(restMood('idle'));
+      return title + ' — ' + sub;
+    }
+    if (f.type === 'renewed') {
+      const title = f.kind === 'weekly' ? t('renewed.weekly')
+        : f.kind === 'fiveHour' ? t('renewed.fiveHour')
+          : t('renewed.days', { n: Math.max(1, Math.round((f.windowMins || 1440) / 1440)) });
+      const sub = limitAgentName(f.agent) + ' · ' + t('limits.used', { pct });
+      setText(dom.pillTitle, title);
+      setText(dom.pillSub, sub);
+      lumos.pill.setMood('happy');
       return title + ' — ' + sub;
     }
     const title = t('pill.limit', { pct });
@@ -1756,15 +1783,35 @@
     }, Math.min(...ends) - now + 30);
   }
 
-  // Main delivered a warning (it already applied the on/off switch and focus mode).
+  // celebrate: the island carries is-celebrating for CELEBRATE_MS (Lumo's hop), then renders again.
+  function startCelebration() {
+    clearTimeout(celebrateTimer);
+    celebrating = true;
+    celebrateTimer = setTimeout(() => {
+      celebrating = false;
+      celebrateTimer = null;
+      render();
+    }, CELEBRATE_MS);
+  }
+
+  function stopCelebration() {
+    clearTimeout(celebrateTimer);
+    celebrateTimer = null;
+    celebrating = false;
+  }
+
+  // Main delivered a warning (it already applied the on/off switch and focus mode), or
+  // (celebrate) a renewal: type 'renewed' plays the cheer and shows the renewed card.
   function onLimitSignal(sig) {
-    const level = [1, 2, 3].includes(sig.level) ? sig.level : 1;
-    // renew: a renewal reminder shares the pill with the threshold warnings, with its own sound.
+    // renew: a renewal reminder shares the pill with the threshold warnings, with its own sound;
+    // celebrate: a renewal plays the cheer.
     const renew = sig.type === 'renew';
-    if (state.settings.sound !== false) Sound.play(renew ? 'renew' : 'limit' + level);
+    const renewed = sig.type === 'renewed';
+    const level = renewed ? 0 : ([1, 2, 3].includes(sig.level) ? sig.level : 1);
+    if (state.settings.sound !== false) Sound.play(renewed ? 'renewed' : renew ? 'renew' : 'limit' + level);
     const now = Date.now();
     limitFlash = {
-      type: renew ? 'renew' : 'threshold',
+      type: renewed ? 'renewed' : renew ? 'renew' : 'threshold',
       left: renew && ['d1', 'd2', 'd3', 'h1'].includes(sig.left) ? sig.left : 'd2',
       level,
       agent: sig.agent === 'codex' ? 'codex' : 'claude',
@@ -1776,6 +1823,7 @@
     };
     // A warning never opens the island or takes focus; an open Limits page pulses the row once.
     usagePulse = { key: Limits.windowKey(limitFlash.agent, limitFlash.kind, limitFlash.windowMins), until: now + USAGE_PULSE_MS };
+    if (renewed) startCelebration();
     armLimitTimer();
     render();
   }
@@ -1842,14 +1890,17 @@
     const sleepText = sleep.sleeping
       ? t('pill.sleeping', { time: sleep.wakeAt != null ? Limits.clockText(sleep.wakeAt, now.getTime(), lang) : '—' })
       : '';
-    const dateText = sleepText || (format === 'weather' ? '' : PillDate.format(now, format, lang));
+    // countdown: the nearest renewal in the date's place; the short date when no window has a time.
+    const countdown = format === 'countdown' && !sleepText ? Limits.countdownText(t, state.limits.usage, now.getTime(), lang) : '';
+    const dateText = sleepText || countdown || (format === 'weather' ? '' : PillDate.format(now, format === 'countdown' ? 'short' : format, lang));
     dom.pillDate.hidden = !dateText;
     dom.pillDate.classList.toggle('is-sleep', Boolean(sleepText));
+    dom.pillDate.classList.toggle('is-countdown', Boolean(countdown));
     setText(dom.pillDate, dateText);
     const w = format === 'weather' && !sleepText ? weatherShown() : null;
     dom.pillWeather.hidden = !w;
     dom.pillWeather.classList.toggle('is-stale', Boolean(w && w.stale));
-    let extra = sleepText || (dateText ? PillDate.spoken(now, lang) : '');
+    let extra = sleepText || (countdown ? Limits.countdownLabel(t, state.limits.usage, now.getTime()) : (dateText ? PillDate.spoken(now, lang) : ''));
     if (w) {
       const key = Weather.iconKey(w.current.icon, w.current.isDay, w.current.code);
       weatherIconInto(dom.pillWxIcon, key, 18);
@@ -2710,7 +2761,7 @@
     // rows still fit without scrolling.
     dom.viewUsage.classList.toggle('is-compact', sleep.sleeping || L.stale.claude || L.stale.codex);
     if (sleep.sleeping) {
-      lumos.usage.setMood('sleeping');
+      lumos.usage.setMood(celebratingFlash() ? 'happy' : 'sleeping'); // celebrate: awake for the flash
       const time = sleep.wakeAt != null ? Limits.clockText(sleep.wakeAt, now, lang) : '—';
       setText(dom.usageSleepTitle, t('limits.sleeping', { time }));
       const r = sleep.reason;
@@ -3868,17 +3919,21 @@
   }
 
   // Each choice shows today's date in that format (in the UI language) above its name; the
-  // weather choice shows the current temperature, or "No data".
+  // weather choice shows the current temperature, or "No data"; the countdown choice (countdown)
+  // shows the live countdown text, or "No data".
   function renderPillDateChoices() {
     const format = pillDateFormat();
     const now = clockNow();
     const w = weatherShown();
+    const cd = Limits.countdownText(t, state.limits.usage, now.getTime(), lang);
     for (const b of dom.pillDateSeg.querySelectorAll('button[data-pill-date]')) {
       const f = b.dataset.pillDate;
       const checked = f === format;
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1;
-      const sample = f === 'weather' ? (w ? temp(w.current.temp) : t('settings.pillDateNoWeather')) : PillDate.format(now, f, lang);
+      const sample = f === 'weather' ? (w ? temp(w.current.temp) : t('settings.pillDateNoWeather'))
+        : f === 'countdown' ? (cd || t('settings.pillDateNoCountdown'))
+          : PillDate.format(now, f, lang);
       setText(b.querySelector('.seg__sample'), sample);
     }
   }
@@ -5009,8 +5064,8 @@
 
   function onSignal(sig) {
     if (!sig || typeof sig !== 'object') return;
-    // renew: a renewal reminder takes the limit pill path.
-    if (sig.type === 'limit' || sig.type === 'renew') {
+    // renew / celebrate: a renewal reminder or a renewal takes the limit pill path.
+    if (sig.type === 'limit' || sig.type === 'renew' || sig.type === 'renewed') {
       onLimitSignal(sig);
       return;
     }
@@ -5245,6 +5300,7 @@
     osdUser = false;
     limitFlash = null;
     usagePulse = null;
+    stopCelebration();
     searchResults = [];
     searchMessage = null;
     searchSource = null;
@@ -5380,6 +5436,7 @@
       clearLimit() {
         limitFlash = null;
         usagePulse = null;
+        stopCelebration();
         armLimitTimer();
         render();
       },

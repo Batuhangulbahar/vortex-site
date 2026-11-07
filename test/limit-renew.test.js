@@ -1,5 +1,6 @@
 'use strict';
 // renew: the renewal reminder engine (weekly "N days before", optional 5-hour "1 hour before").
+// celebrate: detectRenewals() cheers a renewed window once.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -184,3 +185,125 @@ test('shouldDeliver for a renewal reminder: warnings off -> no, focus mode -> no
   assert.equal(shouldDeliver({ level: 3 }, { focusMode: true }), true);
   assert.equal(shouldDeliver({ level: 2 }, { focusMode: true }), false);
 });
+
+// ---------- celebrate: detectRenewals ----------
+{
+const { detectRenewals, windowKey } = require('../src/main/limit-renew');
+const { evaluate } = require('../src/main/limit-alerts');
+const T0 = Date.UTC(2026, 10, 4, 12, 0, 0);
+const HOUR = 3600e3;
+const DAY = 24 * HOUR;
+const RESET = T0 + 3 * HOUR;
+const WEEK_RESET = T0 + 2 * DAY;
+
+function usageWith({ five, fiveReset = RESET, weekly, weeklyReset = WEEK_RESET } = {}) {
+  const u = emptyUsage();
+  if (five != null) u.claude.fiveHour = makeWindow('fiveHour', five, fiveReset == null ? null : fiveReset / 1000, 300);
+  if (weekly != null) u.claude.weekly = makeWindow('weekly', weekly, weeklyReset == null ? null : weeklyReset / 1000, 10080);
+  return u;
+}
+
+test('a window seen for the first time is never celebrated', () => {
+  const r = detectRenewals(null, usageWith({ five: 3 }), emptyState(), T0);
+  assert.deepEqual(r.renewed, []);
+  assert.deepEqual(r.state.celebrated, {});
+  const again = detectRenewals(emptyUsage(), usageWith({ five: 3 }), r.state, T0);
+  assert.deepEqual(again.renewed, []);
+});
+
+test('a later reset time with less usage celebrates once, and the same reset never again', () => {
+  const before = usageWith({ five: 64 });
+  const after = usageWith({ five: 3, fiveReset: RESET + 5 * HOUR });
+  const r = detectRenewals(before, after, emptyState(), T0 + HOUR);
+  assert.deepEqual(r.renewed, [{ agent: 'claude', kind: 'fiveHour', windowMins: 300, usedPct: 3, resetsAt: RESET + 5 * HOUR }]);
+  assert.equal(r.state.celebrated['claude:fiveHour:300'], RESET + 5 * HOUR);
+  // The next run compares the same numbers: nothing.
+  const next = detectRenewals(after, after, r.state, T0 + HOUR + 1000);
+  assert.deepEqual(next.renewed, []);
+  // Even with the old usage shown again as "previous", the remembered reset blocks a repeat.
+  const repeat = detectRenewals(before, after, r.state, T0 + HOUR + 2000);
+  assert.deepEqual(repeat.renewed, []);
+  assert.equal(repeat.state.celebrated['claude:fiveHour:300'], RESET + 5 * HOUR);
+});
+
+test('an old window past its reset with less usage celebrates (the source kept the old time for a while)', () => {
+  const before = usageWith({ weekly: 80 });
+  const after = usageWith({ weekly: 2, weeklyReset: WEEK_RESET + 7 * DAY });
+  const now = WEEK_RESET + 10 * 60 * 1000;
+  const r = detectRenewals(before, after, emptyState(), now);
+  assert.equal(r.renewed.length, 1);
+  assert.equal(r.renewed[0].kind, 'weekly');
+  assert.equal(r.renewed[0].usedPct, 2);
+  // A reset time within the jitter band (not "later") but a passed old window still counts as
+  // renewed, as long as the new window itself is still ahead of the clock.
+  const jitter = usageWith({ weekly: 2, weeklyReset: WEEK_RESET + 30 * 1000 });
+  const j = detectRenewals(before, jitter, emptyState(), WEEK_RESET + 10 * 1000);
+  assert.equal(j.renewed.length, 1);
+});
+
+test('a higher percentage with a later reset is a merge artefact, not a renewal', () => {
+  const before = usageWith({ five: 40 });
+  const after = usageWith({ five: 45, fiveReset: RESET + 5 * HOUR });
+  const r = detectRenewals(before, after, emptyState(), T0);
+  assert.deepEqual(r.renewed, []);
+  assert.deepEqual(r.state.celebrated, {});
+  // The same reset time with less usage is a correction, not a renewal either.
+  const same = detectRenewals(usageWith({ five: 40 }), usageWith({ five: 30 }), emptyState(), T0);
+  assert.deepEqual(same.renewed, []);
+  // A window with no reset time takes part in nothing.
+  const none = detectRenewals(usageWith({ five: 40, fiveReset: null }), usageWith({ five: 3, fiveReset: null }), emptyState(), T0);
+  assert.deepEqual(none.renewed, []);
+  // A new window that is already past its own reset is not fresh and is skipped.
+  const stale = detectRenewals(usageWith({ five: 40 }), usageWith({ five: 3, fiveReset: T0 - 1 }), emptyState(), T0);
+  assert.deepEqual(stale.renewed, []);
+});
+
+test('both agents and several windows are judged on their own keys', () => {
+  const before = usageWith({ five: 64, weekly: 31 });
+  before.codex.other = [makeWindow('days', 50, (T0 + 10 * DAY) / 1000, 43200)];
+  const after = usageWith({ five: 3, fiveReset: RESET + 5 * HOUR, weekly: 31 });
+  after.codex.other = [makeWindow('days', 1, (T0 + 40 * DAY) / 1000, 43200)];
+  const r = detectRenewals(before, after, emptyState(), T0);
+  assert.deepEqual(r.renewed.map((x) => windowKey(x.agent, x)), ['claude:fiveHour:300', 'codex:days:43200']);
+  assert.deepEqual(Object.keys(r.state.celebrated).sort(), ['claude:fiveHour:300', 'codex:days:43200']);
+});
+
+test('the given state is never mutated; entries of windows gone from usage are pruned', () => {
+  const state = { version: 1, windows: {}, celebrated: { 'claude:fiveHour:300': RESET, 'codex:days:43200': T0 + DAY } };
+  const frozen = JSON.stringify(state);
+  const r = detectRenewals(usageWith({ five: 64 }), usageWith({ five: 3, fiveReset: RESET + 5 * HOUR }), state, T0);
+  assert.equal(JSON.stringify(state), frozen);
+  assert.deepEqual(r.state.celebrated, { 'claude:fiveHour:300': RESET + 5 * HOUR });
+  assert.equal(r.state.version, 1);
+  assert.deepEqual(r.state.windows, {});
+});
+
+test('the threshold engine carries the celebrated block through untouched', () => {
+  const state = { version: 1, windows: {}, celebrated: { 'claude:fiveHour:300': RESET } };
+  const r = evaluate(usageWith({ five: 65 }), state, { now: T0 });
+  assert.deepEqual(r.state.celebrated, { 'claude:fiveHour:300': RESET });
+  assert.deepEqual(r.alerts.map((a) => a.threshold), [60]);
+});
+
+test('normalizeState repairs the celebrated block and the file round-trips', () => {
+  assert.deepEqual(normalizeState({ windows: {}, celebrated: { a: 1, b: 'x', c: null, d: 2.5 } }).celebrated, { a: 1, d: 2.5 });
+  assert.deepEqual(normalizeState({ windows: {}, celebrated: [1, 2] }).celebrated, {});
+  assert.deepEqual(normalizeState({ celebrated: { a: 1 } }).celebrated, { a: 1 }); // no windows block at all
+  assert.deepEqual(emptyState().celebrated, {});
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-renew-'));
+  try {
+    const file = path.join(dir, 'limit-alerts.json');
+    const r = detectRenewals(usageWith({ five: 64 }), usageWith({ five: 3, fiveReset: RESET + 5 * HOUR }), emptyState(), T0);
+    writeJsonAtomic(file, r.state);
+    const loaded = normalizeState(readJsonObject(file));
+    assert.deepEqual(loaded, r.state);
+    // After a restart the previous usage is unknown: no cheer, the memory survives.
+    const again = detectRenewals(null, usageWith({ five: 3, fiveReset: RESET + 5 * HOUR }), loaded, T0 + 1000);
+    assert.deepEqual(again.renewed, []);
+    assert.equal(again.state.celebrated['claude:fiveHour:300'], RESET + 5 * HOUR);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+}

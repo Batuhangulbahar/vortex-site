@@ -12,9 +12,9 @@ const FILE_NAME = 'config.json';
 const ISLAND_SIZES = ['classic', 'large'];
 const DEFAULT_ISLAND_SIZE = 'classic';
 
-// What the idle closed pill shows next to the clock: a date in one of four formats, or the
-// weather (the pre-v0.5 look).
-const PILL_DATES = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather'];
+// What the idle closed pill shows next to the clock: a date in one of four formats, the
+// weather (the earlier look) or the countdown to the nearest limit renewal.
+const PILL_DATES = ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather', 'countdown'];
 const DEFAULT_PILL_DATE = 'short';
 
 // limits: three warning levels (yellow, orange, red) and Lumo's sleep threshold.

@@ -192,7 +192,7 @@ test('pillDate defaults to short for new and existing configs', () => {
 test('pillDate persists every known format and rejects anything else', () => {
   const dir = tempDir();
   const cfg = createConfig(dir);
-  for (const format of ['weekday', 'numeric', 'weekdayOnly', 'weather', 'short']) {
+  for (const format of ['weekday', 'numeric', 'weekdayOnly', 'weather', 'countdown', 'short']) {
     assert.equal(cfg.set({ pillDate: format }).pillDate, format);
     assert.equal(createConfig(dir).get().pillDate, format);
   }
@@ -226,7 +226,7 @@ test('an invalid pillDate on disk falls back to short and is rewritten', () => {
 
 test('isPillDate accepts only the known formats', () => {
   const { isPillDate, PILL_DATES, DEFAULT_PILL_DATE } = require('../src/main/config');
-  assert.deepEqual(PILL_DATES, ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather']);
+  assert.deepEqual(PILL_DATES, ['short', 'weekday', 'numeric', 'weekdayOnly', 'weather', 'countdown']);
   assert.equal(DEFAULT_PILL_DATE, 'short');
   for (const f of PILL_DATES) assert.ok(isPillDate(f));
   assert.ok(!isPillDate('Short'));

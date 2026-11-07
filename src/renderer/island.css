@@ -4549,7 +4549,7 @@ html.no-anim .island.is-celebrating .lumo__rig { animation: none !important; }
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
 }
-=======
+
 /* theme: the Vivid accent swatches, a 16 px circle in the fixed accent colour over the name. */
 .segmented--accent .seg__dot {
   display: block;

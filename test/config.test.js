@@ -359,3 +359,34 @@ test('theme: calm is kept, set() refuses anything else, and a bad value on disk 
   assert.equal(createConfig(bad).get().theme, 'formal');
   assert.equal(readDisk(bad).theme, 'formal');
 });
+
+// ---------- renew ----------
+
+test('renew keys have their defaults', () => {
+  const value = createConfig(tempDir()).get();
+  assert.deepEqual(value.limitRenewDays, [2, 1]);
+  assert.equal(value.limitRenewHourAlert, false);
+});
+
+test('limitRenewDays: 1..3 unique integers in 1..3, stored descending; anything else is refused', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.deepEqual(cfg.set({ limitRenewDays: [3] }).limitRenewDays, [3]);
+  assert.deepEqual(cfg.set({ limitRenewDays: [1, 3] }).limitRenewDays, [3, 1]);
+  assert.deepEqual(createConfig(dir).get().limitRenewDays, [3, 1]);
+  for (const bad of [[], [4], [2, 2], [1.5], '2', null, 2]) {
+    assert.deepEqual(cfg.set({ limitRenewDays: bad }).limitRenewDays, [3, 1], JSON.stringify(bad));
+  }
+  assert.equal(cfg.set({ limitRenewHourAlert: true }).limitRenewHourAlert, true);
+});
+
+test('bad limitRenewDays on disk falls back to [2, 1] and is rewritten; an unsorted one is reordered', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ limitRenewDays: [5, 1], token: 'd'.repeat(48) }));
+  assert.deepEqual(createConfig(dir).get().limitRenewDays, [2, 1]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).limitRenewDays, [2, 1]);
+  fs.writeFileSync(file, JSON.stringify({ limitRenewDays: [1, 2, 3], token: 'd'.repeat(48) }));
+  assert.deepEqual(createConfig(dir).get().limitRenewDays, [3, 2, 1]);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).limitRenewDays, [3, 2, 1]);
+});

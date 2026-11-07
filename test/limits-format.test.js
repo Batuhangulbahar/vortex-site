@@ -176,3 +176,86 @@ test('limits: renderer pieces exist (warning sounds, sleeping Lumo, pill badge, 
   const css = read('island.css');
   for (const v of ['--c-lim-1: #dcc583', '--c-lim-2: #e2a067', '--c-lim-3: #e5877e']) assert.ok(css.includes(v), v);
 });
+
+// ---------- renew: renewal times ----------
+
+const D = 24 * H;
+
+test('relativeText: rounded up to the minute; minutes, hours (and minutes), days (and hours)', () => {
+  assert.equal(F.relativeText(tEn, 0), '');
+  assert.equal(F.relativeText(tEn, -5), '');
+  assert.equal(F.relativeText(tEn, NaN), '');
+  assert.equal(F.relativeText(tEn, 59 * 1000), '1 min');
+  assert.equal(F.relativeText(tEn, 12 * MIN), '12 min');
+  assert.equal(F.relativeText(tTr, 12 * MIN), '12 dk');
+  assert.equal(F.relativeText(tEn, 2 * H + 18 * MIN), '2 h 18 min');
+  assert.equal(F.relativeText(tTr, 2 * H + 18 * MIN), '2 sa 18 dk');
+  assert.equal(F.relativeText(tEn, 2 * H), '2 h');
+  assert.equal(F.relativeText(tTr, 2 * H), '2 sa');
+  assert.equal(F.relativeText(tEn, 2 * D + 4 * H), '2 d 4 h');
+  assert.equal(F.relativeText(tTr, 2 * D + 4 * H), '2 g 4 sa');
+  assert.equal(F.relativeText(tEn, 2 * D), '2 d');
+  assert.equal(F.relativeText(tTr, 2 * D), '2 g');
+  // 23 h 59 min 30 s rounds up to a whole day.
+  assert.equal(F.relativeText(tEn, D - 30 * 1000), '1 d');
+});
+
+test('renewText: absolute and relative, "reset" once past, nothing without a time', () => {
+  assert.equal(F.renewText(tEn, NOW - 1, NOW, 'en'), 'Reset, waiting for new data');
+  assert.equal(F.renewText(tEn, NOW + 2 * H + 18 * MIN, NOW, 'en'), 'Renews 16:50 · in 2 h 18 min');
+  assert.equal(F.renewText(tTr, NOW + 2 * H + 18 * MIN, NOW, 'tr'), 'Yenilenir 16:50 · 2 sa 18 dk sonra');
+  const mon = NOW + 2 * D + 4 * H; // Tuesday 3 Nov 18:32
+  assert.equal(F.renewText(tEn, mon, NOW, 'en'), 'Renews Tue 18:32 · in 2 d 4 h');
+  assert.equal(F.renewText(tTr, mon, NOW, 'tr'), 'Yenilenir Sal 18:32 · 2 g 4 sa sonra');
+  assert.equal(F.renewText(tEn, null, NOW, 'en'), '');
+  assert.equal(F.windowPhrase(tEn, 'weekly', 10080), 'Weekly');
+  assert.equal(tTr('pill.renew', { time: tTr('dur.days', { n: 2 }) }), '2 gün sonra yenilenir');
+  assert.equal(tEn('limits.left', { pct: 38 }), '38% left');
+  assert.equal(tTr('limits.left', { pct: 38 }), '%38 kaldı');
+});
+
+test('nearestRenewal: the soonest fresh window across agents; null times and past windows are ignored', () => {
+  const usage = {
+    claude: {
+      fiveHour: { kind: 'fiveHour', usedPct: 64, resetsAt: NOW + 2 * H, windowMins: 300 },
+      weekly: { kind: 'weekly', usedPct: 31, resetsAt: NOW + 3 * D, windowMins: 10080 },
+      other: [{ kind: 'spend', usedPct: 5, resetsAt: null, windowMins: null }]
+    },
+    codex: { fiveHour: null, weekly: null, other: [{ kind: 'days', usedPct: 8, resetsAt: NOW + 21 * D, windowMins: 43200 }] }
+  };
+  assert.deepEqual(F.nearestRenewal(usage, NOW), { agent: 'claude', window: usage.claude.fiveHour });
+  usage.claude.fiveHour = null;
+  usage.codex.other[0].resetsAt = NOW + H;
+  assert.equal(F.nearestRenewal(usage, NOW).agent, 'codex');
+  // A past window is skipped; a tie goes to Claude.
+  usage.codex.other[0].resetsAt = NOW - 1;
+  assert.equal(F.nearestRenewal(usage, NOW).window.kind, 'weekly');
+  usage.codex.other[0].resetsAt = NOW + 3 * D;
+  assert.equal(F.nearestRenewal(usage, NOW).agent, 'claude');
+  assert.equal(F.nearestRenewal({ claude: { other: [{ kind: 'spend', usedPct: 1, resetsAt: null }] } }, NOW), null);
+  assert.equal(F.nearestRenewal(null, NOW), null);
+});
+
+test('renew: renderer pieces exist (day choice, 1-day switch, 5-hour switch, sound, CSS)', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
+  const html = read('index.html');
+  assert.equal((html.match(/role="spinbutton"/g) || []).length, 4);
+  const seg = html.slice(html.indexOf('id="renewDaysSeg"'));
+  assert.ok(seg.length > 10, '#renewDaysSeg is missing');
+  const values = [...seg.slice(0, seg.indexOf('</div>')).matchAll(/data-renew-days="(\d)"/g)].map((m) => m[1]);
+  assert.deepEqual(values, ['1', '2', '3']);
+  assert.match(html, /id="renewDayOne"[^>]*class="switch"/);
+  assert.ok(!/id="renewDayOne"[^>]*data-setting=/.test(html), 'the 1-day switch must not be a data-setting switch');
+  assert.match(html, /data-setting="limitRenewHourAlert"/);
+  assert.ok(html.indexOf('id="renewDaysSeg"') > html.indexOf('data-stepper="sleepAt"'), 'the renew rows follow the sleep stepper');
+  const sound = read('sound.js');
+  assert.ok(sound.includes('    renew(t) {'), 'sound.js has a renew pattern');
+  assert.match(sound, /renew\(t\) \{[\s\S]*587\.33[\s\S]*659\.25/);
+  const css = read('island.css');
+  assert.ok(css.includes('.segmented--3 {'), '.segmented--3');
+  assert.ok(css.includes('.island[data-alert="renew"]'), 'renew ring colour');
+  assert.ok(css.indexOf('.island[data-alert="renew"]') < css.indexOf('/* ===== Theme: Formal ===== */'));
+  const js = read('island.js');
+  assert.ok(js.includes("sig.type === 'renew'"), 'island.js routes the renew signal');
+  assert.ok(js.includes("Limits.renewText("), 'the Limits page uses renewText');
+});

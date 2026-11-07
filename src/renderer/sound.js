@@ -78,6 +78,11 @@
       note(880, t, 0.16, { type: 'triangle', peak: 0.5, partial: false });
       note(740, t + 0.15, 0.16, { type: 'triangle', peak: 0.5, partial: false });
       note(587, t + 0.3, 0.32, { type: 'triangle', peak: 0.5, partial: false });
+    },
+    // renew: a renewal reminder is good news on the way; two soft rising notes (D5, E5).
+    renew(t) {
+      note(587.33, t, 0.16, { peak: 0.35, partial: false });
+      note(659.25, t + 0.15, 0.16, { peak: 0.35, partial: false });
     }
   };
 

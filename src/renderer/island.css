@@ -1538,6 +1538,8 @@ button { font: inherit; color: inherit; }
 .view--music > .card + .section { margin-top: 14px; }
 
 .segmented--2 { grid-template-columns: repeat(2, 1fr); }
+/* renew: the "days before renewal" choice (three plain tiles) */
+.segmented--3 { grid-template-columns: repeat(3, 1fr); }
 
 .search {
   display: flex;
@@ -4038,6 +4040,21 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 .island[data-alert] { --lvl: var(--c-lim-1); }
 .island[data-alert="2"] { --lvl: var(--c-lim-2); }
 .island[data-alert="3"] { --lvl: var(--c-lim-3); }
+/* renew: a renewal reminder is calm news, so its ring is a soft blue, not a warning colour. */
+:root { --c-renew: #8fb6dc; }
+.island[data-alert="renew"] { --lvl: var(--c-renew); }
+.island[data-alert="renew"] .pill__ring { animation-iteration-count: 1; }
+/* "2 gün sonra yenilenir · Claude · Haftalık · %38 kaldı" needs the peek width (sizePill allows it). */
+.island[data-alert="renew"] .pill__body { max-width: 380px; }
+/* The Limits page line "Yenilenir Çar 19:32 · 3 g 5 sa sonra" may take two lines in the Classic size. */
+.island[data-size="classic"]:not([data-tab="settings"]) .urow__reset {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  text-align: right;
+  line-height: 1.25;
+}
 /* A 1.5 px ring in the level colour that pulses three times, then stays thin until the warning ends. */
 .island[data-mode="limit"] .pill__ring { background: var(--lvl); animation: lim-ring 900ms ease-in-out 3; }
 .island[data-mode="limit"] .pill__face {

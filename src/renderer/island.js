@@ -213,6 +213,9 @@
     effectsHint: $('effectsHint'),
     sizeSeg: $('sizeSeg'),
     pillDateSeg: $('pillDateSeg'),
+    // renew
+    renewDaysSeg: $('renewDaysSeg'),
+    renewDayOne: $('renewDayOne'),
     connStatus: $('connStatus'),
     connText: $('connText'),
     connError: $('connError'),
@@ -445,9 +448,12 @@
       focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
       pillDate: 'short', theme: 'formal',
       // limits
-      limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false
+      limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
+      // renew
+      limitRenewDays: [2, 1], limitRenewHourAlert: false
     }, src.settings || {});
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
+    if (!validRenewDays(settings.limitRenewDays)) settings.limitRenewDays = [2, 1];
     if (!Number.isInteger(settings.lumoSleepAt) || settings.lumoSleepAt < 50 || settings.lumoSleepAt > 100) settings.lumoSleepAt = 90;
     if (!Array.isArray(settings.mutedApps)) settings.mutedApps = [];
     const connection = Object.assign({ installed: false, upToDate: false, port: null, error: null }, src.connection || {});
@@ -477,6 +483,26 @@
   function validThresholds(v) {
     return Array.isArray(v) && v.length === 3 &&
       v.every((n, i) => Number.isInteger(n) && n >= 5 && n <= 100 && (i === 0 || n > v[i - 1]));
+  }
+
+  // renew: 1..3 unique integers, each 1..3 (days before the weekly renewal).
+  function validRenewDays(v) {
+    return Array.isArray(v) && v.length >= 1 && v.length <= 3 && new Set(v).size === v.length &&
+      v.every((n) => Number.isInteger(n) && n >= 1 && n <= 3);
+  }
+
+  // renew: [3, 1] from the main choice (max) and the "also 1 day" switch; 1 day alone is [1].
+  function composeRenewDays(main, dayOne) {
+    const top = [1, 2, 3].includes(main) ? main : 2;
+    if (top === 1) return [1];
+    return dayOne ? [top, 1] : [top];
+  }
+
+  // renew: "2 days" / "1 day" / "1 hour" for a reminder step id.
+  function renewLeftText(left) {
+    if (left === 'd1') return t('dur.dayOne');
+    if (left === 'h1') return t('dur.hourOne');
+    return t('dur.days', { n: left === 'd3' ? 3 : 2 });
   }
 
   // limits: the status-line tap block of state.connection.
@@ -1434,7 +1460,8 @@
     dom.island.dataset.mode = mode;
     dom.island.dataset.tone = mode === 'claude' ? tone : 'idle';
     // limits: the warning ring's colour (CSS draws it only in limit mode).
-    if (mode === 'limit' && limitFlash) dom.island.dataset.alert = String(limitFlash.level);
+    // renew: a renewal reminder gets its own (calm) ring colour instead of a level.
+    if (mode === 'limit' && limitFlash) dom.island.dataset.alert = limitFlash.type === 'renew' ? 'renew' : String(limitFlash.level);
     else delete dom.island.dataset.alert;
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
     // theme: on #island (scoped rules, read by shader.js) and on <html> (page-level tokens).
@@ -1526,7 +1553,13 @@
     const pct = Limits.roundPct(peak.usedPct);
     dom.pillPct.dataset.level = String(Math.max(1, limitLevel(pct)));
     setText(dom.pillPct.lastElementChild, t('pill.pct', { pct }));
-    const label = t('pill.pctLabel', { agent: limitAgentName(peak.agent), window: limitWindowName(peak.window), pct });
+    let label = t('pill.pctLabel', { agent: limitAgentName(peak.agent), window: limitWindowName(peak.window), pct });
+    // renew: the tooltip also says when the limit renews (the peak window's own time, else the
+    // nearest renewal of any window).
+    const now = limitsNow();
+    const own = peak.window && Number.isFinite(peak.window.resetsAt) && peak.window.resetsAt > now ? peak.window : null;
+    const nearest = own ? { window: own } : Limits.nearestRenewal(state.limits.usage, now);
+    if (nearest) label += ' · ' + t('limits.renewsAt', { date: Limits.clockText(nearest.window.resetsAt, now, lang) });
     dom.pillPct.title = label;
     dom.pillPct.setAttribute('aria-label', label);
     return label;
@@ -1537,6 +1570,15 @@
     const f = limitFlash;
     if (!f) return renderIdlePill();
     const pct = Limits.roundPct(f.usedPct);
+    // renew: "Renews in 2 days" / "Claude · Weekly · 38% left"; Lumo stays calm.
+    if (f.type === 'renew') {
+      const title = t('pill.renew', { time: renewLeftText(f.left) });
+      const sub = [limitAgentName(f.agent), Limits.windowLabel(t, f.kind, f.windowMins), t('limits.left', { pct: 100 - pct })].join(' · ');
+      setText(dom.pillTitle, title);
+      setText(dom.pillSub, sub);
+      lumos.pill.setMood(restMood('idle'));
+      return title + ' — ' + sub;
+    }
     const title = t('pill.limit', { pct });
     const parts = [limitAgentName(f.agent), Limits.windowLabel(t, f.kind, f.windowMins)];
     const left = Limits.resetShort(t, f.resetsAt, limitsNow(), lang);
@@ -1564,9 +1606,13 @@
   // Main delivered a warning (it already applied the on/off switch and focus mode).
   function onLimitSignal(sig) {
     const level = [1, 2, 3].includes(sig.level) ? sig.level : 1;
-    if (state.settings.sound !== false) Sound.play('limit' + level);
+    // renew: a renewal reminder shares the pill with the threshold warnings, with its own sound.
+    const renew = sig.type === 'renew';
+    if (state.settings.sound !== false) Sound.play(renew ? 'renew' : 'limit' + level);
     const now = Date.now();
     limitFlash = {
+      type: renew ? 'renew' : 'threshold',
+      left: renew && ['d1', 'd2', 'd3', 'h1'].includes(sig.left) ? sig.left : 'd2',
       level,
       agent: sig.agent === 'codex' ? 'codex' : 'claude',
       kind: typeof sig.kind === 'string' ? sig.kind : 'days',
@@ -1737,7 +1783,9 @@
     dom.island.style.setProperty('--pill-cur-h', PILL_H + 'px');
     const natural = dom.pillBody.offsetWidth;
     const min = mode === 'idle' ? 168 : PILL_MIN;
-    const width = Math.round(Math.min(PILL_MAX, Math.max(min, natural)));
+    // renew: "2 gün sonra yenilenir · Claude · Haftalık · %38 kaldı" needs the peek width.
+    const max = mode === 'limit' && limitFlash && limitFlash.type === 'renew' ? PEEK_W : PILL_MAX;
+    const width = Math.round(Math.min(max, Math.max(min, natural)));
     dom.island.style.setProperty('--pill-w', width + 'px');
   }
 
@@ -2591,7 +2639,8 @@
         pct: past ? 0 : pct,
         used: past ? '' : t('limits.used', { pct }),
         level: past ? 0 : limitLevel(pct),
-        reset: Limits.resetText(t, w.resetsAt, now, lang),
+        // renew: "Renews Mon 09:00 · in 2 d 4 h" (absolute and relative)
+        reset: Limits.renewText(t, w.resetsAt, now, lang),
         pulse: key === pulse
       };
     }) : [];
@@ -3833,6 +3882,7 @@
     for (const row of document.querySelectorAll('.setting[data-threshold]')) {
       row.querySelector('.setting__error').hidden = Number(row.dataset.threshold) !== thresholdErrorRow;
     }
+    renderRenewSettings();
 
     const c = state.connection.statusline;
     dom.slStatus.classList.remove('is-ok', 'is-warn', 'is-off');
@@ -3860,6 +3910,32 @@
     setText(dom.btnSl, c.installed ? (c.upToDate ? t('settings.disconnect') : t('settings.update')) : t('settings.connect'));
     dom.btnSl.classList.toggle('btn--primary', !c.installed || !c.upToDate);
     dom.btnSl.disabled = slBusy;
+  }
+
+  // renew: the main day choice (the largest day) and the "also 1 day" switch, which is locked on
+  // while the main choice is 1 day. The 5-hour switch is a plain data-setting switch.
+  function renewMainDay() {
+    return Math.max(...state.settings.limitRenewDays);
+  }
+
+  function renderRenewSettings() {
+    if (!dom.renewDaysSeg || !dom.renewDayOne) return;
+    const main = renewMainDay();
+    for (const b of dom.renewDaysSeg.querySelectorAll('button[data-renew-days]')) {
+      const checked = Number(b.dataset.renewDays) === main;
+      b.setAttribute('aria-checked', String(checked));
+      b.tabIndex = checked ? 0 : -1;
+    }
+    const locked = main === 1;
+    const on = locked || state.settings.limitRenewDays.includes(1);
+    dom.renewDayOne.setAttribute('aria-checked', String(on));
+    dom.renewDayOne.disabled = locked;
+    dom.renewDayOne.closest('.setting')?.classList.toggle('is-locked', locked);
+  }
+
+  function chooseRenewDays(main) {
+    const dayOne = state.settings.limitRenewDays.includes(1);
+    changeSetting({ limitRenewDays: composeRenewDays(main, dayOne) });
   }
 
   // One step of a stepper. A threshold change that would break the ascending order is refused
@@ -4591,6 +4667,30 @@
         changeSetting({ [key]: !state.settings[key] });
       });
     }
+    // renew: the day choice (click, or Arrow keys on the checked one) and the "also 1 day" switch.
+    if (dom.renewDaysSeg) {
+      dom.renewDaysSeg.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-renew-days]');
+        if (b) chooseRenewDays(Number(b.dataset.renewDays));
+      });
+      dom.renewDaysSeg.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const buttons = [...dom.renewDaysSeg.querySelectorAll('button[data-renew-days]')];
+        const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+        const next = buttons[(current + step + buttons.length) % buttons.length];
+        chooseRenewDays(Number(next.dataset.renewDays));
+        next.focus();
+      });
+    }
+    if (dom.renewDayOne) {
+      dom.renewDayOne.addEventListener('click', () => {
+        if (dom.renewDayOne.disabled) return;
+        const on = state.settings.limitRenewDays.includes(1);
+        changeSetting({ limitRenewDays: composeRenewDays(renewMainDay(), !on) });
+      });
+    }
     dom.btnConn.addEventListener('click', () => runConnection(state.connection.installed ? 'disconnect' : 'connect'));
     dom.btnConnUpdate.addEventListener('click', () => runConnection('connect'));
     dom.emptyConnect.addEventListener('click', () => runConnection('connect'));
@@ -4743,7 +4843,8 @@
 
   function onSignal(sig) {
     if (!sig || typeof sig !== 'object') return;
-    if (sig.type === 'limit') {
+    // renew: a renewal reminder takes the limit pill path.
+    if (sig.type === 'limit' || sig.type === 'renew') {
       onLimitSignal(sig);
       return;
     }
@@ -5153,6 +5254,7 @@
           : which === 'claude' ? rowOf('#btnConn')
           : which === 'codex' ? rowOf('#btnCodex')
           : which === 'limits' ? $('setLimits')
+          : which === 'renew' ? rowOf('#renewDaysSeg')
           : which === 'claudeLimits' ? rowOf('#btnSl')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;

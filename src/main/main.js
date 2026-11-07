@@ -166,6 +166,12 @@ const SHELL_FALLBACK = {
   'notify.errorBody': '{project} stopped with an error.',
   'notify.limitTitle': '{agent} limit at {pct}%',
   'notify.limitBody': '{window} · resets {time}',
+  // renew: the renewal reminder toast
+  'notify.renewTitle': '{window} limit renews in {time}',
+  'notify.renewBody': '{agent} · {pct}% left',
+  'dur.days': '{n} days',
+  'dur.dayOne': '1 day',
+  'dur.hourOne': '1 hour',
   'limits.window.fiveHour': '5-hour',
   'limits.window.weekly': 'Weekly',
   'limits.window.days': '{n}-day',
@@ -1412,27 +1418,58 @@ function onLimitAlert(alert) {
   showToast(title, body);
 }
 
+// renew: "2 days" / "1 day" / "1 hour" for a reminder step id.
+function renewLeftText(left) {
+  if (left === 'd1') return t('dur.dayOne');
+  if (left === 'h1') return t('dur.hourOne');
+  return t('dur.days', { n: left === 'd3' ? 3 : 2 });
+}
+
+// renew: a renewal reminder the engine decided to deliver: the renderer plays its sound and shows
+// the card; Windows gets a toast when notifications are on.
+function onRenewAlert(alert) {
+  signalRenderer({
+    type: 'renew', agent: alert.agent, kind: alert.windowKind, windowMins: alert.windowMins,
+    usedPct: alert.usedPct, resetsAt: alert.resetsAt, left: alert.left
+  });
+  if (SMOKE) return;
+  const cfg = ctx.config.get();
+  if (!cfg.notifications || !Notification.isSupported()) return;
+  if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
+  const agent = t(alert.agent === 'codex' ? 'agent.codex' : 'agent.claude');
+  const title = t('notify.renewTitle', { window: windowLabel(alert.windowKind, alert.windowMins), time: renewLeftText(alert.left) });
+  const body = t('notify.renewBody', { agent, pct: Math.max(0, 100 - Math.round(alert.usedPct)) });
+  showToast(title, body);
+}
+
 // Runs the warning engine on the real usage, saves its state, delivers what passes the gate,
 // re-arms Lumo's wake timer and broadcasts when the clock alone changed something.
 function runLimits() {
   if (!ctx.usage) return;
   const { evaluate, shouldDeliver } = require('./limit-alerts');
+  const { evaluateRenew } = require('./limit-renew');
   const cfg = ctx.config.get();
   const now = Date.now();
   const usage = ctx.usage.get();
   let result;
+  let renew;
   try {
     result = evaluate(usage, ctx.alertState, { thresholds: cfg.limitThresholds, now });
+    // renew: the reminders run on the threshold pass's state, so one save covers both.
+    renew = evaluateRenew(usage, result.state, { days: cfg.limitRenewDays, hourAlert: cfg.limitRenewHourAlert === true, now });
   } catch (err) {
     console.warn('[vortex] limit check failed:', errMessage(err));
     return;
   }
-  if (JSON.stringify(result.state) !== JSON.stringify(ctx.alertState)) {
-    ctx.alertState = result.state;
+  if (JSON.stringify(renew.state) !== JSON.stringify(ctx.alertState)) {
+    ctx.alertState = renew.state;
     if (ctx.alertSaver) ctx.alertSaver.schedule();
   }
   for (const alert of result.alerts) {
     if (shouldDeliver(alert, cfg)) onLimitAlert(alert);
+  }
+  for (const alert of renew.alerts) {
+    if (shouldDeliver(alert, cfg)) onRenewAlert(alert);
   }
   scheduleWake(usage, cfg, now);
   const key = limitsKey();
@@ -1541,6 +1578,9 @@ const SETTABLE = {
   limitAlerts: isBool,
   limitThresholds: (v) => require('./config').isLimitThresholds(v),
   lumoSleepAt: (v) => require('./config').isLumoSleepAt(v),
+  // renew: days before the weekly renewal (1..3 unique) and the 5-hour "renews in 1 hour" reminder
+  limitRenewDays: (v) => require('./limit-renew').isLimitRenewDays(v),
+  limitRenewHourAlert: isBool,
   codexUsage: isBool,
   // theme: 'formal' or 'calm', checked by config.js
   theme: (v) => require('./config').isTheme(v)
@@ -1565,6 +1605,8 @@ const NORMALIZE = {
   }),
   mutedApps: (v) => [...new Set(v)],
   limitThresholds: (v) => v.slice(),
+  // renew: stored descending ([3, 1])
+  limitRenewDays: (v) => require('./limit-renew').normalizeRenewDays(v),
   spotifyClientId: (v) => v.trim()
 };
 
@@ -1635,7 +1677,7 @@ function setSettings(partial) {
     }
     if ('codexUsage' in patch) applyCodexUsage(patch.codexUsage);
     // A changed threshold may already be crossed: that fires on this evaluation, by design.
-    if ('limitThresholds' in patch || 'lumoSleepAt' in patch || 'limitAlerts' in patch) runLimits();
+    if (['limitThresholds', 'lumoSleepAt', 'limitAlerts', 'limitRenewDays', 'limitRenewHourAlert'].some((k) => k in patch)) runLimits();
     scheduleBroadcast();
   }
   return publicSettings();
@@ -2953,15 +2995,19 @@ async function smokeCodex(lang, written) {
 // Fake limits, all judged at SMOKE_NOW. The default: Claude 5-hour 64 % and weekly 31 %, Codex on
 // the free plan with one 30-day window at 8 %, all fresh. Variants: 'quiet' (5-hour at 24 %, below
 // every warning; the baseline of the other scenes), 'alert' (5-hour at 80 %), 'sleep' (5-hour at
-// 92 %, so Lumo sleeps) and 'stale' (Claude last heard from 42 min ago, Codex signed out).
+// 92 %, so Lumo sleeps), 'stale' (Claude last heard from 42 min ago, Codex signed out) and
+// 'renew' (weekly at 62 %, renewing in exactly two days: the renewal reminder scene).
 function smokeUsage(variant) {
   const H = 60 * 60 * 1000;
   const five = { quiet: 24, alert: 80, sleep: 92 }[variant] || 64;
+  const weekly = variant === 'renew'
+    ? { kind: 'weekly', usedPct: 62, resetsAt: SMOKE_NOW + 2 * 24 * H, windowMins: 10080 }
+    : { kind: 'weekly', usedPct: 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 };
   const usage = {
     claude: {
       agent: 'claude', source: 'statusline', status: 'ok', plan: null, blocked: false,
       fiveHour: { kind: 'fiveHour', usedPct: five, resetsAt: SMOKE_NOW + 2 * H + 18 * 60 * 1000, windowMins: 300 },
-      weekly: { kind: 'weekly', usedPct: 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 },
+      weekly,
       other: [], updatedAt: SMOKE_NOW - 60 * 1000, checkedAt: SMOKE_NOW - 3000
     },
     codex: {
@@ -3131,6 +3177,19 @@ async function smokeLimitsUi(lang, written) {
   await capture('limit-alert', lang, written);
   await smokeTestHook('clearLimit');
 
+  // renew: the weekly reminder two days before renewal, delivered the way main delivers a real one.
+  const renew = smokeUsage('renew');
+  ctx.fake.usage = renew;
+  sendStateNow();
+  const week = renew.claude.weekly;
+  signalRenderer({ type: 'renew', agent: 'claude', kind: week.kind, windowMins: week.windowMins, usedPct: week.usedPct, resetsAt: week.resetsAt, left: 'd2' });
+  await delay(60);
+  const renewMode = await testHook('window.__vortexTest.getMode()');
+  const renewAttr = await testHook('document.getElementById("island").dataset.alert || null');
+  if (renewMode !== 'limit' || renewAttr !== 'renew') throw new Error(`the renewal reminder did not reach the pill (${JSON.stringify({ renewMode, renewAttr })})`);
+  await capture('limit-renew', lang, written);
+  await smokeTestHook('clearLimit');
+
   // Session cards with the status-line extras and a finished agent's preview on the Agents tab
   // (VORTEX_SMOKE_EXTRA captures it; not one of the counted scenes).
   ctx.fake.usage = smokeUsage('sleep');
@@ -3176,9 +3235,29 @@ async function smokeLimitsUi(lang, written) {
   await smokeScrollSettings('limits');
   await capture('settings-limits', lang, written);
   await smokeLimitControls(lang);
+  await smokeRenewControls(lang);
+  await smokeScrollSettings('renew');
+  await capture('settings-renew', lang, written);
+  setSettings({ limitRenewDays: [2, 1] });
+  sendStateNow();
   await setView('compact');
   ctx.fake.usage = smokeUsage('quiet');
   sendStateNow();
+}
+
+// renew: Settings > Limits driven through the real controls: "3 days" makes [3, 1], the 1-day
+// switch off makes [3]. The caller captures the result and restores [2, 1].
+async function smokeRenewControls(lang) {
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const days = () => JSON.stringify(ctx.config.get().limitRenewDays);
+  setSettings({ limitRenewDays: [2, 1] });
+  sendStateNow();
+  await delay(120);
+  if (!(await click('#renewDaysSeg button[data-renew-days="3"]'))) throw new Error('the "3 days" choice is missing');
+  await waitFor('renew days [3,1]', () => days() === '[3,1]');
+  if (!(await click('#renewDayOne'))) throw new Error('the 1-day switch is missing or disabled');
+  await waitFor('renew days [3]', () => days() === '[3]');
+  console.log(`[vortex-smoke] renew controls (${lang}): 3 days -> [3,1], 1-day off -> [3]`);
 }
 
 async function waitFor(label, check, ms = 3000) {
@@ -3379,9 +3458,10 @@ async function runSmoke() {
     await smokeFocusKeys(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
-  // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two) and
-  // the 4 theme scenes (settings-theme and the Calm home, agents and compact views).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4) * SMOKE_LANGS.length;
+  // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
+  // the 4 theme scenes (settings-theme and the Calm home, agents and compact views) and the
+  // 2 renewal scenes (the reminder on the pill and Settings > Limits at the reminder choices).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

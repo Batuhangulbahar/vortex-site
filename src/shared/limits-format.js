@@ -112,6 +112,51 @@
     return clockText(resetsAt, now, lang);
   }
 
+  // renew: a short remaining-time text, rounded up to the minute: "12 min", "2 h 18 min", "2 h",
+  // "2 d 4 h", "2 d". '' when nothing is left.
+  function relativeText(t, ms) {
+    if (!finite(ms) || ms <= 0) return '';
+    const mins = Math.max(1, Math.ceil(ms / 60000));
+    if (mins < 60) return t('dur.min', { n: mins });
+    if (mins < 1440) {
+      const h = Math.floor(mins / 60);
+      const m = mins % 60;
+      return m > 0 ? t('dur.hm', { h, m }) : t('dur.h', { h });
+    }
+    const d = Math.floor(mins / 1440);
+    const h = Math.floor((mins % 1440) / 60);
+    return h > 0 ? t('dur.dh', { d, h }) : t('dur.d', { d });
+  }
+
+  // renew: the Limits page line, absolute and relative: "Renews Mon 09:00 · in 2 d 4 h",
+  // "Renews 16:40 · in 2 h 18 min"; "Reset, waiting for new data" once past; '' without a time.
+  function renewText(t, resetsAt, now, lang) {
+    if (!finite(resetsAt)) return '';
+    if (resetsAt <= now) return t('limits.reset');
+    return t('limits.renewsAt', { date: clockText(resetsAt, now, lang) }) + ' · ' +
+      t('limits.renewsIn', { time: relativeText(t, resetsAt - now) });
+  }
+
+  // renew: the fresh window with the soonest renewal across both agents (ties: Claude first, then
+  // the display order), as { agent, window }; null when no window has a time.
+  function nearestRenewal(usage, now) {
+    let best = null;
+    if (!usage || typeof usage !== 'object') return null;
+    for (const agent of ['claude', 'codex']) {
+      for (const w of orderedWindows(usage[agent])) {
+        if (!finite(w.resetsAt) || w.resetsAt <= now) continue;
+        if (!best || w.resetsAt < best.window.resetsAt) best = { agent, window: w };
+      }
+    }
+    return best;
+  }
+
+  // renew: the window's name inside a sentence ("Weekly limit renews in 2 days"). Today the same
+  // as the label; kept apart so a lower-case form can differ later.
+  function windowPhrase(t, kind, windowMins) {
+    return windowLabel(t, kind, windowMins);
+  }
+
   // "just now" / "5 min ago" / "2 h ago".
   function ageText(t, at, now) {
     if (!finite(at)) return '';
@@ -181,6 +226,10 @@
     clockText,
     resetText,
     resetShort,
+    relativeText,
+    renewText,
+    nearestRenewal,
+    windowPhrase,
     ageText,
     costText,
     isPast,

@@ -570,6 +570,31 @@
                     <button type="button" class="stepper__btn" data-step="5"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8M8 4v8"/></svg></button>
                   </div>
                 </div>
+                <!-- renew: reminders before the weekly (and optionally the 5-hour) limit renews -->
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="renewDaysLabel" class="setting__label" data-i18n="settings.renewDays">Remind me before the weekly limit renews</span>
+                    <span class="setting__hint" data-i18n="settings.renewDaysHint"></span>
+                  </div>
+                  <div id="renewDaysSeg" class="segmented segmented--3" role="radiogroup" aria-labelledby="renewDaysLabel">
+                    <button type="button" role="radio" data-renew-days="1" data-i18n="settings.renewDays1">1 day</button>
+                    <button type="button" role="radio" data-renew-days="2" data-i18n="settings.renewDays2">2 days</button>
+                    <button type="button" role="radio" data-renew-days="3" data-i18n="settings.renewDays3">3 days</button>
+                  </div>
+                </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.renewDayOne">Also remind me 1 day before</span>
+                  </div>
+                  <button id="renewDayOne" type="button" class="switch" role="switch" data-renew="dayOne" data-i18n-label="settings.renewDayOne"><span class="switch__knob"></span></button>
+                </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.renewHour">5-hour renewal reminder</span>
+                    <span class="setting__hint" data-i18n="settings.renewHourHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="limitRenewHourAlert" data-i18n-label="settings.renewHour"><span class="switch__knob"></span></button>
+                </div>
                 <div class="setting setting--connection">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.claudeLimits">Claude limits (status line)</span>

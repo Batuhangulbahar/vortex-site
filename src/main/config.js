@@ -26,6 +26,9 @@ const DEFAULT_LUMO_SLEEP_AT = 90;
 const THEMES = ['formal', 'calm'];
 const DEFAULT_THEME = 'formal';
 
+// renew: the reminder days validator lives next to the engine that reads them.
+const { isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT } = require('./limit-renew');
+
 function defaultConfig() {
   return {
     language: null, // null = auto from OS locale
@@ -61,6 +64,10 @@ function defaultConfig() {
     limitAlerts: true, // sound, toast and island attention when usage crosses a threshold
     limitThresholds: DEFAULT_LIMIT_THRESHOLDS.slice(),
     lumoSleepAt: DEFAULT_LUMO_SLEEP_AT,
+    // renew: days before the weekly renewal to remind on (descending), and the optional 5-hour
+    // "renews in 1 hour" reminder
+    limitRenewDays: RENEW_DAYS_DEFAULT.slice(),
+    limitRenewHourAlert: false,
     codexUsage: true, // read Codex limits through codex app-server every 10 minutes
     statuslineTapInstalled: false, // set by the status-line connect / disconnect, never from the renderer
     // theme
@@ -97,6 +104,8 @@ const CHOICES = {
   pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE },
   limitThresholds: { valid: isLimitThresholds, fallback: DEFAULT_LIMIT_THRESHOLDS },
   lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT },
+  // renew: stored descending ([2, 1]); `normalize` fixes the order of a valid value.
+  limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
   theme: { valid: isTheme, fallback: DEFAULT_THEME }
 };
 
@@ -168,7 +177,14 @@ function createConfig(dir) {
       // A hand-edited or future value falls back to the default instead of breaking the layout.
       let badChoice = false;
       for (const [key, rule] of Object.entries(CHOICES)) {
-        if (rule.valid(current[key])) continue;
+        if (rule.valid(current[key])) {
+          if (rule.normalize) {
+            const fixed = rule.normalize(current[key]);
+            if (JSON.stringify(fixed) !== JSON.stringify(current[key])) badChoice = true;
+            current[key] = fixed;
+          }
+          continue;
+        }
         current[key] = clone(rule.fallback);
         if (key in data) badChoice = true;
       }
@@ -219,7 +235,7 @@ function createConfig(dir) {
           // Own keys only: 'constructor' or 'toString' must not reach Object.prototype.
           const rule = Object.hasOwn(CHOICES, key) ? CHOICES[key] : null;
           if (rule && !rule.valid(value)) continue;
-          current[key] = clone(value);
+          current[key] = rule && rule.normalize ? rule.normalize(clone(value)) : clone(value);
         }
         save();
       }
@@ -240,6 +256,7 @@ function publicView(cfg) {
 
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
+  isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
   isTheme, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE, DEFAULT_LIMIT_THRESHOLDS,
   DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME
 };

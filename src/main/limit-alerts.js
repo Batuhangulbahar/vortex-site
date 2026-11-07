@@ -17,19 +17,43 @@ function isObj(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
 
+// renew: the step ids a renewal reminder entry may have fired.
+const RENEW_STEPS = ['d1', 'd2', 'd3', 'h1'];
+
 function emptyState() {
-  return { version: 1, windows: {} };
+  return { version: 1, windows: {}, renew: {}, celebrated: {} };
+}
+
+function goodKey(key) {
+  return typeof key === 'string' && key.length > 0 && key.length <= 80;
 }
 
 function normalizeState(data) {
   const out = emptyState();
-  if (!isObj(data) || !isObj(data.windows)) return out;
-  for (const [key, entry] of Object.entries(data.windows).slice(0, MAX_ENTRIES)) {
-    if (!isObj(entry) || typeof key !== 'string' || key.length > 80) continue;
-    const resetsAt = Number.isFinite(entry.resetsAt) ? entry.resetsAt : null;
-    const fired = Array.isArray(entry.fired) ? [...new Set(entry.fired.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b) : [];
-    const peak = Number.isFinite(entry.peak) ? entry.peak : 0;
-    out.windows[key] = { resetsAt, fired, peak };
+  if (!isObj(data)) return out;
+  if (isObj(data.windows)) {
+    for (const [key, entry] of Object.entries(data.windows).slice(0, MAX_ENTRIES)) {
+      if (!isObj(entry) || !goodKey(key)) continue;
+      const resetsAt = Number.isFinite(entry.resetsAt) ? entry.resetsAt : null;
+      const fired = Array.isArray(entry.fired) ? [...new Set(entry.fired.filter((n) => Number.isFinite(n)))].sort((a, b) => a - b) : [];
+      const peak = Number.isFinite(entry.peak) ? entry.peak : 0;
+      out.windows[key] = { resetsAt, fired, peak };
+    }
+  }
+  // renew: { resetsAt, fired: ['d2', ...] } per window; an entry without a time is useless.
+  if (isObj(data.renew)) {
+    for (const [key, entry] of Object.entries(data.renew).slice(0, MAX_ENTRIES)) {
+      if (!isObj(entry) || !goodKey(key) || !Number.isFinite(entry.resetsAt)) continue;
+      const fired = Array.isArray(entry.fired) ? [...new Set(entry.fired.filter((s) => RENEW_STEPS.includes(s)))].sort() : [];
+      out.renew[key] = { resetsAt: entry.resetsAt, fired };
+    }
+  }
+  // celebrate: the resetsAt of the last window cheered for, per window.
+  if (isObj(data.celebrated)) {
+    for (const [key, value] of Object.entries(data.celebrated).slice(0, MAX_ENTRIES)) {
+      if (!goodKey(key) || !Number.isFinite(value)) continue;
+      out.celebrated[key] = value;
+    }
   }
   return out;
 }
@@ -104,11 +128,13 @@ function evaluate(usage, state, { thresholds = DEFAULT_THRESHOLDS, now = Date.no
 }
 
 // Main-side gate: warnings off -> nothing; focus mode -> only the last level gets through.
+// renew: a renewal reminder is never urgent, so focus mode skips it (it stays marked as fired).
 function shouldDeliver(alert, cfg) {
   const c = isObj(cfg) ? cfg : {};
   if (!alert || c.limitAlerts === false) return false;
+  if (alert.kind === 'renew') return c.focusMode !== true;
   if (c.focusMode === true) return alert.level === 3;
   return true;
 }
 
-module.exports = { evaluate, emptyState, normalizeState, shouldDeliver, validThresholds, windowKey, DEFAULT_THRESHOLDS };
+module.exports = { evaluate, emptyState, normalizeState, shouldDeliver, validThresholds, windowKey, DEFAULT_THRESHOLDS, RENEW_STEPS };

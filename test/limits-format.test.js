@@ -366,3 +366,18 @@ test('celebrate / countdown: renderer pieces exist (cheer sound, sixth tile, hop
   assert.ok(js.includes("sig.type === 'renewed'"), 'island.js routes the renewed signal');
   assert.ok(js.includes("Sound.play(renewed ? 'renewed'"), 'island.js plays the cheer');
 });
+
+test('launch: the summary card pieces exist in the renderer (markup, CSS mode, Settings switch)', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
+  const html = read('index.html');
+  assert.ok(html.indexOf('id="pillSummary"') > html.indexOf('id="pillPct"'), '#pillSummary follows #pillPct');
+  assert.match(html, /id="pillSummaryTitle"/);
+  assert.match(html, /id="pillSummaryLine"/);
+  assert.match(html, /data-setting="launchSummary"/);
+  const css = read('island.css');
+  assert.ok(css.includes('[data-mode="summary"]'), 'island.css styles the summary mode');
+  assert.ok(css.includes('/* ===== Launch summary ===== */'), 'island.css has the Launch summary section');
+  const js = read('island.js');
+  assert.match(js, /sig.type === 'launch'/);
+  assert.match(js, /launchSummary: true/);
+});

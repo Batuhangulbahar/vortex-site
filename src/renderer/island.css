@@ -4452,6 +4452,60 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 .switch:disabled { opacity: 0.35; cursor: default; }
 /* The state dot beside Lumo exists in every theme; only Formal shows it. */
 .lumo__dot { opacity: 0; fill: transparent; }
+/* ===== Launch summary ===== */
+/* The "Usage at a glance" card: a two-line pill (title + the limits line) next to Lumo, as wide as
+   a notification peek, shown for a few seconds after Vortex starts. A click opens the Limits page. */
+.pill__summary { display: none; }
+.island[data-mode="summary"] .pill__body { max-width: none; width: 100%; padding-right: 16px; }
+.island[data-mode="summary"] .pill__text,
+.island[data-mode="summary"] .pill__clock,
+.island[data-mode="summary"] .pill__date,
+.island[data-mode="summary"] .pill__weather,
+.island[data-mode="summary"] .pill__focus,
+.island[data-mode="summary"] .pill__pct,
+.island[data-mode="summary"] .pill__art,
+.island[data-mode="summary"] .pill__marquee,
+.island[data-mode="summary"] .eq,
+.island[data-mode="summary"] .pill__osd { display: none !important; }
+.island[data-mode="summary"] .pill__summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+  animation: summary-in 360ms var(--open-ease);
+}
+.island[data-mode="summary"] .pill { --r: 22px; }
+.pill__summary-title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: #fff;
+  white-space: nowrap;
+}
+.pill__summary-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* a long line (Codex too) wraps once, then ends in an ellipsis */
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--dim);
+  white-space: normal;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.pill__summary-part { white-space: nowrap; }
+@keyframes summary-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.no-anim .island[data-mode="summary"] .pill__summary { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .island[data-mode="summary"] .pill__summary { animation: none !important; }
+}
+
+
 
 /* =====================================================================
    Renewals

@@ -298,6 +298,15 @@
   "chart.bar": "{day}: {pct}%",
   "chart.empty": "{day}: no data",
 
+  "launch.title": "Usage at a glance",
+  "launch.fiveHour": "5-hour {pct}%",
+  "launch.weekly": "weekly {pct}%",
+  "launch.renews": "renews {day}",
+  "launch.codex": "Codex {window} {pct}%",
+  "notify.launchTitle": "Vortex · your limits right now",
+  "settings.launchSummary": "Summary at launch",
+  "settings.launchSummaryHint": "A short usage card each time Vortex starts",
+
   "tab.label": "Sections",
   "tab.home": "Home",
   "tab.music": "Music",

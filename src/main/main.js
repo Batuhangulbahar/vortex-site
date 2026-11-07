@@ -1614,6 +1614,56 @@ async function usageRefresh() {
   return limitsState();
 }
 
+// ---------- launch: usage summary on every start ----------
+
+const LAUNCH_WAIT_MS = 15000; // show the card no later than this after start, data or not
+
+// Waits for the first fresh window from the usage store (or 15 s), then shows the card once.
+function startLaunchSummary() {
+  ctx.launchDone = false;
+  const fire = () => {
+    if (ctx.launchDone || ctx.quitting) return;
+    ctx.launchDone = true;
+    if (ctx.launchTimer) clearTimeout(ctx.launchTimer);
+    ctx.launchTimer = null;
+    try {
+      showLaunchSummary();
+    } catch (err) {
+      console.warn('[vortex] launch summary failed:', errMessage(err));
+    }
+  };
+  if (ctx.usage) {
+    ctx.usage.on('change', (usage) => {
+      if (ctx.launchDone) return;
+      if (require('./usage').peak(usage, limitsNow())) fire();
+    });
+  }
+  ctx.launchTimer = setTimeout(fire, LAUNCH_WAIT_MS);
+  if (ctx.launchTimer.unref) ctx.launchTimer.unref();
+  // The store may already hold a fresh window from the last run.
+  if (ctx.usage && require('./usage').peak(currentUsage(), limitsNow())) fire();
+}
+
+// Sends the summary card to the island and, when notifications are on, a toast with the same line.
+function showLaunchSummary() {
+  const cfg = ctx.config.get();
+  if (cfg.launchSummary === false) return null;
+  const { buildLaunchSignal } = require('./launch-summary');
+  const now = limitsNow();
+  const sig = buildLaunchSignal(currentUsage(), now);
+  if (!sig) return null;
+  signalRenderer(sig);
+  if (SMOKE) return sig;
+  if (!cfg.notifications || !Notification.isSupported() || cfg.focusMode === true) return sig;
+  showToast(t('notify.launchTitle'), launchLine(sig, now));
+  return sig;
+}
+
+// "5-hour 12% · weekly 41% · renews Friday" with main's translator (the renderer prints its own copy).
+function launchLine(sig, now) {
+  return require('./launch-summary').launchLine(t, sig, currentLang(), now == null ? limitsNow() : now);
+}
+
 // ---------- Settings ----------
 
 const isBool = (v) => typeof v === 'boolean';
@@ -1652,6 +1702,8 @@ const SETTABLE = {
   limitRenewDays: (v) => require('./limit-renew').isLimitRenewDays(v),
   limitRenewHourAlert: isBool,
   codexUsage: isBool,
+  // launch: the usage card on every start
+  launchSummary: isBool,
   // theme: 'formal' or 'calm', checked by config.js
   theme: (v) => require('./config').isTheme(v)
 };
@@ -2200,6 +2252,8 @@ async function start() {
   startCodexUsage();
   runLimits();
   startServices(); // after the server: Spotify's redirect URI needs its port
+  // launch: the usage card once the store has data (smoke and demo drive it themselves)
+  if (!SMOKE && !DEMO) startLaunchSummary();
 
   ctx.timers.push(
     setInterval(() => {
@@ -2228,6 +2282,7 @@ function shutdown() {
   if (ctx.codexPoller) ctx.codexPoller.stop();
   if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
   if (ctx.midnightTimer) clearTimeout(ctx.midnightTimer);
+  if (ctx.launchTimer) clearTimeout(ctx.launchTimer); // launch:
   try {
     if (ctx.usage) ctx.usage.flush();
     if (ctx.history) ctx.history.flush();
@@ -3374,6 +3429,23 @@ async function smokeLimitsUi(lang, written) {
   await capture('limit-renewed', lang, written);
   await smokeTestHook('clearLimit');
 
+  // launch: the "Usage at a glance" card, as showLaunchSummary() sends it on a real start.
+  ctx.fake.usage = smokeUsage();
+  sendStateNow();
+  const launched = showLaunchSummary();
+  if (!launched || launched.claude.weekly !== 31) throw new Error(`launch summary was not built: ${JSON.stringify(launched)}`);
+  await delay(60);
+  const launchMode = await testHook('window.__vortexTest.getMode()');
+  if (launchMode !== 'summary') throw new Error(`the launch card did not put the pill in summary mode (${JSON.stringify(launchMode)})`);
+  const launchText = await testHook('document.getElementById("pillSummaryLine").textContent');
+  const weekday = new Intl.DateTimeFormat(lang === 'tr' ? 'tr-TR' : 'en-GB', { weekday: 'long' }).format(new Date(smokeUsage().claude.weekly.resetsAt));
+  if (!String(launchText).includes('31') || !String(launchText).includes(weekday)) {
+    throw new Error(`launch summary line is wrong (${lang}): ${JSON.stringify(launchText)}, expected 31 and ${weekday}`);
+  }
+  console.log(`[vortex-smoke] launch summary (${lang}): ${launchText}`);
+  await capture('launch-summary', lang, written);
+  await smokeTestHook('clearLimit');
+
   // Session cards with the status-line extras and a finished agent's preview on the Agents tab
   // (VORTEX_SMOKE_EXTRA captures it; not one of the counted scenes).
   ctx.fake.usage = smokeUsage('sleep');
@@ -3644,11 +3716,11 @@ async function runSmoke() {
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
-  // the 4 theme scenes (settings-theme and the Calm home, agents and compact views) and the
+  // the 4 theme scenes (settings-theme and the Calm home, agents and compact views), the
   // 2 renewal reminder scenes (the reminder on the pill and Settings > Limits at the reminder
-  // choices), the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out) and
-  // the 2 renewal scenes (the countdown pill and the renewed card).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2) * SMOKE_LANGS.length;
+  // choices), the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out),
+  // the 2 renewal scenes (the countdown pill and the renewed card) and the 1 launch summary scene.
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

@@ -390,3 +390,17 @@ test('bad limitRenewDays on disk falls back to [2, 1] and is rewritten; an unsor
   assert.deepEqual(createConfig(dir).get().limitRenewDays, [3, 2, 1]);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).limitRenewDays, [3, 2, 1]);
 });
+
+// ---------- launch ----------
+
+test('launchSummary: on by default; only a boolean is accepted by main (config stores it as given)', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().launchSummary, true);
+  assert.equal(require('../src/main/config').defaultConfig().launchSummary, true);
+  assert.equal(cfg.set({ launchSummary: false }).launchSummary, false);
+  assert.equal(createConfig(dir).get().launchSummary, false);
+  // main.js SETTABLE gates the renderer: launchSummary takes a boolean only.
+  const main = fs.readFileSync(path.join(__dirname, '../src/main/main.js'), 'utf8');
+  assert.match(main, /launchSummary: isBool/);
+});

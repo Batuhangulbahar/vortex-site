@@ -298,6 +298,15 @@
   "chart.bar": "{day}: %{pct}",
   "chart.empty": "{day}: veri yok",
 
+  "launch.title": "Kullanıma bir bakış",
+  "launch.fiveHour": "5 saat %{pct}",
+  "launch.weekly": "haftalık %{pct}",
+  "launch.renews": "{day} yenilenir",
+  "launch.codex": "Codex {window} %{pct}",
+  "notify.launchTitle": "Vortex · şu anki limitlerin",
+  "settings.launchSummary": "Açılışta özet",
+  "settings.launchSummaryHint": "Vortex her açıldığında kısa bir kullanım kartı",
+
   "tab.label": "Bölümler",
   "tab.home": "Ana sayfa",
   "tab.music": "Müzik",

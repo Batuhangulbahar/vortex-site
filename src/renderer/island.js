@@ -23,6 +23,8 @@
   const PILL_MAX = 340;
   const PILL_H = 36;
   const PEEK_W = 380;
+  const SUMMARY_H = 50; // launch: the two-line usage card
+  const DAY_MS = 24 * 60 * 60 * 1000; // launch: a renewal a day or more away reads as a weekday
   const ART_CLICK_DELAY_MS = 260;
   const PEEK_MS = 5000;
   const PEEK_NEXT_MS = 3200;
@@ -43,6 +45,7 @@
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
   const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
+  const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
   const CELEBRATE_MS = 1600; // celebrate: how long the island carries is-celebrating (Lumo's hop)
   // Top strip title per view: two words, the second one in the tab colour.
@@ -68,6 +71,9 @@
     pillSub: $('pillSub'),
     pillBadge: $('pillBadge'),
     pillPct: $('pillPct'),
+    pillSummary: $('pillSummary'),
+    pillSummaryTitle: $('pillSummaryTitle'),
+    pillSummaryLine: $('pillSummaryLine'),
     pillClock: $('pillClock'),
     pillDate: $('pillDate'),
     pillWeather: $('pillWeather'),
@@ -371,6 +377,7 @@
   let celebrating = false; // celebrate: #island.is-celebrating while Lumo hops
   let celebrateTimer = null;
   let usagePulse = null; // {key, until}: the Limits page row of the latest warning
+  let launchCard = null; // launch: {sig, until}: the start-up usage card on the pill
   let usageRefreshBusy = false;
   let slBusy = false; // the status-line tap is being connected or disconnected
   let slOffer = false; // install refused because there is no status line yet: offer to add one
@@ -454,7 +461,8 @@
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
       // renew
-      limitRenewDays: [2, 1], limitRenewHourAlert: false
+      limitRenewDays: [2, 1], limitRenewHourAlert: false,
+      launchSummary: true // launch:
     }, src.settings || {});
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
     if (!validRenewDays(settings.limitRenewDays)) settings.limitRenewDays = [2, 1];
@@ -1540,6 +1548,7 @@
     const osd = state.volume.available && now < osdUntil;
     if (osd && osdUser) return 'osd';
     if (limitFlash && now < limitFlash.until) return 'limit';
+    if (launchCard && now < launchCard.until) return 'summary'; // launch:
     if (tone === 'working') return 'claude';
     if (peekCurrent) return 'peek';
     if (osd) return 'osd';
@@ -1553,6 +1562,7 @@
     let label = '';
     if (mode === 'claude') label = renderClaudePill(top, tone);
     else if (mode === 'limit') label = renderLimitPill();
+    else if (mode === 'summary') label = renderSummaryPill();
     else if (mode === 'music') label = renderMusicPill();
     else if (mode === 'osd') label = renderOsdPill();
     else if (mode === 'peek') label = renderPeekPill();
@@ -1774,10 +1784,11 @@
     clearTimeout(limitTimer);
     limitTimer = null;
     const now = Date.now();
-    const ends = [limitFlash && limitFlash.until, usagePulse && usagePulse.until].filter((v) => v && v > now);
+    const ends = [limitFlash && limitFlash.until, usagePulse && usagePulse.until, launchCard && launchCard.until].filter((v) => v && v > now);
     if (ends.length) limitTimer = setTimeout(() => {
       if (limitFlash && Date.now() >= limitFlash.until) limitFlash = null;
       if (usagePulse && Date.now() >= usagePulse.until) usagePulse = null;
+      if (launchCard && Date.now() >= launchCard.until) launchCard = null; // launch:
       render();
       armLimitTimer();
     }, Math.min(...ends) - now + 30);
@@ -1798,6 +1809,66 @@
     clearTimeout(celebrateTimer);
     celebrateTimer = null;
     celebrating = false;
+  }
+
+
+  // ---------- launch: the start-up usage card ----------
+
+  // "Friday" / "Cuma" a day or more ahead, else the clock ("16:40"): the same rule as main's copy.
+  function launchDayText(renewsAt, now) {
+    if (!Number.isFinite(renewsAt)) return '';
+    if (renewsAt - now < DAY_MS) return Limits.clockText(renewsAt, now, lang);
+    try {
+      return new Intl.DateTimeFormat(intlLocale(), { weekday: 'long' }).format(new Date(renewsAt));
+    } catch {
+      return Limits.clockText(renewsAt, now, lang);
+    }
+  }
+
+  // "5-hour 12% · weekly 41% · renews Friday · Codex 30-day 8%" (main prints the same for the toast).
+  function launchLine(sig) {
+    const c = isObj(sig.claude) ? sig.claude : {};
+    const now = limitsNow();
+    const parts = [];
+    if (Number.isFinite(c.fiveHour)) parts.push(t('launch.fiveHour', { pct: Limits.roundPct(c.fiveHour) }));
+    if (Number.isFinite(c.weekly)) parts.push(t('launch.weekly', { pct: Limits.roundPct(c.weekly) }));
+    const day = launchDayText(c.renewsAt, now);
+    if (day) parts.push(t('launch.renews', { day }));
+    const x = sig.codex;
+    if (isObj(x) && Number.isFinite(x.usedPct)) {
+      parts.push(t('launch.codex', { window: Limits.windowLabel(t, x.kind, x.windowMins), pct: Limits.roundPct(x.usedPct) }));
+    }
+    return parts.join(' · ');
+  }
+
+  // The card itself: "Usage at a glance" over the limits line, Lumo at rest. Returns the spoken text.
+  function renderSummaryPill() {
+    const card = launchCard;
+    if (!card) return renderIdlePill();
+    const title = t('launch.title');
+    const line = launchLine(card.sig);
+    setText(dom.pillSummaryTitle, title);
+    // Each part stays on one line, so a wrap falls on a separator and never inside "30-day".
+    dom.pillSummaryLine.textContent = '';
+    line.split(' · ').forEach((part, i) => {
+      if (i) dom.pillSummaryLine.appendChild(document.createTextNode(' · '));
+      const span = document.createElement('span');
+      span.className = 'pill__summary-part';
+      span.textContent = part;
+      dom.pillSummaryLine.appendChild(span);
+    });
+    dom.pillSummary.hidden = false;
+    lumos.pill.setMood(restMood('idle'));
+    return title + ' — ' + line;
+  }
+
+  // Main sent the start-up summary: hold the pill on it for a few seconds (reduced motion keeps
+  // the same time; only the slide-in is dropped by CSS).
+  function onLaunchSignal(sig) {
+    if (!isObj(sig.claude) && !isObj(sig.codex)) return;
+    launchCard = { sig, until: Date.now() + LAUNCH_CARD_MS };
+    armLimitTimer();
+    render();
   }
 
   // Main delivered a warning (it already applied the on/off switch and focus mode), or
@@ -1978,6 +2049,13 @@
   }
 
   function sizePill(mode) {
+    if (mode === 'summary') {
+      // launch: as wide as a peek; two lines tall, three when the limits line wraps.
+      dom.island.style.setProperty('--pill-w', PEEK_W + 'px');
+      const h = Math.max(SUMMARY_H, Math.min(72, Math.ceil(dom.pillSummary.offsetHeight) + 14));
+      dom.island.style.setProperty('--pill-cur-h', h + 'px');
+      return;
+    }
     if (mode === 'peek') {
       dom.island.style.setProperty('--pill-w', PEEK_W + 'px');
       const h = Math.max(56, Math.min(120, Math.ceil(dom.peekCard.offsetHeight)));
@@ -4690,6 +4768,13 @@
       toggle();
     });
     dom.pill.addEventListener('click', (e) => {
+      // launch: the summary card opens the Limits page and goes away.
+      if (pillMode === 'summary' && e.detail <= 1) {
+        peekOpenedAt = Date.now();
+        launchCard = null;
+        openTab('usage');
+        return;
+      }
       if (pillMode === 'peek' && e.detail <= 1) {
         peekOpenedAt = Date.now();
         openTab('notifications');
@@ -5069,6 +5154,10 @@
       onLimitSignal(sig);
       return;
     }
+    if (sig.type === 'launch') {
+      onLaunchSignal(sig);
+      return;
+    }
     if (sig.type === 'done' && sig.sessionId) {
       doneAt.set(sig.sessionId, Date.now());
       render();
@@ -5301,6 +5390,7 @@
     limitFlash = null;
     usagePulse = null;
     stopCelebration();
+    launchCard = null;
     searchResults = [];
     searchMessage = null;
     searchSource = null;
@@ -5388,7 +5478,7 @@
         applyState(raw);
       },
       forcePill(mode) {
-        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek', 'limit'].includes(mode) ? mode : null;
+        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek', 'limit', 'summary'].includes(mode) ? mode : null;
         render();
       },
       setClock(value) {
@@ -5437,6 +5527,7 @@
         limitFlash = null;
         usagePulse = null;
         stopCelebration();
+        launchCard = null; // launch:
         armLimitTimer();
         render();
       },

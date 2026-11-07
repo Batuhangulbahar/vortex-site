@@ -34,6 +34,8 @@
         </span>
         <!-- limits: the highest limit in use, once it passes the first warning threshold -->
         <span id="pillPct" class="pill__pct" hidden><i class="pill__pct-dot"></i><b></b></span>
+        <!-- launch: the usage card shown once on every start -->
+        <span id="pillSummary" class="pill__summary" hidden><span id="pillSummaryTitle" class="pill__summary-title"></span><span id="pillSummaryLine" class="pill__summary-line"></span></span>
         <!-- Music -->
         <span id="pillArtBtn" class="pill__art" data-i18n-title="music.artToggle">
           <img id="pillArt" class="pill__art-img" alt="" hidden>
@@ -617,6 +619,14 @@
                     <span class="setting__hint" data-i18n="settings.codexUsageHint"></span>
                   </div>
                   <button type="button" class="switch" role="switch" data-setting="codexUsage" data-i18n-label="settings.codexUsage"><span class="switch__knob"></span></button>
+                </div>
+                <!-- launch: the usage card on every start -->
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.launchSummary">Summary at launch</span>
+                    <span class="setting__hint" data-i18n="settings.launchSummaryHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="launchSummary" data-i18n-label="settings.launchSummary"><span class="switch__knob"></span></button>
                 </div>
               </div>
             </section>

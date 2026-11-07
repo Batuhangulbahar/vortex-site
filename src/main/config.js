@@ -69,6 +69,8 @@ function defaultConfig() {
     limitRenewDays: RENEW_DAYS_DEFAULT.slice(),
     limitRenewHourAlert: false,
     codexUsage: true, // read Codex limits through codex app-server every 10 minutes
+    // launch: a short usage card on the island each time Vortex starts
+    launchSummary: true,
     statuslineTapInstalled: false, // set by the status-line connect / disconnect, never from the renderer
     // theme
     theme: DEFAULT_THEME

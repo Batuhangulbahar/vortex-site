@@ -10,6 +10,7 @@
   const Weather = window.VortexWeather;
   const PillDate = window.VortexPillDate;
   const Limits = window.VortexLimitsFormat;
+  const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
@@ -569,8 +570,44 @@
       thresholds: validThresholds(src.thresholds) ? src.thresholds.slice() : settings.limitThresholds.slice(),
       sleepAt: Number.isInteger(src.sleepAt) ? src.sleepAt : settings.lumoSleepAt,
       stale: { claude: stale.claude === true, codex: stale.codex === true },
-      today: normToday(src.today)
+      today: normToday(src.today),
+      pace: normPace(src.pace),
+      chart: normChart(src.chart)
     };
+  }
+
+  // pace: per agent, the estimate of the primary window (verdict whitelist, finite numbers) or null.
+  function normPace(p) {
+    const src = isObj(p) ? p : {};
+    const verdicts = Pace ? Pace.VERDICTS : ['fits', 'runsOut', 'unknown'];
+    const one = (x) => {
+      if (!isObj(x) || !verdicts.includes(x.verdict)) return null;
+      return {
+        kind: typeof x.kind === 'string' ? x.kind : null,
+        windowMins: Number.isFinite(x.windowMins) ? x.windowMins : null,
+        resetsAt: Number.isFinite(x.resetsAt) ? x.resetsAt : null,
+        verdict: x.verdict,
+        ratePerDay: Number.isFinite(x.ratePerDay) ? x.ratePerDay : null,
+        sparePct: Number.isFinite(x.sparePct) ? Math.max(0, Math.round(x.sparePct)) : null,
+        runsOutAt: Number.isFinite(x.runsOutAt) ? x.runsOutAt : null
+      };
+    };
+    return { claude: one(src.claude), codex: one(src.codex) };
+  }
+
+  // chart: per agent, exactly seven local days (oldest first) or null when there is no history.
+  function normChart(c) {
+    const src = isObj(c) ? c : {};
+    const one = (list) => {
+      if (!Array.isArray(list) || list.length !== 7) return null;
+      const days = list.map((d) => {
+        if (!isObj(d) || typeof d.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.day)) return null;
+        const pct = Number.isFinite(d.pct) ? Math.max(0, Math.round(d.pct * 10) / 10) : 0;
+        return { day: d.day, pct, empty: d.empty === true };
+      });
+      return days.every(Boolean) ? days : null;
+    };
+    return { claude: one(src.claude), codex: one(src.codex) };
   }
 
   // The daily summary: per agent, sessions with a prompt, Vortex approvals and active time.
@@ -1560,9 +1597,125 @@
     const own = peak.window && Number.isFinite(peak.window.resetsAt) && peak.window.resetsAt > now ? peak.window : null;
     const nearest = own ? { window: own } : Limits.nearestRenewal(state.limits.usage, now);
     if (nearest) label += ' · ' + t('limits.renewsAt', { date: Limits.clockText(nearest.window.resetsAt, now, lang) });
+    // pace: the estimate of the peak agent's primary window joins the tooltip when it is known.
+    const pace = paceText(peak.agent, now);
+    if (pace) label += ' · ' + pace;
     dom.pillPct.title = label;
     dom.pillPct.setAttribute('aria-label', label);
     return label;
+  }
+
+  // pace: "At this pace it lasts until renewal, ~22% to spare" / "At this pace it runs out Sat
+  // evening, renews Mon"; '' while the verdict is unknown.
+  function paceText(agent, now) {
+    const p = state.limits.pace && state.limits.pace[agent];
+    if (!p) return '';
+    if (p.verdict === 'fits' && p.sparePct != null) return t('pace.fits', { pct: p.sparePct });
+    if (p.verdict === 'runsOut' && p.runsOutAt != null) {
+      return t('pace.runsOut', { when: paceWhenText(p.runsOutAt, now), renew: Limits.clockText(p.resetsAt, now, lang) });
+    }
+    return '';
+  }
+
+  // pace: "this evening" / "tomorrow morning" / "Sat evening" from the local hour and day.
+  function paceWhenText(at, now) {
+    const d = new Date(at);
+    const h = d.getHours();
+    const keys = h >= 5 && h <= 11 ? PACE_WHEN.morning : h >= 12 && h <= 16 ? PACE_WHEN.afternoon : h >= 17 && h <= 21 ? PACE_WHEN.evening : PACE_WHEN.night;
+    const dayKey = Pace.localDateKey(at);
+    const n = new Date(now);
+    if (dayKey === Pace.localDateKey(now)) return t(keys[0]);
+    const tomorrow = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1).getTime();
+    if (dayKey === Pace.localDateKey(tomorrow)) return t(keys[1]);
+    let day = '';
+    try {
+      day = new Intl.DateTimeFormat(intlLocale(), { weekday: 'short' }).format(d).replace(/\.$/, '');
+    } catch {
+      day = dayKey;
+    }
+    return t(keys[2], { day });
+  }
+
+  // pace: the day-part strings as [today, tomorrow, another day].
+  const PACE_WHEN = {
+    morning: ['pace.todayMorning', 'pace.tomorrowMorning', 'pace.dayMorning'],
+    afternoon: ['pace.todayAfternoon', 'pace.tomorrowAfternoon', 'pace.dayAfternoon'],
+    evening: ['pace.todayEvening', 'pace.tomorrowEvening', 'pace.dayEvening'],
+    night: ['pace.todayNight', 'pace.tomorrowNight', 'pace.dayNight']
+  };
+
+  // chart: the view of the 7-day chart (labels and tooltips included, so it is part of the block's
+  // signature and only re-renders when a number changes).
+  function chartView(agent, now) {
+    const days = state.limits.chart && state.limits.chart[agent];
+    if (!days) return null;
+    const p = state.limits.pace && state.limits.pace[agent];
+    const window = p ? Limits.windowLabel(t, p.kind, p.windowMins) : '';
+    const todayKey = Pace.localDateKey(now);
+    let narrow = null;
+    let spoken = null;
+    try {
+      narrow = new Intl.DateTimeFormat(intlLocale(), { weekday: 'narrow' });
+      spoken = new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
+    } catch {
+      narrow = null;
+    }
+    return {
+      title: t('chart.title', { agent: limitAgentName(agent), window }),
+      days: days.map((d) => {
+        const [y, m, dd] = d.day.split('-').map(Number);
+        const date = new Date(y, m - 1, dd);
+        const full = spoken ? spoken.format(date).replace(/,/g, '') : d.day;
+        const pct = Math.round(d.pct * 10) / 10;
+        return {
+          pct,
+          empty: d.empty,
+          today: d.day === todayKey,
+          initial: narrow ? narrow.format(date).charAt(0).toUpperCase() : d.day.slice(-2),
+          tip: d.empty ? t('chart.empty', { day: full }) : t('chart.bar', { day: full, pct: lang === 'tr' ? String(pct).replace('.', ',') : pct })
+        };
+      })
+    };
+  }
+
+  // chart: an inline SVG bar chart, one bar per day, built with DOM APIs only. Heights scale to the
+  // busiest day (at least 10 %); empty days keep a faint 1 px baseline through CSS.
+  function buildChart(view) {
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'uchart');
+    svg.setAttribute('viewBox', '0 0 140 44');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', view.title);
+    const title = document.createElementNS(NS, 'title');
+    title.textContent = view.title;
+    svg.appendChild(title);
+    const maxPct = Math.max(10, ...view.days.map((d) => d.pct));
+    view.days.forEach((d, i) => {
+      const g = document.createElementNS(NS, 'g');
+      g.setAttribute('class', 'uchart__day');
+      const tip = document.createElementNS(NS, 'title');
+      tip.textContent = d.tip;
+      g.appendChild(tip);
+      const rect = document.createElementNS(NS, 'rect');
+      rect.setAttribute('class', 'uchart__bar' + (d.today ? ' is-today' : ''));
+      const h = d.empty ? 1 : Math.max(1, d.pct / maxPct * 30);
+      rect.setAttribute('x', String(i * 20 + 2));
+      rect.setAttribute('y', String(Math.round((34 - h) * 100) / 100));
+      rect.setAttribute('width', '14');
+      rect.setAttribute('height', String(Math.round(h * 100) / 100));
+      rect.setAttribute('rx', '1.5');
+      if (d.empty) rect.setAttribute('data-empty', 'true');
+      g.appendChild(rect);
+      const text = document.createElementNS(NS, 'text');
+      text.setAttribute('class', 'uchart__label' + (d.today ? ' is-today' : ''));
+      text.setAttribute('x', String(i * 20 + 9));
+      text.setAttribute('y', '42');
+      text.setAttribute('text-anchor', 'middle');
+      text.textContent = d.initial;
+      g.appendChild(text);
+      svg.appendChild(g);
+    });
+    return svg;
   }
 
   // A warning that just crossed a threshold: "Limit 80%" / "Claude · 5-hour · 2 h 18 min".
@@ -2645,6 +2798,10 @@
       };
     }) : [];
     const ago = u.updatedAt != null ? Limits.ageText(t, u.updatedAt, now) : '';
+    // pace: the estimate sits under the primary row (weekly, else N-day, else 5-hour); chart: the
+    // last seven days follow the rows. Both are part of the signature.
+    const pace = state.limits.pace && state.limits.pace[agent];
+    const paceKey = pace ? Limits.windowKey(agent, pace.kind, pace.windowMins) : '';
     const view = {
       lang,
       plan: u.plan ? t('limits.plan', { plan: u.plan.charAt(0).toUpperCase() + u.plan.slice(1) }) : '',
@@ -2652,6 +2809,9 @@
       age: ago,
       ageFull: ago ? t('limits.updated', { ago }) : '',
       rows,
+      pace: showRows ? paceText(agent, now) : '',
+      paceKey,
+      chart: showRows ? chartView(agent, now) : null,
       statusText,
       settingsLink: (agent === 'claude' && u.status === 'off') || (agent === 'codex' && u.status === 'off'),
       stale: Boolean(stale) && showRows ? t('limits.stale', { agent: limitAgentName(agent) }) : '',
@@ -2713,7 +2873,13 @@
       if (r.used) line.append(make('span', 'urow__pct', r.used));
       row.append(top, line);
       host.append(row);
+      if (view.pace && r.key === view.paceKey) {
+        const p = make('p', 'urow__pace', view.pace);
+        p.title = view.pace;
+        host.append(p);
+      }
     }
+    if (view.chart) host.append(buildChart(view.chart));
     if (view.statusText) {
       const p = make('p', 'ublock__status', view.statusText);
       if (view.settingsLink) {
@@ -5202,10 +5368,12 @@
       },
       // Scrolls the Limits page down to the Today card.
       scrollUsage(which) {
-        const node = which === 'today' ? dom.usageToday : null;
+        // chart: 'chart' scrolls to the first 7-day chart on the page.
+        const node = which === 'today' ? dom.usageToday : which === 'chart' ? dom.viewUsage.querySelector('.uchart') : null;
         if (!node) return false;
         const box = dom.viewUsage;
-        box.scrollTop = Math.max(0, node.offsetTop - box.offsetTop - 4);
+        // Rects, not offsetTop: an SVG has none.
+        box.scrollTop = Math.max(0, box.scrollTop + node.getBoundingClientRect().top - box.getBoundingClientRect().top - 4);
         return box.scrollTop;
       },
       // limits: ends a warning on the pill at once.

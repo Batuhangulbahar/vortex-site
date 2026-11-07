@@ -259,3 +259,29 @@ test('renew: renderer pieces exist (day choice, 1-day switch, 5-hour switch, sou
   assert.ok(js.includes("sig.type === 'renew'"), 'island.js routes the renew signal');
   assert.ok(js.includes("Limits.renewText("), 'the Limits page uses renewText');
 });
+
+test('pace and chart: the renderer loads pace.js before island.js and has the chart pieces', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
+  const html = read('index.html');
+  const pace = html.indexOf('../shared/pace.js');
+  assert.ok(pace > 0, 'pace.js is not loaded');
+  assert.ok(pace < html.indexOf('island.js"'), 'pace.js must load before island.js');
+  const css = read('island.css');
+  assert.ok(css.includes('/* ===== Usage chart ===== */'), 'the Usage chart section exists');
+  assert.ok(css.indexOf('/* ===== Usage chart ===== */') < css.indexOf('/* ===== Theme: Formal ===== */'), 'the chart section comes before Formal');
+  for (const sel of ['.uchart', '.uchart__bar[data-empty]', '.uchart__bar.is-today', '.uchart__label', '.urow__pace']) assert.ok(css.includes(sel), sel);
+  assert.match(css, /\.uchart__bar \{[^}]*var\(--chart-bar, var\(--c-accent\)\)/);
+  assert.match(css, /\.island\[data-theme="formal"\] \.uchart__bar \{ fill: #e6e6e6; \}/);
+  const js = read('island.js');
+  assert.ok(!/\binnerHTML\b/.test(js), 'island.js never uses innerHTML');
+  for (const name of ['function normPace', 'function normChart', 'function paceText', 'function buildChart', "scrollUsage(which)"]) assert.ok(js.includes(name), name);
+  assert.ok(js.includes("which === 'chart'"), 'scrollUsage knows the chart');
+  // The pace strings exist in both languages with the same placeholders, and the Turkish percent
+  // sign comes before the number.
+  assert.equal(tEn('pace.fits', { pct: 22 }), 'At this pace it lasts until renewal, ~22% to spare');
+  assert.equal(tTr('pace.fits', { pct: 22 }), 'Bu hızla yenilenmeye kadar yeter, ~%22 artar');
+  assert.equal(tEn('pace.runsOut', { when: 'Sat evening', renew: 'Mon 09:00' }), 'At this pace it runs out Sat evening, renews Mon 09:00');
+  assert.equal(tTr('pace.dayEvening', { day: 'Cmt' }), 'Cmt akşamı');
+  assert.equal(tTr('chart.bar', { day: 'Cumartesi 31 Ekim', pct: '7,3' }), 'Cumartesi 31 Ekim: %7,3');
+  assert.equal(tEn('chart.empty', { day: 'Monday 26 October' }), 'Monday 26 October: no data');
+});

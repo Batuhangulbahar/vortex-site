@@ -114,6 +114,7 @@ const ctx = {
   statuslineSeen: new Map(), // session id -> {hash, at} of the last status-line payload
   wakeTimer: null,
   limitsKey: '',
+  history: null, // history: usage samples behind the pace estimate and the 7-day chart
   summary: null, // the daily summary (sessions, Vortex decisions, active time per agent)
   midnightTimer: null,
   settingsQueue: Promise.resolve(), // settings.json edits (hooks + status line) run one at a time
@@ -1342,8 +1343,39 @@ function limitsState() {
     thresholds: Array.isArray(cfg.limitThresholds) ? cfg.limitThresholds.slice() : [60, 80, 90],
     sleepAt: cfg.lumoSleepAt,
     stale: { claude: U.isStale(usage.claude, now), codex: U.isStale(usage.codex, now) },
-    today: todayState()
+    today: todayState(),
+    ...paceState(usage, now)
   };
+}
+
+// pace: the estimate and the 7-day chart of each agent's primary window (weekly, else N-day,
+// else 5-hour) from the usage history. Smoke scenes hand in their own samples (ctx.fake.history)
+// and never touch the real store.
+function paceState(usage, now) {
+  const P = require('../shared/pace');
+  const { windowKey } = require('./limit-alerts');
+  const pace = { claude: null, codex: null };
+  const chart = { claude: null, codex: null };
+  for (const agent of ['claude', 'codex']) {
+    const w = P.primaryWindow(usage[agent]);
+    if (!w) continue;
+    const key = windowKey(agent, w);
+    let samples = [];
+    if (ctx.fake) samples = ctx.fake.history && Array.isArray(ctx.fake.history[key]) ? ctx.fake.history[key] : [];
+    else if (ctx.history) samples = ctx.history.series(agent, w.kind, w.windowMins);
+    pace[agent] = P.estimatePace(samples, w, now);
+    chart[agent] = samples.length ? P.dailyUsage(samples, now) : null;
+  }
+  return { pace, chart };
+}
+
+// pace: the part of the pace that is worth a broadcast on its own (runsOutAt to the hour).
+function paceKey(pace) {
+  return ['claude', 'codex'].map((agent) => {
+    const p = pace && pace[agent];
+    if (!p) return [agent, null];
+    return [agent, p.verdict, p.sparePct, p.runsOutAt == null ? null : Math.round(p.runsOutAt / 3600000)];
+  });
 }
 
 // ---------- Daily summary ----------
@@ -1384,7 +1416,7 @@ function scheduleMidnight() {
 // What can change by the clock alone (a window resetting, data going stale, Lumo waking).
 function limitsKey() {
   const s = limitsState();
-  return JSON.stringify([s.peak, s.sleep, s.stale]);
+  return JSON.stringify([s.peak, s.sleep, s.stale, paceKey(s.pace)]);
 }
 
 function windowLabel(kind, windowMins) {
@@ -1451,6 +1483,14 @@ function runLimits() {
   const cfg = ctx.config.get();
   const now = Date.now();
   const usage = ctx.usage.get();
+  // history: a sample on every change and at least hourly (this runs on each ingest and the minute tick).
+  if (ctx.history) {
+    try {
+      ctx.history.record(usage, now);
+    } catch (err) {
+      console.warn('[vortex] usage history failed:', errMessage(err));
+    }
+  }
   let result;
   let renew;
   try {
@@ -1506,6 +1546,9 @@ function startLimits() {
   ctx.usage = createUsageStore({ file: usageFile });
   ctx.alertState = alertsFile ? normalizeState(readJsonObject(alertsFile)) : emptyState();
   ctx.alertSaver = createDebouncedSaver({ file: alertsFile, delayMs: 2000, getData: () => ctx.alertState });
+  // history: the samples behind the pace estimate and the 7-day chart (memory only in smoke).
+  const { createUsageHistory } = require('./usage-history');
+  ctx.history = createUsageHistory({ file: SMOKE ? null : path.join(dir, 'usage-history.json'), onChange: scheduleBroadcast });
   ctx.usage.setCodexEnabled(ctx.config.get().codexUsage);
 }
 
@@ -2160,6 +2203,7 @@ function shutdown() {
   if (ctx.midnightTimer) clearTimeout(ctx.midnightTimer);
   try {
     if (ctx.usage) ctx.usage.flush();
+    if (ctx.history) ctx.history.flush();
     if (ctx.alertSaver) ctx.alertSaver.flush();
     if (ctx.summary) {
       ctx.summary.tick();
@@ -3000,9 +3044,11 @@ async function smokeCodex(lang, written) {
 function smokeUsage(variant) {
   const H = 60 * 60 * 1000;
   const five = { quiet: 24, alert: 80, sleep: 92 }[variant] || 64;
+  // pace: 'out' keeps the 5-hour at 64 % but the weekly at 70 %, so the estimate says it runs out.
+  // renew: 'renew' puts the weekly 2 days before renewal so the reminder scene fires.
   const weekly = variant === 'renew'
     ? { kind: 'weekly', usedPct: 62, resetsAt: SMOKE_NOW + 2 * 24 * H, windowMins: 10080 }
-    : { kind: 'weekly', usedPct: 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 };
+    : { kind: 'weekly', usedPct: variant === 'out' ? 70 : 31, resetsAt: SMOKE_NOW + 3 * 24 * H + 5 * H, windowMins: 10080 };
   const usage = {
     claude: {
       agent: 'claude', source: 'statusline', status: 'ok', plan: null, blocked: false,
@@ -3026,6 +3072,82 @@ function smokeUsage(variant) {
     };
   }
   return usage;
+}
+
+// history: fake samples for the pace scenes, judged at SMOKE_NOW. Claude's weekly window (reset in
+// 3 d 5 h, so it started 3 d 19 h ago) gets a sample every 6 h over the last six days, rising
+// linearly to 31 % ('fits', about 43 % to spare) or to 70 % ('out': runs out about 1.6 days later,
+// Tuesday morning). Days before the window start carry the previous window's reset time. Codex's
+// 30-day window gets three flat samples at 8 %.
+function smokeHistory(variant) {
+  const H = 60 * 60 * 1000;
+  const DAY = 24 * H;
+  const u = smokeUsage(variant === 'out' ? 'out' : undefined);
+  const weekly = u.claude.weekly;
+  const windowStart = weekly.resetsAt - weekly.windowMins * 60 * 1000;
+  const prevResetsAt = weekly.resetsAt - 7 * DAY;
+  const prevStart = prevResetsAt - 7 * DAY;
+  const claude = [];
+  for (let t = SMOKE_NOW - 6 * DAY; t <= SMOKE_NOW; t += 6 * H) {
+    if (t < windowStart) {
+      // The previous window: 40 % at its start, climbing to 86 % just before it reset.
+      const pct = 40 + 46 * (t - prevStart) / (7 * DAY);
+      claude.push({ t, usedPct: Math.round(pct * 10) / 10, resetsAt: prevResetsAt });
+    } else {
+      const pct = weekly.usedPct * (t - windowStart) / (SMOKE_NOW - windowStart);
+      claude.push({ t, usedPct: Math.round(pct * 10) / 10, resetsAt: weekly.resetsAt });
+    }
+  }
+  const days = u.codex.other[0];
+  const codex = [SMOKE_NOW - 2 * DAY, SMOKE_NOW - DAY, SMOKE_NOW].map((t) => ({ t, usedPct: days.usedPct, resetsAt: days.resetsAt }));
+  return { 'claude:weekly:10080': claude, 'codex:days:43200': codex };
+}
+
+// pace: two captures of the Limits page scrolled to the 7-day chart, with the weekly estimate
+// saying it fits (31 %) and that it runs out (70 %). The "runs out" line is checked by text.
+async function smokePace(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.usage = smokeUsage();
+  ctx.fake.history = smokeHistory('fits');
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('expanded');
+  await smokeTab('usage');
+  sendStateNow();
+  await delay(120);
+  const chartInfo = async () => testHook(`(() => {
+    const charts = [...document.querySelectorAll('#viewUsage .uchart')];
+    const pace = [...document.querySelectorAll('#viewUsage .urow__pace')].map((n) => n.textContent);
+    const bars = charts.length ? charts[0].querySelectorAll('.uchart__bar').length : 0;
+    const labels = charts.length ? [...charts[0].querySelectorAll('.uchart__label')].map((n) => n.textContent) : [];
+    const title = charts.length ? (charts[0].querySelector('title') || {}).textContent : '';
+    return JSON.stringify({ charts: charts.length, bars, labels, title, pace });
+  })()`);
+  const fitsScroll = await testHook("window.__vortexTest.scrollUsage('chart')");
+  const fits = JSON.parse(await chartInfo());
+  console.log(`[vortex-smoke] pace fits (${lang}): scroll ${fitsScroll} ${JSON.stringify(fits)}`);
+  const fitsText = t('pace.fits', { pct: '\u0000' }).split('\u0000')[0];
+  if (fits.charts !== 2 || fits.bars !== 7 || fits.labels.length !== 7 || !fits.title) throw new Error(`the 7-day chart is missing: ${JSON.stringify(fits)}`);
+  if (!fits.pace.length || !fits.pace[0].startsWith(fitsText)) throw new Error(`the pace line does not say it fits: ${JSON.stringify(fits.pace)}`);
+  await capture('usage-pace-fits', lang, written);
+
+  ctx.fake.usage = smokeUsage('out');
+  ctx.fake.history = smokeHistory('out');
+  sendStateNow();
+  await delay(120);
+  await testHook("window.__vortexTest.scrollUsage('chart')");
+  const out = JSON.parse(await chartInfo());
+  console.log(`[vortex-smoke] pace out (${lang}): ${JSON.stringify(out)}`);
+  const outText = t('pace.runsOut', { when: '\u0000', renew: '\u0000' }).split('\u0000')[0];
+  if (!out.pace.length || !out.pace[0].startsWith(outText)) throw new Error(`the pace line does not say it runs out: ${JSON.stringify(out.pace)}`);
+  await capture('usage-pace-out', lang, written);
+
+  await setView('compact');
+  ctx.fake.history = null;
+  ctx.fake.usage = smokeUsage('quiet');
+  sendStateNow();
 }
 
 function runShell(file, args, input, ms = 10000) {
@@ -3456,12 +3578,14 @@ async function runSmoke() {
     await smokeLimits(lang);
     await smokeLimitsUi(lang, written);
     await smokeFocusKeys(lang, written);
+    await smokePace(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
   // the 4 theme scenes (settings-theme and the Calm home, agents and compact views) and the
-  // 2 renewal scenes (the reminder on the pill and Settings > Limits at the reminder choices).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2) * SMOKE_LANGS.length;
+  // 2 renewal scenes (the reminder on the pill and Settings > Limits at the reminder choices) and
+  // the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

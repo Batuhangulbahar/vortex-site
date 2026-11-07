@@ -21,10 +21,13 @@ const DEFAULT_PILL_DATE = 'short';
 const DEFAULT_LIMIT_THRESHOLDS = [60, 80, 90];
 const DEFAULT_LUMO_SLEEP_AT = 90;
 
-// theme: 'formal' (pure black, graphite surfaces, one monochrome accent; the default) or 'calm'
-// (the soft periwinkle look with the WebGL light).
-const THEMES = ['formal', 'calm'];
-const DEFAULT_THEME = 'formal';
+// theme: 'vivid' (deep navy-to-indigo surfaces with a soft coloured glow; the default), 'formal'
+// (pure black, graphite surfaces, one monochrome accent) or 'calm' (the soft periwinkle look).
+const THEMES = ['vivid', 'formal', 'calm'];
+const DEFAULT_THEME = 'vivid';
+// theme: the Vivid accent, one of four soft colours.
+const THEME_ACCENTS = ['azure', 'violet', 'teal', 'rose'];
+const DEFAULT_THEME_ACCENT = 'azure';
 
 // renew: the reminder days validator lives next to the engine that reads them.
 const { isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT } = require('./limit-renew');
@@ -73,7 +76,11 @@ function defaultConfig() {
     launchSummary: true,
     statuslineTapInstalled: false, // set by the status-line connect / disconnect, never from the renderer
     // theme
-    theme: DEFAULT_THEME
+    theme: DEFAULT_THEME,
+    themeAccent: DEFAULT_THEME_ACCENT,
+    // theme: a brand-new config already has the Vivid default; an older file is moved once (see
+    // createConfig) and the flag keeps a later "formal" choice from being overridden again.
+    themeMigratedVivid: true
   };
 }
 
@@ -95,6 +102,10 @@ function isTheme(value) {
   return THEMES.includes(value);
 }
 
+function isThemeAccent(value) {
+  return THEME_ACCENTS.includes(value);
+}
+
 function isLumoSleepAt(value) {
   return Number.isInteger(value) && value >= 50 && value <= 100;
 }
@@ -108,7 +119,8 @@ const CHOICES = {
   lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT },
   // renew: stored descending ([2, 1]); `normalize` fixes the order of a valid value.
   limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
-  theme: { valid: isTheme, fallback: DEFAULT_THEME }
+  theme: { valid: isTheme, fallback: DEFAULT_THEME },
+  themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT }
 };
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -201,6 +213,17 @@ function createConfig(dir) {
         current.focusMode = false;
         migrated = true;
       }
+      // theme: one-time move to Vivid. A file written before the Vivid default (no flag) that is on
+      // Formal, explicitly or through the old default, becomes Vivid once; Calm is kept. The flag
+      // then stays true, so a later return to Formal is never overridden.
+      if (data.themeMigratedVivid !== true) {
+        if (current.theme === 'formal') current.theme = 'vivid';
+        current.themeMigratedVivid = true;
+        migrated = true;
+      } else if (current.themeMigratedVivid !== true) {
+        current.themeMigratedVivid = true;
+        migrated = true;
+      }
       dirty = !hasToken || badChoice || migrated;
     }
   } catch (err) {
@@ -259,6 +282,6 @@ function publicView(cfg) {
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
-  isTheme, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE, DEFAULT_LIMIT_THRESHOLDS,
-  DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME
+  isTheme, isThemeAccent, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
+  DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT
 };

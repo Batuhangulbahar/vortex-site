@@ -334,30 +334,78 @@ test('focus: set({doNotDisturb}) is an alias for focusMode and never stores the 
   assert.equal(createConfig(dir).get().focusMode, false);
 });
 
-test('theme: defaults to formal for new configs and for existing configs without the key', () => {
-  assert.equal(createConfig(tempDir()).get().theme, 'formal');
+test('theme: defaults to vivid (already migrated) for new configs and moves existing configs without the key', () => {
+  const fresh = createConfig(tempDir()).get();
+  assert.equal(fresh.theme, 'vivid');
+  assert.equal(fresh.themeAccent, 'azure');
+  assert.equal(fresh.themeMigratedVivid, true);
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, effects: false, token: 'e'.repeat(48) }));
   const value = createConfig(dir).get();
-  assert.equal(value.theme, 'formal');
+  assert.equal(value.theme, 'vivid');
   assert.equal(value.effects, false); // the stored Effects choice is kept as it was
+  assert.equal(readDisk(dir).theme, 'vivid');
+  assert.equal(readDisk(dir).themeMigratedVivid, true);
 });
 
-test('theme: calm is kept, set() refuses anything else, and a bad value on disk falls back to formal', () => {
+test('theme: calm is kept, set() refuses anything else, and a bad value on disk falls back to vivid', () => {
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'calm', token: 'e'.repeat(48) }));
   const cfg = createConfig(dir);
   assert.equal(cfg.get().theme, 'calm');
-  for (const bad of ['dark', '', null, 1, { a: 1 }, 'Formal']) {
+  assert.equal(readDisk(dir).themeMigratedVivid, true); // the flag is set even when Calm stays
+  for (const bad of ['dark', '', null, 1, { a: 1 }, 'Formal', 'Vivid']) {
     assert.equal(cfg.set({ theme: bad }).theme, 'calm');
   }
   assert.equal(cfg.set({ theme: 'formal' }).theme, 'formal');
-  assert.equal(createConfig(dir).get().theme, 'formal');
+  assert.equal(createConfig(dir).get().theme, 'formal'); // chosen after the move: never overridden again
+  assert.equal(cfg.set({ theme: 'vivid' }).theme, 'vivid');
 
   const bad = tempDir();
   fs.writeFileSync(path.join(bad, 'config.json'), JSON.stringify({ theme: 'neon', token: 'e'.repeat(48) }));
-  assert.equal(createConfig(bad).get().theme, 'formal');
-  assert.equal(readDisk(bad).theme, 'formal');
+  assert.equal(createConfig(bad).get().theme, 'vivid');
+  assert.equal(readDisk(bad).theme, 'vivid');
+});
+
+test('theme: a formal file without the flag moves to vivid once; with the flag it stays formal', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'formal', token: 'e'.repeat(48) }));
+  assert.equal(createConfig(dir).get().theme, 'vivid');
+  const disk = readDisk(dir);
+  assert.equal(disk.theme, 'vivid');
+  assert.equal(disk.themeMigratedVivid, true);
+
+  const kept = tempDir();
+  fs.writeFileSync(path.join(kept, 'config.json'), JSON.stringify({ theme: 'formal', themeMigratedVivid: true, token: 'e'.repeat(48) }));
+  assert.equal(createConfig(kept).get().theme, 'formal');
+  assert.equal(readDisk(kept).theme, 'formal');
+
+  // Going back to Formal after the move is remembered across restarts.
+  const cfg = createConfig(dir);
+  cfg.set({ theme: 'formal' });
+  assert.equal(createConfig(dir).get().theme, 'formal');
+});
+
+test('theme: themeAccent defaults to azure, keeps the four choices and refuses anything else', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().themeAccent, 'azure');
+  for (const ok of ['violet', 'teal', 'rose', 'azure']) {
+    assert.equal(cfg.set({ themeAccent: ok }).themeAccent, ok);
+    assert.equal(readDisk(dir).themeAccent, ok);
+  }
+  cfg.set({ themeAccent: 'rose' });
+  for (const bad of ['neon', '', null, 'Azure', 1, { a: 1 }]) {
+    assert.equal(cfg.set({ themeAccent: bad }).themeAccent, 'rose');
+  }
+  assert.equal(createConfig(dir).get().themeAccent, 'rose');
+
+  const bad = tempDir();
+  fs.writeFileSync(path.join(bad, 'config.json'), JSON.stringify({ themeAccent: 'neon', token: 'e'.repeat(48) }));
+  assert.equal(createConfig(bad).get().themeAccent, 'azure');
+  assert.equal(readDisk(bad).themeAccent, 'azure');
+  // themeMigratedVivid is not a secret: the renderer sees it.
+  assert.equal(publicView(createConfig(tempDir()).get()).themeMigratedVivid, true);
 });
 
 // ---------- renew ----------

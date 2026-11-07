@@ -218,6 +218,8 @@
     // settings
     langSeg: $('langSeg'),
     themeSeg: $('themeSeg'),
+    accentRow: $('accentRow'), // theme: the Vivid accent row (hidden in the other themes)
+    accentSeg: $('accentSeg'),
     effectsHint: $('effectsHint'),
     sizeSeg: $('sizeSeg'),
     pillDateSeg: $('pillDateSeg'),
@@ -457,7 +459,7 @@
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
       focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
-      pillDate: 'short', theme: 'formal',
+      pillDate: 'short', theme: 'vivid', themeAccent: 'azure',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
       // renew
@@ -1521,6 +1523,10 @@
     const theme = themeName();
     dom.island.dataset.theme = theme;
     if (document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+    // theme: the Vivid accent, on both nodes too (CSS tokens and the shader palette).
+    const accent = accentName();
+    dom.island.dataset.accent = accent;
+    if (document.documentElement.dataset.accent !== accent) document.documentElement.dataset.accent = accent;
     dom.island.dataset.focus = state.settings.focusMode === true ? 'on' : 'off';
     dom.island.dataset.size = islandSize();
     syncFrame();
@@ -3934,9 +3940,16 @@
     return state.settings && state.settings.islandSize === 'large' ? 'large' : 'classic';
   }
 
-  // theme: 'formal' (the default) unless Calm was chosen.
+  // theme: 'vivid' (the default) or 'calm'; anything else reads as 'formal'.
   function themeName() {
-    return state.settings && state.settings.theme === 'calm' ? 'calm' : 'formal';
+    const theme = state.settings && state.settings.theme;
+    return ['calm', 'vivid'].includes(theme) ? theme : 'formal';
+  }
+
+  // theme: the Vivid accent, 'azure' unless one of the other three was chosen.
+  function accentName() {
+    const accent = state.settings && state.settings.themeAccent;
+    return ['violet', 'teal', 'rose'].includes(accent) ? accent : 'azure';
   }
 
   // ---------- settings: group list ----------
@@ -4029,6 +4042,16 @@
       const checked = b.dataset.themeChoice === theme;
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1;
+    }
+    // theme: the accent swatches belong to Vivid only.
+    if (dom.accentRow) dom.accentRow.hidden = theme !== 'vivid';
+    if (dom.accentSeg) {
+      const accent = accentName();
+      for (const b of dom.accentSeg.querySelectorAll('button[data-accent-choice]')) {
+        const checked = b.dataset.accentChoice === accent;
+        b.setAttribute('aria-checked', String(checked));
+        b.tabIndex = checked ? 0 : -1;
+      }
     }
     const size = islandSize();
     for (const b of dom.sizeSeg.querySelectorAll('button')) {
@@ -4953,6 +4976,23 @@
       changeSetting({ theme: next.dataset.themeChoice });
       next.focus();
     });
+    // theme: the Vivid accent swatches (click or arrows).
+    if (dom.accentSeg) {
+      dom.accentSeg.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-accent-choice]');
+        if (b) changeSetting({ themeAccent: b.dataset.accentChoice });
+      });
+      dom.accentSeg.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const buttons = [...dom.accentSeg.querySelectorAll('button[data-accent-choice]')];
+        const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+        const next = buttons[(current + step + buttons.length) % buttons.length];
+        changeSetting({ themeAccent: next.dataset.accentChoice });
+        next.focus();
+      });
+    }
     dom.sizeSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-size]');
       if (b) changeSetting({ islandSize: b.dataset.size });
@@ -5564,6 +5604,7 @@
         };
         const target = which === 'effects' ? rowOf('[data-setting="effects"]')
           : which === 'theme' ? rowOf('#themeSeg')
+          : which === 'accent' ? rowOf('#accentSeg')
           : which === 'size' ? rowOf('#sizeSeg')
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')

@@ -1538,8 +1538,9 @@ button { font: inherit; color: inherit; }
 .view--music > .card + .section { margin-top: 14px; }
 
 .segmented--2 { grid-template-columns: repeat(2, 1fr); }
-/* renew: the "days before renewal" choice (three plain tiles) */
+/* renew: the "days before renewal" choice (three plain tiles); theme: three theme tiles */
 .segmented--3 { grid-template-columns: repeat(3, 1fr); }
+.segmented--4 { grid-template-columns: repeat(4, 1fr); } /* theme: four accent swatches */
 
 .search {
   display: flex;
@@ -4444,6 +4445,15 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 }
 .seg__swatch--calm i { background: #a9b1e3; }
 .seg__swatch--calm b { background: #b3a8e6; }
+/* theme: the Vivid tile, navy-to-indigo with a soft azure glow (fixed colours, like the others). */
+.seg__swatch--vivid {
+  background:
+    radial-gradient(120% 90% at 30% 110%, rgba(110, 168, 255, 0.55), transparent 60%),
+    linear-gradient(160deg, #0d1330, #1a1d4a);
+  box-shadow: inset 0 0 0 1px rgba(110, 168, 255, 0.4);
+}
+.seg__swatch--vivid i { background: #6ea8ff; }
+.seg__swatch--vivid b { background: #a78bfa; }
 .segmented--theme button[aria-checked="true"] .seg__swatch { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
 .segmented--theme .seg__name { color: var(--text); font-size: 12.5px; font-weight: 600; }
 .segmented--theme button[aria-checked="true"] .seg__name { color: #fff; }
@@ -4507,7 +4517,7 @@ button.hchip { transition: background 140ms ease, color 140ms ease, transform 16
 
 
 
-/* =====================================================================
+/* ==============================================================
    Renewals
    celebrate: a limit window renewed. The pill carries data-alert="renewed"
    for the flash (a green ring), and #island.is-celebrating for a moment
@@ -4539,6 +4549,309 @@ html.no-anim .island.is-celebrating .lumo__rig { animation: none !important; }
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2px;
 }
+=======
+/* theme: the Vivid accent swatches, a 16 px circle in the fixed accent colour over the name. */
+.segmented--accent .seg__dot {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-bottom: 5px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+.seg__dot--azure { background: #6ea8ff; }
+.seg__dot--violet { background: #a78bfa; }
+.seg__dot--teal { background: #4fd1c5; }
+.seg__dot--rose { background: #f58fb0; }
+.segmented--accent button[aria-checked="true"] .seg__dot { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.segmented--accent .seg__name { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.segmented--accent button[aria-checked="true"] .seg__name { color: #fff; }
+.view--settings .segmented--accent button { flex-direction: column; min-height: 50px; justify-content: flex-end; padding: 7px 4px 6px; }
+
+/* ===== Theme: vivid ===== */
+/* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
+   stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour
+   (working blue, waiting amber, done green, error red) tints borders and glows, never large areas.
+   Tasteful, not neon: glows stay at or under 0.35 alpha and every text colour is >= 4.5:1 on the
+   surfaces. Everything is scoped, so the Calm rules above and the Formal section below stay as they
+   are; Formal still comes last. */
+html[data-theme="vivid"], .island[data-theme="vivid"] {
+  --bg: #0b1020;                 /* deep navy */
+  --bg-2: #121a33;
+  --bg-3: #1f2a4d;
+  --raised: #161f3d;
+  --hover: #1c2749;
+  --hover-2: #25335e;
+  --line: rgba(170, 190, 255, 0.12);
+  --line-2: rgba(170, 190, 255, 0.20);
+  --text: #f3f5ff;               /* 17.6:1 on #0b1020 */
+  --dim: #b8c0e0;                /* 9.6:1 */
+  --faint: #8a93b8;              /* 5.6:1, ok for small text */
+  --c-accent: #6ea8ff;           /* azure (overridden per data-accent below) */
+  --accent: #6ea8ff;
+  --c-alert: #2a3566;
+  --c-violet: #a78bfa; --c-sky: #7cc4ff; --c-pink: #f58fb0; --c-blue: #6ea8ff; --c-purple: #a78bfa;
+  --c-claude: #f0a98a; --c-codex: #7ad6d0;
+  --c-working: #7cb3ff;  /* working: blue */
+  --c-amber: #f5b84f;    /* waiting: amber */
+  --c-green: #5fd39a;    /* done: green */
+  --c-red: #f2707a;      /* error: red */
+  --c-yellow: #f5d36a;
+  --c-lim-1: #f5d36a; --c-lim-2: #f5a35a; --c-lim-3: #f2707a;
+  --glass: linear-gradient(180deg, rgba(120, 140, 255, 0.10), rgba(120, 140, 255, 0.04));
+  --glass-hover: linear-gradient(180deg, rgba(120, 140, 255, 0.16), rgba(120, 140, 255, 0.07));
+  --glass-edge: inset 0 0 0 1px rgba(170, 190, 255, 0.14);
+  --glass-chip: rgba(140, 160, 255, 0.12);
+  --glass-pop: rgba(16, 22, 48, 0.94);
+  --fx-tint: #6ea8ff;
+  --chart-bar: var(--accent);
+  /* The first-look names some older rules still read. */
+  --violet: #a78bfa; --cyan: #7ad6d0; --amber: #f5b84f; --green: #5fd39a; --red: #f2707a;
+}
+.island[data-theme="vivid"][data-accent="azure"],  html[data-theme="vivid"][data-accent="azure"]  { --c-accent: #6ea8ff; --accent: #6ea8ff; --fx-tint: #6ea8ff; }
+.island[data-theme="vivid"][data-accent="violet"], html[data-theme="vivid"][data-accent="violet"] { --c-accent: #a78bfa; --accent: #a78bfa; --fx-tint: #a78bfa; }
+.island[data-theme="vivid"][data-accent="teal"],   html[data-theme="vivid"][data-accent="teal"]   { --c-accent: #4fd1c5; --accent: #4fd1c5; --fx-tint: #4fd1c5; }
+.island[data-theme="vivid"][data-accent="rose"],   html[data-theme="vivid"][data-accent="rose"]   { --c-accent: #f58fb0; --accent: #f58fb0; --fx-tint: #f58fb0; }
+.island[data-theme="vivid"][data-tone="idle"]    { --tone: var(--accent); --tone-2: #d6e2ff; --glow: color-mix(in srgb, var(--accent) 28%, transparent); }
+.island[data-theme="vivid"][data-tone="working"] { --tone: #7cb3ff; --tone-2: #c9dcff; --glow: rgba(124, 179, 255, 0.30); }
+.island[data-theme="vivid"][data-tone="waiting"] { --tone: #f5b84f; --tone-2: #ffdca3; --glow: rgba(245, 184, 79, 0.30); }
+.island[data-theme="vivid"][data-tone="done"]    { --tone: #5fd39a; --tone-2: #b4ecd0; --glow: rgba(95, 211, 154, 0.30); }
+.island[data-theme="vivid"][data-tone="error"]   { --tone: #f2707a; --tone-2: #ffb8bd; --glow: rgba(242, 112, 122, 0.30); }
+/* The still fallback (no WebGL) follows the state too. */
+.island[data-theme="vivid"][data-tone="working"] { --fx-tint: #7cb3ff; }
+.island[data-theme="vivid"][data-tone="waiting"] { --fx-tint: #f5b84f; }
+.island[data-theme="vivid"][data-tone="done"]    { --fx-tint: #5fd39a; }
+.island[data-theme="vivid"][data-tone="error"]   { --fx-tint: #f2707a; }
+
+/* ---------- Surfaces: navy-to-indigo gradients under the light ---------- */
+.island[data-theme="vivid"] .panel,
+.island[data-theme="vivid"][data-fx="off"] .panel {
+  background: linear-gradient(160deg, #0d1330 0%, #141b3f 55%, #1a1d4a 100%);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.island[data-theme="vivid"].fx-gl[data-fx="on"] .panel { box-shadow: none; } /* the shader draws the rim */
+.island[data-theme="vivid"].fx-static[data-fx="on"] .panel {
+  background:
+    radial-gradient(70% 85% at 50% 130%, color-mix(in srgb, var(--fx-tint) 26%, transparent), transparent 70%),
+    radial-gradient(38% 60% at 4% 122%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(38% 60% at 96% 122%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%),
+    linear-gradient(160deg, #0d1330 0%, #141b3f 55%, #1a1d4a 100%);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.island[data-theme="vivid"].is-dragover .panel,
+.island[data-theme="vivid"].fx-gl[data-fx="on"].is-dragover .panel { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 60%, transparent); }
+.island[data-theme="vivid"] .panel-wrap { filter: drop-shadow(0 10px 24px rgba(4, 8, 24, 0.55)); }
+/* The flares where the notch meets the screen edge take the pill ring colour. */
+.island[data-theme="vivid"] .pill::before,
+.island[data-theme="vivid"] .panel-wrap::before {
+  background:
+    radial-gradient(circle at 0 100%, transparent 9.5px, #1f2a4d 10px) left top / 10px 10px no-repeat,
+    radial-gradient(circle at 100% 100%, transparent 9.5px, #1f2a4d 10px) right top / 10px 10px no-repeat;
+}
+
+/* ---------- Pill: a navy face in a state-tinted ring with a soft glow ---------- */
+.island[data-theme="vivid"] .pill__face,
+.island[data-theme="vivid"].fx-static[data-fx="on"] .pill__face,
+.island[data-theme="vivid"][data-fx="off"] .pill__face { background: linear-gradient(180deg, #121a33, #0d1330); }
+.island[data-theme="vivid"] .pill__ring { background: #1f2a4d; }
+.island[data-theme="vivid"] .pill::after { box-shadow: 0 0 0 1px var(--line-2), 0 6px 22px var(--glow); }
+.island[data-theme="vivid"][data-tone="working"] .pill__ring { background: color-mix(in srgb, var(--c-working) 45%, #1f2a4d); }
+.island[data-theme="vivid"][data-tone="waiting"] .pill__ring { background: color-mix(in srgb, var(--c-amber) 50%, #1f2a4d); }
+.island[data-theme="vivid"][data-tone="done"] .pill__ring { background: color-mix(in srgb, var(--c-green) 40%, #1f2a4d); }
+.island[data-theme="vivid"][data-tone="error"] .pill__ring { background: color-mix(in srgb, var(--c-red) 45%, #1f2a4d); }
+.island[data-theme="vivid"][data-mode="music"] .pill__ring,
+.island[data-theme="vivid"][data-mode="music"][data-playing] .pill__ring,
+.island[data-theme="vivid"][data-mode="peek"] .pill__ring { background: #25335e; }
+.island[data-theme="vivid"]:not([data-mode="limit"]) .pill:hover .pill__ring { background: #25335e; }
+.island[data-theme="vivid"][data-mode="limit"] .pill__ring { background: var(--lvl); }
+.island[data-theme="vivid"] .pill:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+.island[data-theme="vivid"] .pill__title { color: #f3f5ff; }
+.island[data-theme="vivid"][data-tone="waiting"] .pill__title,
+.island[data-theme="vivid"][data-tone="done"] .pill__title,
+.island[data-theme="vivid"][data-tone="error"] .pill__title { color: #f3f5ff; }
+.island[data-theme="vivid"] .pill__sub { color: var(--dim); }
+.island[data-theme="vivid"] .pill__date { color: var(--dim); }
+.island[data-theme="vivid"] .pill__badge { background: #25335e; color: #f3f5ff; }
+.island[data-theme="vivid"] .pill__art { background: linear-gradient(135deg, #25335e, #1f2a4d); }
+.island[data-theme="vivid"] .pill__pct { background: #25335e; color: #f3f5ff; }
+.island[data-theme="vivid"] .eq i { background: var(--accent); }
+.island[data-theme="vivid"] .peek__more { background: #2a3566; color: #f3f5ff; }
+.island[data-theme="vivid"][data-mode="claude"] .pill__body::after { box-shadow: 0 0 6px color-mix(in srgb, var(--tone) 55%, transparent); }
+
+/* ---------- Tab dock: a translucent accent capsule ---------- */
+.island[data-theme="vivid"] .tabs__tab[data-tab] { --tab-c: var(--accent); }
+.island[data-theme="vivid"] .tabs__tab:not([aria-selected="true"]) { color: var(--faint); }
+.island[data-theme="vivid"] .tabs__tab:not([aria-selected="true"]):hover { background: var(--hover); color: var(--dim); }
+.island[data-theme="vivid"] .tabs__tab[aria-selected="true"],
+.island[data-theme="vivid"] .dock .tabs__tab[aria-selected="true"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 16%, transparent));
+  box-shadow: 0 0 0 1px var(--line-2), 0 6px 22px var(--glow);
+  color: var(--text);
+  text-shadow: none;
+}
+.island[data-theme="vivid"] .tabs__tab[aria-selected="true"] svg { stroke: var(--text); }
+.island[data-theme="vivid"] .tabs__badge { background: #2a3566; color: #f3f5ff; }
+.island[data-theme="vivid"] .tabs__tab:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* ---------- Buttons: the accent on the primary ones, navy text for contrast ---------- */
+.island[data-theme="vivid"] .btn { background: var(--glass-chip); box-shadow: var(--glass-edge); color: var(--text); }
+.island[data-theme="vivid"] .btn:hover,
+.island[data-theme="vivid"] .btn--deny:hover { background: var(--hover-2); color: var(--text); }
+.island[data-theme="vivid"] .btn--allow,
+.island[data-theme="vivid"] .btn--primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 85%, #fff), var(--accent));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 28%, transparent);
+  color: #0b1020;
+}
+.island[data-theme="vivid"] .btn--allow:hover,
+.island[data-theme="vivid"] .btn--primary:hover { background: color-mix(in srgb, var(--accent) 88%, #fff); color: #0b1020; }
+.island[data-theme="vivid"] .btn--allow:disabled,
+.island[data-theme="vivid"] .btn--primary:disabled { background: #25335e; box-shadow: none; color: #8a93b8; opacity: 1; }
+.island[data-theme="vivid"] .link-btn { color: var(--accent); }
+.island[data-theme="vivid"] .link-btn:hover { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--text); }
+.island[data-theme="vivid"] .hchip,
+.island[data-theme="vivid"] .mchip { background: var(--glass-chip); box-shadow: var(--glass-edge); }
+.island[data-theme="vivid"] button.hchip:hover,
+.island[data-theme="vivid"] .mchip:hover,
+.island[data-theme="vivid"] .mchip.is-open { background: var(--hover-2); }
+.island[data-theme="vivid"] .mchip.is-on { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
+.island[data-theme="vivid"] .hchip--static { color: var(--accent); }
+.island[data-theme="vivid"] .hchip.is-soon { color: var(--c-yellow); }
+.island[data-theme="vivid"] .round-btn { background: #f3f5ff; color: #0b1020; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 25%, transparent); }
+.island[data-theme="vivid"] .round-btn:hover { background: #ffffff; }
+.island[data-theme="vivid"] .round-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+
+/* ---------- Switches and choices ---------- */
+.island[data-theme="vivid"] .switch { background: #2a3566; }
+.island[data-theme="vivid"] .switch[aria-checked="true"] { background: var(--accent); }
+.island[data-theme="vivid"] .switch[aria-checked="true"] .switch__knob { background: #0b1020; box-shadow: none; }
+.island[data-theme="vivid"] .segmented { background: var(--raised); }
+.island[data-theme="vivid"] .segmented button[aria-checked="true"] { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
+.island[data-theme="vivid"] .switch:focus-visible,
+.island[data-theme="vivid"] .segmented button:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); }
+.island[data-theme="vivid"] .segmented--size button[aria-checked="true"] .seg__frame { border-color: var(--accent); background: var(--raised); }
+.island[data-theme="vivid"] .segmented--theme button[aria-checked="true"] .seg__swatch { outline-color: color-mix(in srgb, var(--accent) 80%, #fff); }
+
+/* ---------- Progress bars: the accent as the neutral fill; limit and context bars keep the level ---------- */
+.island[data-theme="vivid"] .view--music .range--progress::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(90deg, var(--accent), var(--accent)) 0 0 / var(--pct) 100% no-repeat,
+    #2a3566;
+}
+.island[data-theme="vivid"] .range::-webkit-slider-runnable-track {
+  background:
+    linear-gradient(var(--accent), var(--accent)) 0 0 / var(--pct) 100% no-repeat,
+    rgba(170, 190, 255, 0.2);
+}
+.island[data-theme="vivid"] .perm__bar { background: #2a3566; }
+.island[data-theme="vivid"] .urow__bar,
+.island[data-theme="vivid"] .ctx__bar { background: #2a3566; }
+.island[data-theme="vivid"] .urow__bar i { background: var(--lvl); }
+.island[data-theme="vivid"] .uchart__bar { fill: var(--accent); }
+
+/* ---------- Cards and tiles: rounded, translucent, a soft glow from the state ---------- */
+.island[data-theme="vivid"] .card,
+.island[data-theme="vivid"] .recent-card,
+.island[data-theme="vivid"] .nitem,
+.island[data-theme="vivid"] .hero,
+.island[data-theme="vivid"] .np,
+.island[data-theme="vivid"] .mini,
+.island[data-theme="vivid"] .home__side .mini,
+.island[data-theme="vivid"] .sgroup__card,
+.island[data-theme="vivid"] .ublock,
+.island[data-theme="vivid"] .utoday,
+.island[data-theme="vivid"] .usage-sleep,
+.island[data-theme="vivid"] .dtile__hit {
+  background: var(--glass);
+  box-shadow: 0 0 0 1px var(--line-2), 0 6px 22px var(--glow);
+}
+.island[data-theme="vivid"] .hero {
+  background:
+    linear-gradient(180deg, transparent 18%, color-mix(in srgb, var(--accent) 7%, transparent) 58%, color-mix(in srgb, var(--accent) 16%, transparent)),
+    var(--glass);
+}
+.island[data-theme="vivid"] .np {
+  background:
+    linear-gradient(180deg, transparent 20%, color-mix(in srgb, var(--c-pink) 5%, transparent) 60%, color-mix(in srgb, var(--c-pink) 12%, transparent)),
+    var(--glass);
+}
+.island[data-theme="vivid"] .nitem:hover,
+.island[data-theme="vivid"] .dtile__hit:hover { background: var(--glass-hover); }
+.island[data-theme="vivid"] .nlist--compact .nitem { background: transparent; box-shadow: none; }
+.island[data-theme="vivid"] .nlist--compact .nitem:hover { background: var(--glass-hover); }
+.island[data-theme="vivid"] .forecast__day { background: rgba(140, 160, 255, 0.09); box-shadow: none; }
+.island[data-theme="vivid"] .np.is-empty .np__art { background: var(--raised); box-shadow: var(--glass-edge); }
+.island[data-theme="vivid"] .np__source { background: color-mix(in srgb, var(--c-pink) 18%, transparent); color: #ffd0de; }
+.island[data-theme="vivid"] .np__artist { color: var(--dim); }
+/* The permission card: a waiting-colour edge and glow instead of an amber wash. */
+.island[data-theme="vivid"] .card--perm {
+  background: var(--glass);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--c-amber) 45%, transparent), 0 6px 22px rgba(245, 184, 79, 0.22);
+}
+/* Status chips and dots take the state colours. */
+.island[data-theme="vivid"] .status-chip { background: var(--glass-chip); }
+.island[data-theme="vivid"] .status-chip--working { background: color-mix(in srgb, var(--c-working) 16%, transparent); color: #c9dcff; }
+.island[data-theme="vivid"] .status-chip--waiting { background: color-mix(in srgb, var(--c-amber) 16%, transparent); color: #ffdca3; }
+.island[data-theme="vivid"] .status-chip--done { background: color-mix(in srgb, var(--c-green) 15%, transparent); color: #b4ecd0; }
+.island[data-theme="vivid"] .status-chip--error { background: color-mix(in srgb, var(--c-red) 16%, transparent); color: #ffb8bd; }
+.island[data-theme="vivid"] .dot--working { background: var(--c-working); box-shadow: 0 0 6px color-mix(in srgb, var(--c-working) 45%, transparent); }
+.island[data-theme="vivid"] .dot--waiting { background: var(--c-amber); box-shadow: 0 0 6px color-mix(in srgb, var(--c-amber) 45%, transparent); }
+.island[data-theme="vivid"] .dot--done { background: var(--c-green); }
+.island[data-theme="vivid"] .dot--error { background: var(--c-red); }
+.island[data-theme="vivid"] .hd__eyes i { background: color-mix(in srgb, var(--tone) 70%, #fff); box-shadow: 0 0 6px color-mix(in srgb, var(--tone) 50%, transparent); }
+
+/* ---------- Agent badges: a soft tinted chip ---------- */
+.island[data-theme="vivid"] .agent-chip {
+  background: var(--glass-chip);
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+}
+
+/* ---------- Drawer: accent outlines ---------- */
+.island[data-theme="vivid"] .drawer__drop {
+  background: var(--glass);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.island[data-theme="vivid"] .drawer__drop svg { stroke: var(--accent); }
+.island[data-theme="vivid"].is-dragover .drawer__drop { background: var(--glass-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.island[data-theme="vivid"].is-dragover .drawer__drop svg { stroke: var(--text); }
+.island[data-theme="vivid"] .drawer__phone,
+.island[data-theme="vivid"] .drawer__phone.is-soon {
+  background: var(--glass);
+  box-shadow: var(--glass-edge);
+  color: var(--text);
+}
+.island[data-theme="vivid"] .drawer__phone:hover { background: var(--glass-hover); }
+
+/* ---------- Settings ---------- */
+.island[data-theme="vivid"] .snav__item[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
+}
+.island[data-theme="vivid"] .snav__item[aria-current="true"] svg { color: var(--accent); }
+
+/* ---------- Popovers: raised navy glass ---------- */
+.island[data-theme="vivid"] .menu,
+.island[data-theme="vivid"] .hd__menu,
+.island[data-theme="vivid"] .src-menu,
+.island[data-theme="vivid"] .volpop {
+  background: var(--glass-pop);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 14px 34px rgba(4, 8, 24, 0.6), var(--glass-edge);
+}
+
+/* ---------- Lumo: a pale core with the accent edge; moods recolour the edge and glow ---------- */
+.island[data-theme="vivid"] .lumo,
+.island[data-theme="vivid"] .lumo--idle { --lumo-core: #e4ecff; --lumo-edge: var(--accent); --lumo-glow: color-mix(in srgb, var(--accent) 45%, transparent); }
+.island[data-theme="vivid"] .lumo--working { --lumo-core: #e4ecff; --lumo-edge: var(--c-working); --lumo-glow: color-mix(in srgb, var(--c-working) 45%, transparent); }
+.island[data-theme="vivid"] .lumo--waiting { --lumo-core: #fff1d6; --lumo-edge: var(--c-amber); --lumo-glow: color-mix(in srgb, var(--c-amber) 45%, transparent); }
+.island[data-theme="vivid"] .lumo--happy { --lumo-core: #e2f8ec; --lumo-edge: var(--c-green); --lumo-glow: color-mix(in srgb, var(--c-green) 45%, transparent); }
+.island[data-theme="vivid"] .lumo--error { --lumo-core: #ffe4e6; --lumo-edge: var(--c-red); --lumo-glow: color-mix(in srgb, var(--c-red) 45%, transparent); }
+.island[data-theme="vivid"] .lumo--sleeping { --lumo-core: #b8c0e0; --lumo-edge: #5d6a9e; --lumo-glow: rgba(110, 168, 255, 0.18); }
+.island[data-theme="vivid"] .lumo__q { fill: var(--c-amber); }
+.island[data-theme="vivid"] .lumo__z { fill: var(--dim); }
+.island[data-theme="vivid"] .lumo__dot { opacity: 0; fill: transparent; }
 
 /* ===== Theme: Formal ===== */
 /* The default theme: a pure black base, graphite surfaces, white and grey text and one monochrome

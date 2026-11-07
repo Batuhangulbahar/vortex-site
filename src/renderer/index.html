@@ -387,11 +387,25 @@
                   <div class="setting__text">
                     <span id="themeLabel" class="setting__label" data-i18n="settings.theme">Theme</span>
                   </div>
-                  <!-- theme: each choice shows a small swatch of its own palette (fixed colours, so both
-                       read the same whichever theme is active). -->
-                  <div id="themeSeg" class="segmented segmented--2 segmented--preview segmented--theme" role="radiogroup" aria-labelledby="themeLabel">
+                  <!-- theme: each choice shows a small swatch of its own palette (fixed colours, so all
+                       read the same whichever theme is active). Vivid, the default, comes first. -->
+                  <div id="themeSeg" class="segmented segmented--3 segmented--preview segmented--theme" role="radiogroup" aria-labelledby="themeLabel">
+                    <button type="button" role="radio" data-theme-choice="vivid"><span class="seg__swatch seg__swatch--vivid" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.vivid">Vivid</span></button>
                     <button type="button" role="radio" data-theme-choice="formal"><span class="seg__swatch seg__swatch--formal" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.formal">Formal</span></button>
                     <button type="button" role="radio" data-theme-choice="calm"><span class="seg__swatch seg__swatch--calm" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.calm">Calm</span></button>
+                  </div>
+                </div>
+
+                <!-- theme: the Vivid accent, four soft colours as small swatches; shown only in Vivid. -->
+                <div id="accentRow" class="setting setting--column" hidden>
+                  <div class="setting__text">
+                    <span id="accentLabel" class="setting__label" data-i18n="settings.themeAccent">Accent colour</span>
+                  </div>
+                  <div id="accentSeg" class="segmented segmented--4 segmented--accent" role="radiogroup" aria-labelledby="accentLabel">
+                    <button type="button" role="radio" data-accent-choice="azure"><span class="seg__dot seg__dot--azure" aria-hidden="true"></span><span class="seg__name" data-i18n="accent.azure">Azure</span></button>
+                    <button type="button" role="radio" data-accent-choice="violet"><span class="seg__dot seg__dot--violet" aria-hidden="true"></span><span class="seg__name" data-i18n="accent.violet">Violet</span></button>
+                    <button type="button" role="radio" data-accent-choice="teal"><span class="seg__dot seg__dot--teal" aria-hidden="true"></span><span class="seg__name" data-i18n="accent.teal">Teal</span></button>
+                    <button type="button" role="radio" data-accent-choice="rose"><span class="seg__dot seg__dot--rose" aria-hidden="true"></span><span class="seg__name" data-i18n="accent.rose">Rose</span></button>
                   </div>
                 </div>
 

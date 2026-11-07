@@ -1704,8 +1704,9 @@ const SETTABLE = {
   codexUsage: isBool,
   // launch: the usage card on every start
   launchSummary: isBool,
-  // theme: 'formal' or 'calm', checked by config.js
-  theme: (v) => require('./config').isTheme(v)
+  // theme: 'vivid', 'formal' or 'calm', and the Vivid accent, both checked by config.js
+  theme: (v) => require('./config').isTheme(v),
+  themeAccent: (v) => require('./config').isThemeAccent(v)
 };
 
 function validCity(v) {
@@ -2532,6 +2533,8 @@ async function smokeLanguage(lang, written) {
 
   feed({ hook_event_name: 'SessionStart', session_id: A, cwd: cwdA, source: 'startup', model: 'claude-opus-5-5' });
   await capture('idle', lang, written);
+  // theme: the same idle pill in Formal, so the black theme stays covered.
+  await captureFormal('formal-pill', lang, written);
 
   feed({ hook_event_name: 'UserPromptSubmit', session_id: A, cwd: cwdA, prompt: text.promptA });
   const readInput = { file_path: `${cwdA}\\src\\settings.js` };
@@ -2632,23 +2635,36 @@ async function smokeLanguage(lang, written) {
   await setView('compact');
 }
 
-// theme: the scene in the Calm theme, then back to Formal (the default).
+// theme: the scene in the Calm theme, then back to Vivid (the default).
 async function captureCalm(state, lang, written) {
   setSettings({ theme: 'calm' });
   await capture(state, lang, written);
-  setSettings({ theme: 'formal' });
+  setSettings({ theme: 'vivid' });
 }
 
-// theme: Settings › General with the theme choice, after clicking both tiles for real (renderer ->
-// IPC -> config). Formal holds the Effects switch off and disabled but keeps the stored value.
+// theme: the scene in the Formal theme, then back to Vivid (the default).
+async function captureFormal(state, lang, written) {
+  setSettings({ theme: 'formal' });
+  await capture(state, lang, written);
+  setSettings({ theme: 'vivid' });
+}
+
+// theme: Settings › General with the theme choice, after clicking every tile for real (renderer ->
+// IPC -> config): Calm, Formal, then back to Vivid. Formal holds the Effects switch off and disabled
+// but keeps the stored value and is the only theme without the light canvas; the accent row shows
+// only in Vivid. Then the Rose accent is clicked for real and the choice returns to Azure.
 async function smokeThemeChoice(lang, written) {
   const probe = () => testHook(`(() => {
     const island = document.getElementById('island');
     const fx = document.querySelector('.sgroup[data-group="general"] .switch[data-setting="effects"]');
     const checked = [...document.querySelectorAll('#themeSeg button[aria-checked="true"]')].map((b) => b.dataset.themeChoice);
+    const accents = [...document.querySelectorAll('#accentSeg button[aria-checked="true"]')].map((b) => b.dataset.accentChoice);
     const canvas = document.getElementById('fxPanel');
+    const row = document.getElementById('accentRow');
     return JSON.stringify({
       island: island.dataset.theme, html: document.documentElement.dataset.theme, checked,
+      accent: island.dataset.accent, htmlAccent: document.documentElement.dataset.accent, accents,
+      accentRow: Boolean(row && !row.hidden && row.offsetHeight > 0),
       fxDisabled: fx.disabled, fxChecked: fx.getAttribute('aria-checked'),
       canvas: canvas ? getComputedStyle(canvas).display : null,
       hint: document.getElementById('effectsHint').textContent
@@ -2660,18 +2676,26 @@ async function smokeThemeChoice(lang, written) {
     b.click();
     return true;
   })()`);
-  const waitTheme = async (value) => {
+  const clickAccent = (value) => testHook(`(() => {
+    const b = document.querySelector('#accentSeg button[data-accent-choice="${value}"]');
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  const waitFor = async (key, value) => {
     const until = Date.now() + 3000;
-    while (Date.now() < until && ctx.config.get().theme !== value) await delay(40);
+    while (Date.now() < until && ctx.config.get()[key] !== value) await delay(40);
     sendStateNow();
     await delay(120);
   };
+  const waitTheme = (value) => waitFor('theme', value);
   const effectsBefore = ctx.config.get().effects;
   await smokeScrollSettings('theme');
   if (!(await click('calm'))) throw new Error('the theme choice is missing');
   await waitTheme('calm');
   const calm = JSON.parse(await probe());
-  if (ctx.config.get().theme !== 'calm' || calm.island !== 'calm' || calm.html !== 'calm' || calm.checked.join() !== 'calm' || calm.fxDisabled) {
+  if (ctx.config.get().theme !== 'calm' || calm.island !== 'calm' || calm.html !== 'calm' || calm.checked.join() !== 'calm' ||
+    calm.fxDisabled || calm.canvas === 'none' || calm.accentRow) {
     throw new Error(`choosing Calm did not apply: ${JSON.stringify(calm)}`);
   }
   if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-settings-theme-calm', lang, []);
@@ -2679,12 +2703,36 @@ async function smokeThemeChoice(lang, written) {
   await waitTheme('formal');
   const formal = JSON.parse(await probe());
   if (ctx.config.get().theme !== 'formal' || formal.island !== 'formal' || formal.html !== 'formal' || formal.checked.join() !== 'formal' ||
-    !formal.fxDisabled || formal.fxChecked !== 'false' || formal.canvas !== 'none') {
+    !formal.fxDisabled || formal.fxChecked !== 'false' || formal.canvas !== 'none' || formal.accentRow) {
     throw new Error(`choosing Formal did not apply: ${JSON.stringify(formal)}`);
   }
   if (ctx.config.get().effects !== effectsBefore) throw new Error('switching themes changed the stored Effects value');
-  console.log(`[vortex-smoke] theme (${lang}): Calm and Formal applied through Settings; Effects locked in Formal (stored ${effectsBefore}); hint "${formal.hint}"`);
+  // Settings › General in Formal, so the black theme stays covered.
+  await capture('formal-settings', lang, written);
+  await click('vivid');
+  await waitTheme('vivid');
+  const vivid = JSON.parse(await probe());
+  if (ctx.config.get().theme !== 'vivid' || vivid.island !== 'vivid' || vivid.html !== 'vivid' || vivid.checked.join() !== 'vivid' ||
+    vivid.fxDisabled || vivid.canvas === 'none' || !vivid.accentRow || vivid.accent !== 'azure' || vivid.htmlAccent !== 'azure' ||
+    vivid.accents.join() !== 'azure') {
+    throw new Error(`choosing Vivid did not apply: ${JSON.stringify(vivid)}`);
+  }
+  if (ctx.config.get().effects !== effectsBefore) throw new Error('switching themes changed the stored Effects value');
+  console.log(`[vortex-smoke] theme (${lang}): Calm, Formal and Vivid applied through Settings; Effects locked only in Formal (stored ${effectsBefore}); hint "${formal.hint}"`);
   await capture('settings-theme', lang, written);
+
+  // The accent swatches: Rose clicked for real, captured, then back to Azure.
+  await smokeScrollSettings('accent');
+  if (!(await clickAccent('rose'))) throw new Error('the accent choice is missing');
+  await waitFor('themeAccent', 'rose');
+  const rose = JSON.parse(await probe());
+  if (ctx.config.get().themeAccent !== 'rose' || rose.accent !== 'rose' || rose.htmlAccent !== 'rose' || rose.accents.join() !== 'rose') {
+    throw new Error(`choosing the Rose accent did not apply: ${JSON.stringify(rose)}`);
+  }
+  await capture('vivid-accent-rose', lang, written);
+  setSettings({ themeAccent: 'azure' });
+  await waitFor('themeAccent', 'azure');
+  console.log(`[vortex-smoke] accent (${lang}): Rose applied through Settings, back to Azure`);
 }
 
 // ---------- Smoke: v0.2 scenes (fake data only; no helper process, no network) ----------
@@ -2986,6 +3034,15 @@ async function smokeV2(lang, written) {
   await smokeTab('home');
   await captureSizes('home-tab', lang, written);
   await captureCalm('calm-home', lang, written);
+  await captureFormal('formal-home', lang, written);
+  // theme: the other two Vivid accents on Home (not counted scenes).
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    for (const accent of ['violet', 'teal']) {
+      setSettings({ themeAccent: accent });
+      await capture(`extra-vivid-accent-${accent}`, lang, []);
+    }
+    setSettings({ themeAccent: 'azure' });
+  }
   await smokeTab('music');
   await captureSizes('music-tab', lang, written);
   // Effects: the still CSS fallback (as without WebGL), then the Effects switch off.
@@ -3360,6 +3417,8 @@ async function smokeLimitsUi(lang, written) {
   const d = JSON.parse(dock);
   if (d.tabs !== 6 || d.cut || d.overflow || d.overlap || d.size !== 'classic') throw new Error(`the Classic dock does not fit six tabs: ${dock}`);
   await capture('usage-limits', lang, written);
+  // theme: the Limits page in Formal too.
+  await captureFormal('formal-limits', lang, written);
   if (process.env.VORTEX_SMOKE_EXTRA) {
     setSettings({ islandSize: 'large' });
     await capture('extra-usage-limits-large', lang, []);
@@ -3719,8 +3778,9 @@ async function runSmoke() {
   // the 4 theme scenes (settings-theme and the Calm home, agents and compact views), the
   // 2 renewal reminder scenes (the reminder on the pill and Settings > Limits at the reminder
   // choices), the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out),
-  // the 2 renewal scenes (the countdown pill and the renewed card) and the 1 launch summary scene.
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1) * SMOKE_LANGS.length;
+  // the 2 renewal scenes (the countdown pill and the renewed card), the 1 launch summary scene and
+  // the 5 Vivid-default scenes (the Formal pill, Home, Limits and Settings, and the Rose accent).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

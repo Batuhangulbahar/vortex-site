@@ -5,9 +5,10 @@
 // idle periwinkle, soft lilac while a song plays) mixed, on the panel, with the one calm accent.
 // All tints are soft and desaturated and the light stays low: a quiet glow, not a neon one.
 //
-// It reads everything it needs from #island (data-fx, data-theme, data-tone, data-mode, data-playing,
-// data-tab, .is-expanded), so island.js only has to set data-fx from the "effects" setting and
-// data-theme from the theme. The Formal theme keeps the light off whatever "effects" says.
+// It reads everything it needs from #island (data-fx, data-theme, data-accent, data-tone, data-mode,
+// data-playing, data-tab, .is-expanded), so island.js only has to set data-fx from the "effects"
+// setting and data-theme / data-accent from the theme. The Formal theme keeps the light off whatever
+// "effects" says; Vivid draws the same light over its navy surface with its chosen accent.
 // Cost control: at most ~30 frames a second; nothing runs while the panel is closed (panel layer)
 // or open (pill layer), while the page is hidden, after IDLE_MS without input or a state change,
 // under prefers-reduced-motion (one still frame instead), or in smoke mode (one frame at a fixed
@@ -21,17 +22,43 @@
   const STILL_TIME = 7.5; // shader time for still frames (reduced motion, smoke)
   const EASE = 0.06; // colour easing per frame
 
-  // Calm palette (matches --c-* in island.css): soft, desaturated tones.
-  const STATE = {
-    idle: [0.55, 0.60, 0.84],
-    working: [0.60, 0.55, 0.85],
-    waiting: [0.85, 0.65, 0.38],
-    done: [0.47, 0.74, 0.58],
-    error: [0.84, 0.50, 0.46],
-    music: [0.66, 0.61, 0.83]
+  // theme: one palette per theme (matches --c-* in island.css). Calm: soft, desaturated tones and
+  // one periwinkle accent for every tab. Vivid: the state colours (working blue, waiting amber, done
+  // green, error red) and the four accents (data-accent); BASE / TOP are the surface colours under
+  // the light (navy at the bottom, indigo at the top), which Calm keeps near black.
+  const PALETTES = {
+    calm: {
+      STATE: {
+        idle: [0.55, 0.60, 0.84],
+        working: [0.60, 0.55, 0.85],
+        waiting: [0.85, 0.65, 0.38],
+        done: [0.47, 0.74, 0.58],
+        error: [0.84, 0.50, 0.46],
+        music: [0.66, 0.61, 0.83]
+      },
+      ACCENT: [0.60, 0.64, 0.86],
+      PANEL: { BASE: [0.010, 0.010, 0.016], TOP: [0.010, 0.010, 0.016] },
+      PILL: { BASE: [0.010, 0.010, 0.016], TOP: [0.010, 0.010, 0.016] }
+    },
+    vivid: {
+      STATE: {
+        idle: [0.43, 0.66, 1.00],
+        working: [0.49, 0.70, 1.00],
+        waiting: [0.96, 0.72, 0.31],
+        done: [0.37, 0.83, 0.60],
+        error: [0.95, 0.44, 0.48],
+        music: [0.96, 0.56, 0.69]
+      },
+      ACCENTS: {
+        azure: [0.43, 0.66, 1.00],
+        violet: [0.65, 0.55, 0.98],
+        teal: [0.31, 0.82, 0.77],
+        rose: [0.96, 0.56, 0.69]
+      },
+      PANEL: { BASE: [0.051, 0.075, 0.188], TOP: [0.102, 0.114, 0.290] }, /* #0d1330 -> #1a1d4a */
+      PILL: { BASE: [0.051, 0.075, 0.188], TOP: [0.071, 0.102, 0.200] } /* #0d1330 -> #121a33 */
+    }
   };
-  // Every tab shares one calm periwinkle accent (--c-accent).
-  const ACCENT = [0.60, 0.64, 0.86];
 
   const VERT = [
     'attribute vec2 a_pos;',
@@ -51,6 +78,8 @@
     'uniform float u_rise;',
     'uniform vec3 u_a;',
     'uniform vec3 u_b;',
+    'uniform vec3 u_base;',
+    'uniform vec3 u_top;',
     'float hash(vec2 p) {',
     '  p = fract(p * vec2(123.34, 456.21));',
     '  p += dot(p, p + 45.32);',
@@ -96,7 +125,8 @@
     '  float glow = ribbon * (0.18 + 0.82 * rise) + 0.4 * rise * rise + sides;',
     '  float mixer = smoothstep(0.25, 0.75, q.x + 0.25 * sin(t * 0.11 + p.x * 1.7));',
     '  vec3 tint = mix(u_a, u_b, mixer);',
-    '  vec3 col = vec3(0.010, 0.010, 0.016) + tint * glow * u_amt;',
+    // Surface: the theme's base colour, a gentle vertical gradient (both the same in Calm).
+    '  vec3 col = mix(u_base, u_top, uv.y) + tint * glow * u_amt;',
     // Edge glow: a 1px rim with a soft inner halo and two slow bright spots travelling round it.
     '  float d = edgeDist(px, size, u_r);',
     '  float rim = exp(-abs(d + 0.6) * 1.6);',
@@ -130,9 +160,19 @@
     return island.dataset.fx !== 'off' && island.dataset.theme !== 'formal';
   }
 
+  // theme: the palette of the current theme (unknown themes read as Calm; Formal never draws).
+  function palette() {
+    return PALETTES[island.dataset.theme] || PALETTES.calm;
+  }
+
+  function isVivid() {
+    return island.dataset.theme === 'vivid';
+  }
+
   // Target colours for a layer: state first; only an idle island gives way to music pink (a done
   // flash keeps its green while a song plays).
   function stateColour() {
+    const STATE = palette().STATE;
     const tone = island.dataset.tone || 'idle';
     if (tone === 'idle' && island.dataset.playing === 'true') return STATE.music;
     return STATE[tone] || STATE.idle;
@@ -144,8 +184,11 @@
     return !document.hidden && island.dataset.visible !== 'false';
   }
 
+  // theme: Calm has one accent; Vivid follows data-accent (azure unless chosen otherwise).
   function tabColour() {
-    return ACCENT;
+    const pal = palette();
+    if (pal.ACCENTS) return pal.ACCENTS[island.dataset.accent] || pal.ACCENTS.azure;
+    return pal.ACCENT;
   }
 
   function createLayer(canvas, opts) {
@@ -213,7 +256,7 @@
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     gl.useProgram(prog);
     const u = {};
-    for (const name of ['u_res', 'u_time', 'u_dpr', 'u_r', 'u_amt', 'u_edge', 'u_rise', 'u_a', 'u_b']) {
+    for (const name of ['u_res', 'u_time', 'u_dpr', 'u_r', 'u_amt', 'u_edge', 'u_rise', 'u_a', 'u_b', 'u_base', 'u_top']) {
       u[name] = gl.getUniformLocation(prog, name);
     }
     return u;
@@ -287,6 +330,9 @@
     gl.uniform1f(u.u_rise, typeof opts.rise === 'function' ? opts.rise(layer) : opts.rise);
     gl.uniform3f(u.u_a, layer.a[0], layer.a[1], layer.a[2]);
     gl.uniform3f(u.u_b, layer.b[0], layer.b[1], layer.b[2]);
+    const surface = opts.surface();
+    gl.uniform3f(u.u_base, surface.BASE[0], surface.BASE[1], surface.BASE[2]);
+    gl.uniform3f(u.u_top, surface.TOP[0], surface.TOP[1], surface.TOP[2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -307,8 +353,10 @@
     colourA: stateColour,
     colourB: tabColour,
     radius: () => radiusOf(panelBox, 28),
-    amount: () => 0.3,
-    edge: () => 0.45,
+    // theme: Vivid shows a little more of the light over its navy surface; still soft, not neon.
+    amount: () => (isVivid() ? 0.36 : 0.3),
+    edge: () => (isVivid() ? 0.5 : 0.45),
+    surface: () => palette().PANEL,
     // The panel animates only while it is open.
     live: () => hasClass('is-expanded')
   });
@@ -318,9 +366,10 @@
     colourA: stateColour,
     colourB: stateColour,
     radius: () => (pillFace ? radiusOf(pillFace, 17) : 17),
-    // Idle: barely there. Busy or playing: a little more light.
-    amount: () => (busyPill() ? 0.24 : 0.1),
+    // Idle: barely there. Busy or playing: a little more light (Vivid a touch more).
+    amount: () => (busyPill() ? (isVivid() ? 0.26 : 0.24) : (isVivid() ? 0.12 : 0.1)),
     edge: () => (busyPill() ? 0.55 : 0.28),
+    surface: () => palette().PILL,
     // The pill moves only while something is happening (an agent at work or waiting, music).
     live: () => !hasClass('is-expanded') && busyPill()
   });
@@ -425,7 +474,7 @@
     const next = [
       island.dataset.fx, island.dataset.tone, island.dataset.mode, island.dataset.playing,
       island.dataset.tab, hasClass('is-expanded'), hasClass('is-dragover'), island.dataset.visible,
-      island.dataset.theme
+      island.dataset.theme, island.dataset.accent
     ].join('|');
     if (next === snapshot) return;
     const wasOpen = snapshot.split('|')[5] === 'true';
@@ -433,7 +482,7 @@
     lastActivity = performance.now();
     // Opening shows the right tint at once; later changes ease over.
     refresh(hasClass('is-expanded') && !wasOpen);
-  }).observe(island, { attributes: true, attributeFilter: ['class', 'data-fx', 'data-theme', 'data-tone', 'data-mode', 'data-playing', 'data-tab', 'data-visible'] });
+  }).observe(island, { attributes: true, attributeFilter: ['class', 'data-fx', 'data-theme', 'data-accent', 'data-tone', 'data-mode', 'data-playing', 'data-tab', 'data-visible'] });
 
   for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown']) {
     window.addEventListener(type, poke, { passive: true, capture: true });

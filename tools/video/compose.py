@@ -1,5 +1,19 @@
-"""Edits the raw Vortex recording into the promo video: zoom, English captions, title/outro cards,
-a "how it changed" segment from old-version screenshots, and the generated music."""
+"""Edits the raw Vortex recording into the promo video: zoom, captions (English or Turkish),
+title/outro cards, an optional "how it changed" segment from old-version screenshots, and the
+generated music.
+
+    py -3 tools/video/compose.py [OUT.mp4]
+
+Environment:
+    CAPTIONS_LANG  en (default) or tr: the language of captions and title cards. The recording
+                   itself is the same for both.
+    RAW            the raw recording in tools/video (default raw.mp4; frame times are read from
+                   frames.json, or <name>-frames.json for any other name, as record.py writes them)
+    MARKERS        scene markers (default <Vortex>/demo-out/markers.json)
+    EVOLUTION      1 adds the "how it changed" segment (1.8 s per shot) before the file drawer
+                   scene, from tools/video/old/<commit>/shots/music-tab-en.png. Missing shots are
+                   skipped.
+"""
 import bisect, json, os, subprocess, sys
 import cv2
 import numpy as np
@@ -8,23 +22,34 @@ import imageio_ffmpeg
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VORTEX = r"C:\Users\Batuhann\Desktop\Vortex"
-OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "Vortex-tanitim.mp4")
+LANG = (os.environ.get("CAPTIONS_LANG") or "en").strip().lower()
+if LANG not in ("en", "tr"):
+    sys.exit(f"CAPTIONS_LANG must be en or tr, not {LANG!r}")
+OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, f"Vortex-tanitim-{LANG}.mp4")
 W, H, FPS = 1920, 1080, 30
 FONT_B = r"C:\Windows\Fonts\segoeuib.ttf"
 FONT_SB = r"C:\Windows\Fonts\seguisb.ttf"
 FONT_R = r"C:\Windows\Fonts\segoeui.ttf"
 ACCENT = (165, 180, 252)
 
-frames_t = json.load(open(os.path.join(HERE, "frames.json")))["times"]
-markers = {m["id"]: m["t"] / 1000 for m in json.load(open(os.path.join(VORTEX, "demo-out", "markers.json")))}
+RAW_NAME = os.environ.get("RAW") or "raw.mp4"
+RAW = RAW_NAME if os.path.isabs(RAW_NAME) else os.path.join(HERE, RAW_NAME)
+FRAMES = os.path.join(HERE, "frames.json") if not os.environ.get("RAW") else RAW[:-4] + "-frames.json"
+MARKERS = os.environ.get("MARKERS") or os.path.join(VORTEX, "demo-out", "markers.json")
+EVOLUTION_ON = os.environ.get("EVOLUTION") == "1"
+
+frames_t = json.load(open(FRAMES))["times"]
+markers = {m["id"]: m["t"] / 1000 for m in json.load(open(MARKERS))}
 
 # ---------- framing (zoom into the top centre where the island lives) ----------
 PILL, PANEL, SETTINGS = 1.6, 1.3, 1.0
-CARD_Y = H - 200
+ZOOM_EASE = 0.6  # seconds for a zoom change
 TASKBAR_Y = 1010  # the Windows taskbar sits below this line in the raw recording
-ZOOM = [("intro", PILL), ("v01", PILL), ("v01-sessions", PANEL), ("v01-permission", PANEL), ("v01-done", PILL),
-        ("v01-lang", PANEL), ("v02", PILL), ("v02-home", PANEL), ("design", PANEL), ("r3", PANEL),
-        ("r3-size", PANEL), ("r3-settings", SETTINGS), ("r3-date", PILL), ("outro", PILL)]
+ZOOM = [("intro", PILL), ("claude", PILL), ("sessions", PANEL), ("permission", PANEL), ("allow", PANEL),
+        ("done", PILL), ("codex", PANEL), ("lang", PANEL), ("music", PILL), ("volume", PILL), ("notify", PILL),
+        ("home", PANEL), ("musictab", PANEL), ("search", PANEL), ("drawer", PANEL), ("limits", PANEL),
+        ("alert", PILL), ("renew", PILL), ("launch", PILL), ("focus", PANEL), ("themes", PANEL),
+        ("size", PANEL), ("settings", SETTINGS), ("date", PILL), ("outro", PILL)]
 ZOOM = [(markers[k], z) for k, z in ZOOM]
 
 
@@ -37,7 +62,7 @@ def zoom_at(t):
     z = ZOOM[0][1]
     for tk, zk in ZOOM:
         if t >= tk:
-            z = z + (zk - z) * ease((t - tk) / 0.9)
+            z = z + (zk - z) * ease((t - tk) / ZOOM_EASE)
     return z
 
 
@@ -49,36 +74,72 @@ def frame_zoomed(img, z):
 
 
 # ---------- captions ----------
+# Tags by release. The 3 Nov design update shipped without a version bump, so it has no number.
+TAGS = {
+    "v01": ("v0.1  ·  1 Nov", "v0.1  ·  1 Kasım"),
+    "v02": ("v0.2  ·  1 Nov", "v0.2  ·  1 Kasım"),
+    "design": ("Design update  ·  3 Nov", "Tasarım güncellemesi  ·  3 Kasım"),
+    "v04": ("v0.4  ·  4 Nov", "v0.4  ·  4 Kasım"),
+    "v05": ("v0.5  ·  7 Nov", "v0.5  ·  7 Kasım"),
+    "v0405": ("v0.4 – v0.5", "v0.4 – v0.5"),
+}
+# (marker, tag, English, Turkish). A caption runs from its marker to the next one (or the outro).
 CAPS = [
-    ("v01", "v0.1  ·  1 Nov", "See what Claude Code is doing, right from the island"),
-    ("v01-working", "v0.1  ·  1 Nov", "Live status: reading files, editing, running commands"),
-    ("v01-sessions", "v0.1  ·  1 Nov", "Open it to see every session side by side"),
-    ("v01-permission", "v0.1  ·  1 Nov", "Claude needs your OK? The island turns amber"),
-    ("v01-allow", "v0.1  ·  1 Nov", "Allow or deny without leaving what you are doing"),
-    ("v01-done", "v0.1  ·  1 Nov", "Green when the job is done"),
-    ("v01-lang", "v0.1  ·  1 Nov", "English and Turkish built in"),
-    ("v02", "v0.2  ·  1 Nov", "Music, volume, weather and every PC notification"),
-    ("v02-music", "v0.2  ·  1 Nov", "Now playing from Spotify, YouTube Music or your browser"),
-    ("v02-volume", "v0.2  ·  1 Nov", "Volume changes show up on the island"),
-    ("v02-notify", "v0.2  ·  1 Nov", "Notifications from WhatsApp, Discord and every other app"),
-    ("v02-home", "v0.2  ·  1 Nov", "Home: weather, music and the latest notifications"),
-    ("v02-musictab", "v0.2  ·  1 Nov", "A full music player on the island"),
-    ("v02-search", "v0.2  ·  1 Nov", "Search YouTube Music or Spotify and play from here"),
-    ("v02-notifications", "v0.2  ·  1 Nov", "Notification center with Do Not Disturb"),
-    ("design", "Design update  ·  3 Nov", "Black notch look with a soft, living light"),
-    ("design-drawer", "Design update  ·  3 Nov", "File drawer: drop files on the island, drag them out later"),
-    ("r3", "Update 3  ·  3 Nov", "Calmer colours and smoother motion"),
-    ("r3-size", "Update 3  ·  3 Nov", "Two sizes: Classic and Large, with a smooth glide"),
-    ("r3-settings", "Update 3  ·  3 Nov", "Settings opens in its own large panel"),
-    ("r3-date", "Update 3  ·  3 Nov", "Clock and date on the closed island, in your format"),
+    ("claude", "v01", "See what Claude Code is doing, live", "Claude Code'un ne yaptığını canlı izle"),
+    ("sessions", "v01", "Open it to see every session", "Açınca tüm oturumları gör"),
+    ("permission", "v01", "Claude needs your OK? The island asks", "Claude onay mı istiyor? Ada sorar"),
+    ("allow", "v01", "Allow or deny without switching windows", "Pencere değiştirmeden izin ver ya da reddet"),
+    ("done", "v01", "It tells you the moment the job is done", "İş bittiği an haber verir"),
+    ("codex", "v04", "Claude Code and Codex on one island", "Claude Code ve Codex tek adada"),
+    ("lang", "v01", "English and Turkish built in", "Türkçe ve İngilizce dil desteği"),
+    ("music", "v02", "Now playing from Spotify, YouTube Music or your browser", "Spotify, YouTube Music ya da tarayıcıda çalan müzik"),
+    ("volume", "v02", "Volume changes show on the island", "Ses düzeyi değişince adada görünür"),
+    ("notify", "v02", "Notifications from WhatsApp, Discord and other apps", "WhatsApp, Discord ve diğer uygulamalardan bildirimler"),
+    ("home", "v02", "Home: weather, music and the latest notifications", "Ana sayfa: hava durumu, müzik ve son bildirimler"),
+    ("musictab", "v02", "A full music player on the island", "Adada tam bir müzik çalar"),
+    ("search", "v02", "Search and play without leaving your work", "İşini bırakmadan ara ve çal"),
+    ("drawer", "design", "File drawer: drop files in, drag them out later", "Dosya çekmecesi: dosyayı bırak, sonra sürükleyip al"),
+    ("limits", "v05", "Limits page with a 7-day chart and a pace estimate", "Limitler sayfası: 7 günlük grafik ve hız tahmini"),
+    ("alert", "v04", "A soft flash at 60, 80 and 90%", "%60, %80 ve %90'da yumuşak bir uyarı"),
+    ("renew", "v05", "Renewal reminders and a countdown on the closed island", "Yenilenme hatırlatması ve kapalı adada geri sayım"),
+    ("launch", "v05", "Usage at a glance each time Vortex starts", "Vortex her açıldığında kullanıma kısa bir bakış"),
+    ("focus", "v04", "Focus mode keeps the island quiet", "Odak modu adayı sessiz tutar"),
+    ("themes", "v0405", "Black Formal theme, or Vivid with four accents", "Siyah Resmi tema ya da dört vurgu renkli Canlı"),
+    ("size", "design", "Two sizes: Classic and Large", "İki boyut: Klasik ve Büyük"),
+    ("settings", "design", "Settings opens in its own large panel", "Ayarlar kendi geniş panelinde açılır"),
+    ("date", "design", "Clock and date on the closed island, your format", "Kapalı adada saat ve tarih, istediğin biçimde"),
 ]
+L = 0 if LANG == "en" else 1
+CAPS = [(k, TAGS[tag][L], (en, tr)[L]) for k, tag, en, tr in CAPS]
+
+TITLE = {
+    "en": ["Vortex", "A dynamic island for Windows", "Claude Code and Codex status, music, notifications",
+           "and usage limits in one small island at the top."],
+    "tr": ["Vortex", "Windows için dinamik ada", "Claude Code ve Codex durumu, müzik, bildirimler",
+           "ve kullanım limitleri, ekranın üstünde tek adada."],
+}[LANG]
+OUTRO = {
+    "en": ["Vortex", "Made by Batu", "Built step by step, one update at a time.", "More updates coming soon."],
+    "tr": ["Vortex", "Batu tarafından yapıldı", "Adım adım, her güncellemeyle biraz daha.", "Yeni güncellemeler yolda."],
+}[LANG]
+EVO_TAG = {"en": "How it changed", "tr": "Nasıl değişti"}[LANG]
+# old/<commit>/shots come from a smoke run of that commit; old/now is the current version.
 EVOLUTION = [
-    (os.path.join(HERE, "old", "d628790", "shots", "music-tab-en.png"), "1 Nov  ·  The first look"),
-    (os.path.join(HERE, "old", "6d858fa", "shots", "music-tab-en.png"), "3 Nov  ·  Black notch and bottom tabs"),
-    (os.path.join(HERE, "old", "c333ee4", "shots", "music-tab-en.png"), "3 Nov  ·  Shorter panel and a light effect"),
-    (os.path.join(HERE, "old", "now", "shots", "music-tab-en.png"), "3 Nov  ·  Calm colours, Classic size"),
+    ("d628790", "1 Nov  ·  The first look", "1 Kasım  ·  İlk görünüm"),
+    ("6d858fa", "3 Nov  ·  Black notch and bottom tabs", "3 Kasım  ·  Siyah çentik ve alt sekmeler"),
+    ("c333ee4", "3 Nov  ·  Shorter panel and a light effect", "3 Kasım  ·  Kısa panel ve ışık efekti"),
+    ("a2a1ad8", "3 Nov  ·  Calm colours, Classic size", "3 Kasım  ·  Sakin renkler, Klasik boyut"),
+    ("now", "7 Nov  ·  v0.5 and the Vivid theme", "7 Kasım  ·  v0.5 ve Canlı tema"),
 ]
-EVO_EACH, EVO_FADE = 2.9, 0.5
+EVOLUTION = [(os.path.join(HERE, "old", c, "shots", "music-tab-en.png"), (en, tr)[L]) for c, en, tr in EVOLUTION]
+EVOLUTION = [(p, label) for p, label in EVOLUTION if EVOLUTION_ON and os.path.exists(p)]
+EVO_EACH, EVO_FADE = 1.8, 0.4
+
+# Medium captions (Batu found the first video's 46 px text too big): 36 px text in a dark pill,
+# a 22 px release tag above it, in the lower third.
+CAP_TEXT, CAP_TAG = 36, 22
+CAP_PAD_X, CAP_H, TAG_H = 34, 62, 32
+CARD_Y = H - 168
 
 
 def font(path, size):
@@ -86,28 +147,28 @@ def font(path, size):
 
 
 def caption_card(tag, text):
-    """RGBA image of a lower-third caption: small accent tag over a dark rounded box."""
-    f_tag, f_txt = font(FONT_SB, 28), font(FONT_SB, 46)
+    """RGBA lower-third caption: a small accent tag over a dark, rounded pill."""
+    f_tag, f_txt = font(FONT_SB, CAP_TAG), font(FONT_SB, CAP_TEXT)
     d = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    tw = d.textlength(text, font=f_txt)
-    gw = d.textlength(tag, font=f_tag)
-    bw = int(tw + 96)
-    img = Image.new("RGBA", (max(bw, int(gw + 60)) + 40, 200), (0, 0, 0, 0))
-    dr = ImageDraw.Draw(img)
+    bw = int(d.textlength(text, font=f_txt) + 2 * CAP_PAD_X)
+    pw = int(d.textlength(tag, font=f_tag) + 30)
+    top = TAG_H + 8
+    img = Image.new("RGBA", (max(bw, pw) + 60, top + CAP_H + 30), (0, 0, 0, 0))
     x = (img.width - bw) // 2
-    # tag pill
-    pw = int(gw + 44)
-    px = (img.width - pw) // 2
-    dr.rounded_rectangle([px, 6, px + pw, 52], radius=23, fill=(20, 20, 30, 215))
-    dr.text((px + 22, 11), tag, font=f_tag, fill=ACCENT + (255,))
-    # text box with a soft shadow
+    # soft shadow under the pill
     sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
-    ImageDraw.Draw(sh).rounded_rectangle([x, 72, x + bw, 72 + 96], radius=30, fill=(0, 0, 0, 90))
-    sh = sh.filter(ImageFilter.GaussianBlur(14))
-    img = Image.alpha_composite(sh, img)
+    ImageDraw.Draw(sh).rounded_rectangle([x, top + 6, x + bw, top + 6 + CAP_H], radius=CAP_H // 2, fill=(0, 0, 0, 70))
+    img = Image.alpha_composite(img, sh.filter(ImageFilter.GaussianBlur(10)))
     dr = ImageDraw.Draw(img)
-    dr.rounded_rectangle([x, 64, x + bw, 64 + 96], radius=30, fill=(14, 14, 22, 200))
-    dr.text((x + 48, 82), text, font=f_txt, fill=(245, 245, 252, 255))
+    # release tag, centred above
+    px = (img.width - pw) // 2
+    dr.rounded_rectangle([px, 0, px + pw, TAG_H], radius=TAG_H // 2, fill=(16, 16, 26, 190))
+    tb = dr.textbbox((0, 0), tag, font=f_tag)
+    dr.text((px + (pw - (tb[2] - tb[0])) // 2 - tb[0], (TAG_H - (tb[3] - tb[1])) // 2 - tb[1]), tag, font=f_tag, fill=ACCENT + (255,))
+    # text pill
+    dr.rounded_rectangle([x, top, x + bw, top + CAP_H], radius=CAP_H // 2, fill=(12, 12, 20, 178))
+    bb = dr.textbbox((0, 0), text, font=f_txt)
+    dr.text((x + CAP_PAD_X - bb[0], top + (CAP_H - (bb[3] - bb[1])) // 2 - bb[1]), text, font=f_txt, fill=(246, 246, 252, 255))
     return np.array(img)
 
 
@@ -140,16 +201,18 @@ def blend(dst, rgba, x, y, alpha=1.0):
     src = rgba[y0 - y:y1 - y, x0 - x:x1 - x]
     a = (src[..., 3:4].astype(np.float32) / 255.0) * alpha
     region = dst[y0:y1, x0:x1].astype(np.float32)
-    dst[y0:y1, x0:x1] = (src[..., :3] * a + region * (1 - a)).astype(np.uint8)
+    # The cards are drawn in RGB(A) with PIL, the video frames are BGR (OpenCV): swap the channels,
+    # or the periwinkle accent comes out peach and the dark fills turn brown.
+    dst[y0:y1, x0:x1] = (src[..., 2::-1] * a + region * (1 - a)).astype(np.uint8)
 
 
-def fade_in_out(t, start, end, f=0.35):
+def fade_in_out(t, start, end, f=0.25):
     return min(ease((t - start) / f), ease((end - t) / f))
 
 
 # ---------- timeline ----------
-t_start = markers["intro"] - 0.4
-t_split = markers["design"]
+t_start = markers["intro"] - 0.3
+t_split = markers["drawer"]  # the evolution segment (if any) goes in before the file drawer
 t_stop = markers["end"] + 0.3
 seg_a = t_split - t_start
 seg_b = len(EVOLUTION) * EVO_EACH
@@ -162,12 +225,13 @@ def caption_for(t):
     keys = [(markers[k], tag, txt) for k, tag, txt in CAPS]
     for i, (tk, tag, txt) in enumerate(keys):
         nxt = keys[i + 1][0] if i + 1 < len(keys) else markers["outro"]
-        if tk + 0.25 <= t < nxt - 0.1:
-            return tag, txt, fade_in_out(t, tk + 0.25, nxt - 0.1)
+        if tk + 0.15 <= t < nxt - 0.08:
+            return tag, txt, fade_in_out(t, tk + 0.15, nxt - 0.08)
     return None
 
 
 def main():
+    print(f"captions: {LANG}  raw: {RAW}  markers: {MARKERS}  evolution shots: {len(EVOLUTION)}  length: {TOTAL:.1f} s", flush=True)
     music = os.path.join(HERE, "music.wav")
     subprocess.run([sys.executable, os.path.join(HERE, "music.py"), f"{TOTAL:.2f}", music], check=True)
 
@@ -179,8 +243,8 @@ def main():
             cache[k] = caption_card(tag, text)
         return cache[k]
 
-    intro = title_card(["Vortex", "A dynamic island for Windows", "Claude Code status, music, notifications and more,", "all in one small island at the top of your screen."])
-    outro = title_card(["Vortex", "Made by Batu", "Built step by step, one update at a time.", "More updates coming soon."])
+    intro = title_card(TITLE)
+    outro = title_card(OUTRO)
 
     import record  # same wallpaper as the recording
     bg = cv2.cvtColor(np.array(record.backdrop(W, H)), cv2.COLOR_RGB2BGR)
@@ -209,7 +273,7 @@ def main():
                            "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
                            "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", OUT],
                           stdin=subprocess.PIPE)
-    cap = cv2.VideoCapture(os.path.join(HERE, "raw.mp4"))
+    cap = cv2.VideoCapture(RAW)
     raw_idx, raw_frame = -1, None
 
     def raw_at(t):
@@ -234,10 +298,10 @@ def main():
             if c:
                 img = card(c[0], c[1])
                 blend(frame, img, (W - img.shape[1]) // 2, CARD_Y, c[2])
-            if t < markers["v01"]:
-                blend(frame, intro, (W - intro.shape[1]) // 2, 380, fade_in_out(t, markers["intro"] - 0.1, markers["v01"] - 0.1, 0.5))
+            if t < markers["claude"]:
+                blend(frame, intro, (W - intro.shape[1]) // 2, 380, fade_in_out(t, markers["intro"] - 0.1, markers["claude"] - 0.1, 0.4))
             if t >= markers["outro"]:
-                blend(frame, outro, (W - outro.shape[1]) // 2, 380, fade_in_out(t, markers["outro"] + 0.4, markers["end"] + 5, 0.6))
+                blend(frame, outro, (W - outro.shape[1]) // 2, 380, fade_in_out(t, markers["outro"] + 0.3, markers["end"] + 5, 0.5))
         else:
             te = to - seg_a
             k = min(len(evo) - 1, int(te // EVO_EACH))
@@ -246,10 +310,10 @@ def main():
             if k + 1 < len(evo) and local > EVO_EACH - EVO_FADE:
                 a = ease((local - (EVO_EACH - EVO_FADE)) / EVO_FADE)
                 frame = cv2.addWeighted(frame, 1 - a, evo[k + 1][0], a, 0)
-            img = card("How it changed", evo[k][1])
-            blend(frame, img, (W - img.shape[1]) // 2, CARD_Y, fade_in_out(local, 0.15, EVO_EACH - 0.05, 0.3))
+            img = card(EVO_TAG, evo[k][1])
+            blend(frame, img, (W - img.shape[1]) // 2, CARD_Y, fade_in_out(local, 0.1, EVO_EACH - 0.05, 0.25))
         # fade from / to black
-        g = min(ease(to / 0.7), ease((TOTAL - to) / 1.2))
+        g = min(ease(to / 0.5), ease((TOTAL - to) / 1.0))
         if g < 1:
             frame = (frame.astype(np.float32) * g).astype(np.uint8)
         ff.stdin.write(frame.tobytes())

@@ -3795,6 +3795,8 @@ function demoApi() {
     ctx, app, fs, path, delay, feed, postHook, waitForPending, resetPipeline, waitForRenderer, testHook,
     setView, smokeTab, smokeTestHook, smokeScrollSettings, setSettings, sendStateNow, signalRenderer,
     sendArt, smokeBaseline, smokeTrack, smokeArt, smokeNotifications, smokeSearchResults, smokeDrawerFiles,
-    serverPort, shutdown, dir: SMOKE_DIR
+    serverPort, shutdown, dir: SMOKE_DIR,
+    // v0.4 / v0.5 scenes: fake limits, history and the launch card, judged at the fixed SMOKE_NOW clock
+    smokeUsage, smokeHistory, showLaunchSummary, SMOKE_NOW
   };
 }

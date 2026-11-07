@@ -9,11 +9,61 @@
     "start": "electron .",
     "test": "node --test \"test/*.test.js\"",
     "smoke": "electron . --smoke",
-    "icons": "node tools/make-icons.js"
+    "icons": "node tools/make-icons.js",
+    "dist": "electron-builder --win nsis"
   },
   "author": "Batu",
   "license": "UNLICENSED",
   "devDependencies": {
-    "electron": "^45.2.1"
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.batu.vortex",
+    "productName": "Vortex",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "src/**/*",
+      "assets/**/*",
+      "!**/*.map",
+      "!test/**",
+      "!docs/**",
+      "!tools/**",
+      "!smoke-out/**",
+      "!demo-out/**",
+      "!dist/**",
+      "!.vortex-dev/**"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "src/helpers/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "signAndEditExecutable": true,
+      "forceCodeSigning": false
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Vortex",
+      "artifactName": "Vortex-Setup-${version}.${ext}",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

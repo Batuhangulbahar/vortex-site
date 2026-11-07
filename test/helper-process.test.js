@@ -235,3 +235,15 @@ test('a throwing onMessage listener does not break parsing', async () => {
   assert.deepEqual(got, [1, 2]);
   h.stop();
 });
+
+test('packaged builds hand PowerShell the unpacked copy of a helper script', () => {
+  const { unpackedPath } = require('../src/main/helper-process');
+  const sep = String.fromCharCode(92);
+  const win = ['C:', 'Vortex', 'resources', 'app.asar', 'src', 'helpers', 'media.ps1'].join(sep);
+  assert.equal(unpackedPath(win), ['C:', 'Vortex', 'resources', 'app.asar.unpacked', 'src', 'helpers', 'media.ps1'].join(sep));
+  assert.equal(unpackedPath('/opt/vortex/app.asar/src/helpers/a.ps1'), '/opt/vortex/app.asar.unpacked/src/helpers/a.ps1');
+  const dev = ['C:', 'Vortex', 'src', 'helpers', 'media.ps1'].join(sep);
+  assert.equal(unpackedPath(dev), dev);
+  const already = ['C:', 'r', 'app.asar.unpacked', 'x.ps1'].join(sep);
+  assert.equal(unpackedPath(already), already);
+});

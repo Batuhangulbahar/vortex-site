@@ -36,10 +36,18 @@ function stopAll() {
   }
 }
 
+// In a packaged build the sources live inside app.asar, which only Electron can read. The .ps1
+// helpers are unpacked next to it (package.json build.asarUnpack), so PowerShell gets that copy.
+function unpackedPath(file) {
+  return typeof file === 'string'
+    ? file.replace(/([\\/])app\.asar([\\/])/, '$1app.asar.unpacked$2')
+    : file;
+}
+
 function powershellArgs(script, parentPid, args) {
   return [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', script,
+    '-File', unpackedPath(script),
     '-Parent', String(parentPid),
     ...args.map(String)
   ];
@@ -273,4 +281,4 @@ function createHelper({
   };
 }
 
-module.exports = { createHelper, stopAll, BACKOFF_MS, CRASH_WINDOW_MS, MAX_CRASHES };
+module.exports = { createHelper, stopAll, unpackedPath, BACKOFF_MS, CRASH_WINDOW_MS, MAX_CRASHES };

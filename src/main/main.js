@@ -11,6 +11,8 @@ const electron = require('electron');
 const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage } = electron;
 // theme: the default theme (Classic, formal); smoke scenes return to it after a Vivid or Calm capture.
 const { DEFAULT_THEME } = require('./config');
+// timer: the focus timer's store (Electron-free); MAX_MS bounds the start duration.
+const { createTimer, MAX_MS } = require('./timer');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -121,6 +123,7 @@ const ctx = {
   summary: null, // the daily summary (sessions, Vortex decisions, active time per agent)
   midnightTimer: null,
   settingsQueue: Promise.resolve(), // settings.json edits (hooks + status line) run one at a time
+  timer: null, // timer: the focus timer store (userData/timer.json; in memory only in smoke)
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -178,6 +181,11 @@ const SHELL_FALLBACK = {
   'dur.hourOne': '1 hour',
   'notify.renewedTitle': '{window} limit renewed',
   'notify.renewedBody': '{agent} · {pct}% used',
+  // timer: the focus timer's end
+  'notify.timerTitle': "Time's up",
+  'notify.timerBody': 'Your {duration} timer has finished.',
+  'dur.min': '{n} min',
+  'dur.hm': '{h} h {m} min',
   'limits.window.fiveHour': '5-hour',
   'limits.window.weekly': 'Weekly',
   'limits.window.days': '{n}-day',
@@ -262,6 +270,9 @@ function t(key, params) {
   return ctx.i18n.t(currentLang(), key, params);
 }
 
+// timer: "25 min" / "1 h 30 min" in the current language (the same wording as the renderer).
+const durationText = (ms) => require('../shared/limits-format').durationText(t, ms, { ceil: true });
+
 // ---------- State broadcast ----------
 
 function publicSettings() {
@@ -292,6 +303,7 @@ function buildState() {
     spotify: spotifyState(),
     drawer: drawerState(),
     limits: limitsState(),
+    timer: ctx.fake && ctx.fake.timer ? ctx.fake.timer : (ctx.timer ? ctx.timer.getState() : null), // timer:
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -941,9 +953,13 @@ function watchPower() {
     try { pm.on(event, fn); } catch { /* event not supported on this platform */ }
   };
   on('lock-screen', () => { power.locked = true; applyPause(); });
-  on('unlock-screen', () => { power.locked = false; applyPause(); wakeWeather(); });
+  // timer: a countdown that ended under a closed lid fires once on wake (timers stall during sleep).
+  const checkTimer = () => {
+    if (ctx.timer) safeCall(() => ctx.timer.check(), false);
+  };
+  on('unlock-screen', () => { power.locked = false; applyPause(); wakeWeather(); checkTimer(); });
   on('suspend', () => { power.suspended = true; applyPause(); });
-  on('resume', () => { power.suspended = false; applyPause(); wakeWeather(); });
+  on('resume', () => { power.suspended = false; applyPause(); wakeWeather(); checkTimer(); });
 }
 
 function stopServices() {
@@ -1717,7 +1733,9 @@ const SETTABLE = {
   launchSummary: isBool,
   // theme: 'vivid', 'formal' or 'calm', and the Vivid accent, both checked by config.js
   theme: (v) => require('./config').isTheme(v),
-  themeAccent: (v) => require('./config').isThemeAccent(v)
+  themeAccent: (v) => require('./config').isThemeAccent(v),
+  // timer: focus mode follows the focus timer
+  timerFocus: isBool
 };
 
 function validCity(v) {
@@ -1787,7 +1805,9 @@ function registerShortcut() {
 // Old setting names that now set another key.
 const ALIASES = { doNotDisturb: 'focusMode' };
 
-function setSettings(partial) {
+// opts.fromTimer: the focus timer itself turns focus mode on or off (§3.4); any other change of
+// focusMode is the user's own, and then the timer leaves focus mode alone at its end.
+function setSettings(partial, opts) {
   const patch = {};
   if (partial && typeof partial === 'object') {
     for (const [key, value] of Object.entries(partial)) {
@@ -1800,6 +1820,8 @@ function setSettings(partial) {
   }
   if (Object.keys(patch).length) {
     ctx.config.set(patch);
+    // timer: a manual focus toggle (either way) cancels the timer's restore.
+    if ('focusMode' in patch && !(opts && opts.fromTimer === true) && ctx.timer) ctx.timer.setFocusRestore(null);
     if ('launchAtLogin' in patch) applyLoginItem(patch.launchAtLogin);
     if ('shortcut' in patch) registerShortcut();
     if ('language' in patch || 'focusMode' in patch) updateTray();
@@ -1867,6 +1889,80 @@ function registerIpc() {
   handleIsland('vortex:statusline-connect', (allowNew) => connectStatusline(allowNew === true));
   handleIsland('vortex:statusline-disconnect', () => disconnectStatusline());
   handleIsland('vortex:usage-refresh', () => usageRefresh());
+  registerIpcTimer();
+}
+
+// ---------- timer: the focus timer ----------
+
+function registerIpcTimer() {
+  handleIsland('vortex:timer-start', (ms) => {
+    if (!Number.isInteger(ms) || ms < 5000 || ms > MAX_MS) return INVALID;
+    if (!ctx.timer) return { error: 'unavailable' };
+    if (ctx.timer.getState().status !== 'running') {
+      onTimerStart();
+      ctx.timer.start(ms);
+    }
+    return afterChange(ctx.timer.getState());
+  });
+  handleIsland('vortex:timer-pause', () => {
+    if (!ctx.timer) return { error: 'unavailable' };
+    ctx.timer.pause();
+    return afterChange(ctx.timer.getState());
+  });
+  handleIsland('vortex:timer-resume', () => {
+    if (!ctx.timer) return { error: 'unavailable' };
+    ctx.timer.resume();
+    return afterChange(ctx.timer.getState());
+  });
+  handleIsland('vortex:timer-reset', () => {
+    if (!ctx.timer) return { error: 'unavailable' };
+    ctx.timer.reset();
+    restoreTimerFocus();
+    return afterChange(ctx.timer.getState());
+  });
+  handleIsland('vortex:timer-ack', () => {
+    if (!ctx.timer) return { error: 'unavailable' };
+    ctx.timer.ack();
+    return afterChange(ctx.timer.getState());
+  });
+}
+
+// timer: "Turn on focus mode while the timer runs": main turns it on and remembers to turn it off
+// again at the end (focusRestore false); when focus mode was already on there is nothing to restore.
+function onTimerStart() {
+  const cfg = ctx.config.get();
+  if (cfg.timerFocus === true && cfg.focusMode !== true) {
+    setSettings({ focusMode: true }, { fromTimer: true });
+    ctx.timer.setFocusRestore(false);
+  } else {
+    ctx.timer.setFocusRestore(null);
+  }
+}
+
+// timer: undo the timer's own focus mode (never one the user switched by hand meanwhile).
+function restoreTimerFocus() {
+  if (!ctx.timer) return;
+  if (ctx.timer.getState().focusRestore === false && ctx.config.get().focusMode === true) {
+    setSettings({ focusMode: false }, { fromTimer: true });
+  }
+  ctx.timer.setFocusRestore(null);
+}
+
+// timer: the end. It always gets through, focus mode or not (like a permission request): the
+// renderer rings the alarm and main shows a Windows toast. A late end (it passed while Vortex was
+// closed or asleep) is quiet in the renderer, and gets a toast only when it is at most 10 minutes old.
+const TIMER_LATE_TOAST_MS = 10 * 60 * 1000;
+function onTimerFinish({ durationMs, late, toast = true } = {}) {
+  const finishedAt = ctx.timer ? ctx.timer.getState().finishedAt : null;
+  const sig = { type: 'timer', phase: 'finished', durationMs, late: late === true, finishedAt };
+  // At start the end may fire before the island page is listening: wait for its ready signal.
+  ctx.ready.then(() => signalRenderer(sig));
+  restoreTimerFocus();
+  if (SMOKE || !toast) return;
+  if (late === true && !(Number.isFinite(finishedAt) && Date.now() - finishedAt <= TIMER_LATE_TOAST_MS)) return;
+  const cfg = ctx.config.get();
+  if (!cfg.notifications || !Notification.isSupported()) return;
+  showToast(t('notify.timerTitle'), t('notify.timerBody', { duration: durationText(durationMs) }));
 }
 
 // ---------- IPC v0.2 ----------
@@ -2252,6 +2348,8 @@ async function start() {
   }
   startLimits();
   startSummary();
+  // timer: resumes a running countdown from userData/timer.json (smoke keeps it in memory only).
+  ctx.timer = createTimer({ dir: SMOKE ? null : app.getPath('userData'), onChange: scheduleBroadcast, onFinish: onTimerFinish });
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2305,6 +2403,7 @@ function shutdown() {
     if (ctx.usage) ctx.usage.flush();
     if (ctx.history) ctx.history.flush();
     if (ctx.alertSaver) ctx.alertSaver.flush();
+    if (ctx.timer) ctx.timer.flush(); // timer:
     if (ctx.summary) {
       ctx.summary.tick();
       ctx.summary.flush();
@@ -2362,7 +2461,7 @@ if (!app.requestSingleInstanceLock()) {
 // ---------- Smoke / screenshot mode ----------
 
 const SMOKE_LANGS = ['en', 'tr'];
-const SMOKE_TIMEOUT_MS = 180 * 1000;
+const SMOKE_TIMEOUT_MS = 300 * 1000; // the full run takes about 2.5 min; each feature step adds scenes
 const SETTLE_MS = 400;
 let smokeFailed = false;
 
@@ -3422,6 +3521,9 @@ const LIMITS_SCENE = {
 // Fake numbers only; the warning reaches the renderer the way main delivers a real one.
 // Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
 // renewed card with a happy Lumo after a renewal signal.
+// tabs: the number of tabs in the dock (7 with the timer; 8 with the clipboard, 9 with notes).
+const EXPECTED_TABS = 7;
+
 async function smokeLimitsUi(lang, written) {
   await resetPipeline();
   ctx.fake = smokeBaseline(lang);
@@ -3430,7 +3532,7 @@ async function smokeLimitsUi(lang, written) {
   await smokeTestHook('setNow', SMOKE_NOW);
   await smokeTestHook('clearPeek');
 
-  // The dock must hold all six tabs in the Classic size.
+  // The dock must hold every tab in the Compact size (internal id 'classic').
   await setView('expanded');
   await smokeTab('usage');
   const dock = await testHook(`(() => {
@@ -3444,7 +3546,9 @@ async function smokeLimitsUi(lang, written) {
   })()`);
   console.log(`[vortex-smoke] dock (${lang}): ${dock}`);
   const d = JSON.parse(dock);
-  if (d.tabs !== 6 || d.cut || d.overflow || d.overlap || d.size !== 'classic') throw new Error(`the Classic dock does not fit six tabs: ${dock}`);
+  if (d.tabs !== EXPECTED_TABS || d.cut || d.overflow || d.overlap || d.size !== 'classic') {
+    throw new Error(`the Compact dock does not fit ${EXPECTED_TABS} tabs: ${dock}`);
+  }
   await capture('usage-limits', lang, written);
   // theme: the Limits page in Vivid too.
   await captureVivid('vivid-limits', lang, written);
@@ -3872,6 +3976,171 @@ async function smokeStrip(lang, written) {
   await setView('compact');
 }
 
+// timer: the focus timer tab (idle, both sizes), the countdown on the pill (alone and after a working
+// agent's line), the "Time's up" card, the quiet late end, then the real store and controls driven
+// through the DOM (presets, Start / Pause / Resume / Reset) and the focus-mode follow rule (not pictured).
+async function smokeTimer(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  delete ctx.fake.timer;
+  // A fresh in-memory store per language, so the tab starts at the default 0:25 again.
+  ctx.timer = createTimer({ dir: null, onChange: scheduleBroadcast, onFinish: onTimerFinish });
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  const getTimer = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getTimer())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+  const getMode = () => testHook('window.__vortexTest.getMode()');
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  // A control enables once the renderer has the new state (main broadcasts 30 ms after a change).
+  const press = (selector) => waitFor(`click ${selector}`, () => click(selector));
+
+  // 1. The tab, idle: the wheel at 0:25 and no end time yet.
+  await setView('expanded');
+  await smokeTab('focus');
+  sendStateNow();
+  await delay(120);
+  const idle = await getTimer();
+  const dash = '—';
+  if (idle.status !== 'idle' || idle.wheel !== 25 || !idle.end.endsWith(dash)) throw new Error(`timer-tab: not idle at 0:25 with no end: ${JSON.stringify(idle)}`);
+  const layout = await testHook(`(() => {
+    const box = document.getElementById('timerBox').getBoundingClientRect();
+    const view = document.getElementById('viewFocus').getBoundingClientRect();
+    const parts = ['timerReset', 'timerWheel', 'timerStart', 'timerPresets', 'timerEnd'].map((id) => document.getElementById(id).getBoundingClientRect());
+    const out = parts.filter((r) => r.width < 4 || r.left < view.left - 1 || r.right > view.right + 1 || r.bottom > view.bottom + 1).length;
+    const chips = [...document.querySelectorAll('#timerPresets .pchip')];
+    const cut = chips.filter((c) => c.scrollWidth > c.clientWidth + 1).length;
+    const end = parts[4];
+    const lastChip = chips.length ? chips[chips.length - 1].getBoundingClientRect() : null;
+    return JSON.stringify({ chips: chips.length, out, cut, overlap: Boolean(lastChip && lastChip.right > end.left - 2), boxH: Math.round(box.height) });
+  })()`);
+  const lay = JSON.parse(layout);
+  console.log(`[vortex-smoke] timer layout (${lang}): ${layout}`);
+  if (lay.chips !== 4 || lay.out || lay.cut || lay.overlap) throw new Error(`timer-tab: the layout does not fit: ${layout}`);
+  await captureSizes('timer-tab', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await captureVivid('extra-timer-tab-vivid', lang, []);
+    await captureCalm('extra-timer-tab-calm', lang, []);
+  }
+
+  // 2. The countdown on the closed pill, 17:42 left of 25 minutes.
+  await setView('compact');
+  ctx.fake = smokeBaseline(lang);
+  const left = 17 * 60000 + 42000;
+  ctx.fake.timer = { status: 'running', durationMs: 1500000, endAt: SMOKE_NOW + left, remainingMs: left, presets: [5, 15, 25, 50], finishedAt: null, focusRestore: null };
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await delay(120);
+  const pill = await getTimer();
+  if (pill.clock !== '17:42' || pill.attr !== 'running' || (await getMode()) !== 'idle') throw new Error(`timer-pill: the countdown is not on the idle pill: ${JSON.stringify(pill)}`);
+  await capture('timer-pill', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) await captureVivid('extra-timer-pill-vivid', lang, []);
+
+  // 3. A working agent takes the pill; the time left stays at the end of its line.
+  const sid = `smoke-timer-${lang}`;
+  const cwd = 'C:\\dev\\vortex-demo';
+  feed({ hook_event_name: 'SessionStart', session_id: sid, cwd, source: 'startup', model: 'claude-opus-5-5' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd, prompt: SCENE[lang].promptA });
+  const editInput = { file_path: `${cwd}\\src\\settings.js`, old_string: 'theme', new_string: 'theme, darkMode' };
+  feed({ hook_event_name: 'PreToolUse', session_id: sid, cwd, tool_name: 'Edit', tool_input: editInput, tool_use_id: 't1' });
+  sendStateNow();
+  await delay(150);
+  const working = await getTimer();
+  const workingMode = await getMode();
+  if (workingMode !== 'claude' || !working.sub.endsWith('17:42') || working.attr !== 'running') {
+    throw new Error(`timer-pill-working: the countdown left the agent line: ${JSON.stringify({ workingMode, ...working })}`);
+  }
+  await capture('timer-pill-working', lang, written);
+  feed({ hook_event_name: 'SessionEnd', session_id: sid });
+
+  // 4. The end: "Time's up" with a happy Lumo and the timer colour on the strip; then the late end.
+  delete ctx.fake.timer;
+  sendStateNow();
+  await delay(120);
+  signalRenderer({ type: 'timer', phase: 'finished', durationMs: 1500000, late: false });
+  await delay(150);
+  const done = await getTimer();
+  const doneMode = await getMode();
+  const doneStrip = await testHook('window.__vortexTest.getStrip()');
+  if (doneMode !== 'status' || doneStrip !== 'accent' || !/\blumo--happy\b/.test(done.lumo) || !done.alarm) {
+    throw new Error(`timer-finished: ${JSON.stringify({ doneMode, doneStrip, ...done })}`);
+  }
+  await capture('timer-finished', lang, written);
+  await smokeTestHook('clearLimit');
+  signalRenderer({ type: 'timer', phase: 'finished', durationMs: 1500000, late: true, finishedAt: SMOKE_NOW - 20 * 60000 });
+  await delay(150);
+  const late = await getTimer();
+  const lateMode = await getMode();
+  if (lateMode !== 'status' || /\blumo--happy\b/.test(late.lumo) || late.celebrating || late.alarm) {
+    throw new Error(`timer late end is not quiet: ${JSON.stringify({ lateMode, ...late })}`);
+  }
+  await smokeTestHook('clearLimit');
+  await smokeTestHook('setStrip', 'idle');
+
+  // The real store, not pictured: a 5 s start, then the controls through the DOM.
+  delete ctx.fake.timer;
+  if (typeof ctx.timer.check !== 'function') throw new Error('the timer store has no check()');
+  ctx.timer.start(5000);
+  await waitFor('timer running', () => buildState().timer.status === 'running');
+  ctx.timer.reset();
+  sendStateNow();
+  await setView('expanded');
+  await smokeTab('focus');
+  await delay(120);
+  // Main and the renderer both at a status, so the next click hits the right label.
+  const settled = (status) => waitFor(`timer ${status}`, async () => ctx.timer.getState().status === status && (await getTimer()).status === status);
+  await press('#timerPresets .pchip[data-preset="5"]');
+  await waitFor('wheel at 0:05', async () => (await getTimer()).wheel === 5);
+  await press('#timerStart');
+  await settled('running');
+  if (ctx.timer.getState().durationMs !== 5 * 60000) throw new Error(`the 5 min preset started ${ctx.timer.getState().durationMs} ms`);
+  await smokeTestHook('setNow', null); // the live countdown follows the real clock from here
+  await delay(150);
+  const running = await getTimer();
+  if (running.start !== t('timer.pause') || !/\d\d:\d\d$/.test(running.end)) throw new Error(`the running tab: ${JSON.stringify(running)}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-timer-running', lang, []);
+  await press('#timerStart');
+  await settled('paused');
+  if ((await getTimer()).start !== t('timer.resume')) throw new Error('the paused tab does not offer Resume');
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-timer-paused', lang, []);
+  await press('#timerStart');
+  await settled('running');
+  await press('#timerReset');
+  await settled('idle');
+
+  // Focus mode follows the timer when "Turn on focus mode while the timer runs" is on ...
+  setSettings({ timerFocus: true, focusMode: false });
+  sendStateNow();
+  await delay(120);
+  await press('#timerStart');
+  await settled('running');
+  if (ctx.config.get().focusMode !== true || ctx.timer.getState().focusRestore !== false) throw new Error('the timer did not turn focus mode on');
+  await press('#timerReset');
+  await settled('idle');
+  if (ctx.config.get().focusMode !== false) throw new Error('the timer did not turn its focus mode off again');
+  // ... and a manual toggle meanwhile cancels the restore.
+  await press('#timerStart');
+  await settled('running');
+  if (ctx.config.get().focusMode !== true) throw new Error('the timer did not turn focus mode on (second run)');
+  setSettings({ focusMode: false });
+  setSettings({ focusMode: true });
+  await press('#timerReset');
+  await settled('idle');
+  if (ctx.config.get().focusMode !== true) throw new Error('the timer turned off focus mode the user had switched on by hand');
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await setView('settings');
+    await smokeScrollSettings('timerFocus');
+    await capture('extra-settings-timer-focus', lang, []);
+  }
+  setSettings({ timerFocus: false, focusMode: false });
+  await smokeTestHook('setNow', SMOKE_NOW);
+  console.log(`[vortex-smoke] timer (${lang}): tab, pill, agent line, end and late end shown; presets, Start / Pause / Resume / Reset and focus follow ok`);
+  delete ctx.fake.timer;
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -3895,6 +4164,7 @@ async function runSmoke() {
     await smokeFocusKeys(lang, written);
     await smokePace(lang, written);
     await smokeStrip(lang, written);
+    await smokeTimer(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -3904,8 +4174,9 @@ async function runSmoke() {
   // the 2 renewal scenes (the countdown pill and the renewed card), the 1 launch summary scene,
   // the 5 non-default theme scenes (the Vivid pill, Home, Limits and Settings, and the Rose accent) and
   // the 4 strip scenes (the blue line after a PC notification, the dashed red line in focus mode,
-  // green and red in Vivid).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4) * SMOKE_LANGS.length;
+  // green and red in Vivid) and the 5 timer scenes (the idle tab, also in Large, the countdown on
+  // the pill, after a working agent's line, and the "Time's up" card).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

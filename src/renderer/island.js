@@ -51,11 +51,21 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
   const CELEBRATE_MS = 1600; // celebrate: how long the island carries is-celebrating (Lumo's hop)
+  const STATUS_FLASH_MS = 4000; // a status flash on the pill (timer late end; screenshot and phone later)
+  // timer: the focus timer (normalizeState runs before the timer section, so these live up here)
+  const TIMER_STATUSES = ['idle', 'running', 'paused', 'finished'];
+  const TIMER_PRESETS = [5, 15, 25, 50];
+  const TIMER_DEFAULT_MS = 25 * 60000;
+  const TIMER_FLASH_MS = 12000; // the "Time's up" card holds the pill while the alarm rings
+  const ALARM_GAP_MS = 4000;
+  const ALARM_MAX = 3;
+  const TIMER_MAX_MIN = 12 * 60 + 59; // 12:59, the store's MAX_MS
+  const TIMER_WHEEL_PX = 40; // wheel pixels per step on the picker columns
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
     home: ['head.homeA', 'head.homeB'],
@@ -63,6 +73,7 @@
     notifications: ['head.notificationsA', 'head.notificationsB'],
     claude: ['head.claudeA', 'head.claudeB'],
     usage: ['head.usageA', 'head.usageB'],
+    focus: ['head.focusA', 'head.focusB'], // timer:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
   };
@@ -142,6 +153,18 @@
     btnSlAdd: $('btnSlAdd'),
     slError: $('slError'),
     btnSl: $('btnSl'),
+    // timer
+    viewFocus: $('viewFocus'),
+    timerBox: $('timerBox'),
+    timerWheel: $('timerWheel'),
+    timerHours: $('timerHours'),
+    timerMinutes: $('timerMinutes'),
+    timerSecs: $('timerSecs'),
+    timerReset: $('timerReset'),
+    timerStart: $('timerStart'),
+    timerPresets: $('timerPresets'),
+    timerEnd: $('timerEnd'),
+    tabFocus: $('tabFocus'),
     drawerTitle: $('drawerTitle'),
     drawerList: $('drawerList'),
     drawerCount: $('drawerCount'),
@@ -284,6 +307,7 @@
     notifications: dom.viewNotifications,
     claude: dom.viewMain,
     usage: dom.viewUsage,
+    focus: dom.viewFocus, // timer:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
@@ -395,6 +419,18 @@
   let usagePulse = null; // {key, until}: the Limits page row of the latest warning
   let launchCard = null; // launch: {sig, until}: the start-up usage card on the pill
   let usageRefreshBusy = false;
+  // status flash: { kind, title, sub, mood, until } on the pill in 'status' mode (timer end and later
+  // the screenshot and the phone upload); armLimitTimer clears it.
+  let statusFlash = null;
+  // timer: the picker's value (set by the user, or from the store's duration when that changes), the
+  // wheel accumulators per column, the alarm and the 1 s pill tick while the countdown is on the pill
+  const wheel = { h: 0, m: 25 };
+  const timerWheelAcc = { h: 0, m: 0 };
+  let wheelFromMs = null; // the store duration the wheel was last set from
+  const alarm = { count: 0, timer: null, active: false };
+  let alarmAckAt = 0; // a click that silenced the alarm: a double-click right after opens the timer tab
+  let pillTickTimer = null;
+  let presetSig = '';
   let slBusy = false; // the status-line tap is being connected or disconnected
   let slOffer = false; // install refused because there is no status line yet: offer to add one
   let slNotCommand = false; // install refused because the status line is not a command
@@ -478,7 +514,8 @@
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
       // renew
       limitRenewDays: [2, 1], limitRenewHourAlert: false,
-      launchSummary: true // launch:
+      launchSummary: true, // launch:
+      timerFocus: false // timer:
     }, src.settings || {});
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
     if (!validRenewDays(settings.limitRenewDays)) settings.limitRenewDays = [2, 1];
@@ -503,7 +540,30 @@
       ytmusic: { status: YTM_STATUSES.includes(src.ytmusic && src.ytmusic.status) ? src.ytmusic.status : 'unknown' },
       spotify: normSpotify(src.spotify),
       drawer: normDrawer(src.drawer),
-      limits: normLimits(src.limits, settings)
+      limits: normLimits(src.limits, settings),
+      timer: normTimer(src.timer) // timer:
+    };
+  }
+
+  // timer: the store's state (§1.2) with every field checked; a running entry without an end is idle.
+  function normTimer(x) {
+    const s = isObj(x) ? x : {};
+    const fin = (v) => (Number.isFinite(v) ? v : null);
+    const durationMs = Number.isFinite(s.durationMs) && s.durationMs > 0 ? s.durationMs : TIMER_DEFAULT_MS;
+    const endAt = fin(s.endAt);
+    let status = TIMER_STATUSES.includes(s.status) ? s.status : 'idle';
+    if (status === 'running' && endAt === null) status = 'idle';
+    const presets = Array.isArray(s.presets) && s.presets.length >= 1 && s.presets.length <= 6 &&
+      s.presets.every((n) => Number.isInteger(n) && n >= 1 && n <= TIMER_MAX_MIN) ? s.presets.slice() : TIMER_PRESETS.slice();
+    return {
+      available: isObj(x),
+      status,
+      durationMs,
+      endAt,
+      remainingMs: Math.max(0, Number.isFinite(s.remainingMs) ? s.remainingMs : durationMs),
+      presets,
+      finishedAt: fin(s.finishedAt),
+      focusRestore: typeof s.focusRestore === 'boolean' ? s.focusRestore : null
     };
   }
 
@@ -1556,12 +1616,13 @@
     if (expanded) renderPanel();
     syncKeysLive();
     scheduleDoneExpiry();
+    syncPillTick(); // timer: the countdown on the closed pill moves every second
   }
 
-  // Pill priority: permission > agent waiting > user volume OSD > limit warning > agent working >
-  // notification peek > volume OSD > done/error flash > music > idle. A volume change the user makes
-  // with the wheel on the pill shows above a working agent (but never above a permission), so the
-  // wheel always has feedback.
+  // Pill priority: permission > agent waiting > user volume OSD > limit warning > status flash
+  // (timer end) > launch card > agent working > notification peek > volume OSD > done/error flash >
+  // running timer > music > idle. A volume change the user makes with the wheel on the pill shows
+  // above a working agent (but never above a permission), so the wheel always has feedback.
   function computeMode(tone) {
     if (testForcedMode) return testForcedMode;
     const now = Date.now();
@@ -1569,20 +1630,25 @@
     const osd = state.volume.available && now < osdUntil;
     if (osd && osdUser) return 'osd';
     if (limitFlash && now < limitFlash.until) return 'limit';
+    if (statusFlash && now < statusFlash.until) return 'status';
     if (launchCard && now < launchCard.until) return 'summary'; // launch:
     if (tone === 'working') return 'claude';
     if (peekCurrent) return 'peek';
     if (osd) return 'osd';
     if (tone === 'done' || tone === 'error') return 'claude';
+    if (timerActive()) return 'idle'; // timer: the countdown outranks the music
     if (musicVisible(now)) return 'music';
     return 'idle';
   }
 
   function renderPill(top, tone, mode) {
     dom.pillBadge.hidden = true;
+    renderTimerRing(); // timer: data-timer and the ring's progress, in every pill mode
+    if (mode !== 'claude') dom.pillSub.classList.remove('has-timer'); // timer: only the agent line carries it
     let label = '';
     if (mode === 'claude') label = renderClaudePill(top, tone);
     else if (mode === 'limit') label = renderLimitPill();
+    else if (mode === 'status') label = renderStatusPill();
     else if (mode === 'summary') label = renderSummaryPill();
     else if (mode === 'music') label = renderMusicPill();
     else if (mode === 'osd') label = renderOsdPill();
@@ -1639,6 +1705,372 @@
     clearTimeout(stripTimer);
     stripTimer = null;
     renderStrip();
+  }
+
+  // ---------- timer: the focus timer (tab, countdown on the pill, alarm) ----------
+
+  // timer: running or paused (the countdown owns the clock's place on the pill).
+  function timerActive() {
+    const s = state.timer.status;
+    return s === 'running' || s === 'paused';
+  }
+
+  // timer: the time left, live while running (judged by the pill clock, which smoke pins), never < 0.
+  function timerRemaining() {
+    const tm = state.timer;
+    if (tm.status === 'running' && tm.endAt != null) return Math.max(0, tm.endAt - clockNow().getTime());
+    return Math.max(0, tm.remainingMs);
+  }
+
+  // timer: "17:42", or "1:05:09" from one hour; a running second counts as a whole one, so the
+  // display starts at the full duration and shows 00:01 until the very end.
+  function timerText(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const two = (n) => String(n).padStart(2, '0');
+    return h ? h + ':' + two(m) + ':' + two(s) : two(m) + ':' + two(s);
+  }
+
+  // timer: data-timer (running / paused) and the progress the ring around Lumo shows, set in every
+  // pill mode so the ring stays in claude mode too.
+  function renderTimerRing() {
+    if (!timerActive()) {
+      delete dom.island.dataset.timer;
+      dom.island.style.removeProperty('--timer-pct');
+      return;
+    }
+    const tm = state.timer;
+    dom.island.dataset.timer = tm.status;
+    const progress = tm.durationMs > 0 ? clamp(1 - timerRemaining() / tm.durationMs, 0, 1) : 0;
+    dom.island.style.setProperty('--timer-pct', progress.toFixed(2));
+  }
+
+  // timer: the idle layout while the timer runs: Lumo with its ring, the time left in the clock's
+  // place, no date or weather (the focus glyph and the limit badge stay).
+  function renderTimerPill() {
+    const time = timerText(timerRemaining());
+    setText(dom.pillClock, time);
+    dom.pillDate.hidden = true;
+    dom.pillWeather.hidden = true;
+    const focus = state.settings.focusMode === true;
+    dom.pillFocus.hidden = !focus;
+    const hasError = state.sessions.some((s) => s.status === 'error');
+    lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
+    const label = t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time });
+    return [label, focus ? t('focus.pill') : ''].filter(Boolean).join(' · ');
+  }
+
+  // timer: the agent line with the time left after it. The activity is ellipsized, never the time.
+  function setPillSub(sub, countdown) {
+    dom.pillSub.classList.toggle('has-timer', Boolean(countdown));
+    if (!countdown) {
+      setText(dom.pillSub, sub);
+      return;
+    }
+    const tail = (sub ? ' · ' : '') + countdown;
+    const text = dom.pillSub.querySelector('.pill__sub-text');
+    const timer = dom.pillSub.querySelector('.pill__timer');
+    if (text && timer && text.textContent === sub && dom.pillSub.childElementCount === 2) {
+      setText(timer, tail);
+      return;
+    }
+    dom.pillSub.textContent = '';
+    dom.pillSub.appendChild(make('span', 'pill__sub-text', sub));
+    dom.pillSub.appendChild(make('span', 'pill__timer', tail));
+  }
+
+  // status flash: a short card on the pill (title + sub line) with Lumo in the flash's mood.
+  function renderStatusPill() {
+    const f = statusFlash;
+    if (!f) return renderIdlePill();
+    setText(dom.pillTitle, f.title);
+    setText(dom.pillSub, f.sub);
+    lumos.pill.setMood(f.mood === 'idle' ? restMood('idle') : f.mood);
+    return [f.title, f.sub].filter(Boolean).join(' — ');
+  }
+
+  // timer: the closed pill needs a 1 s tick while the countdown runs on it (the panel has its own).
+  function syncPillTick() {
+    const want = !expanded && state.timer.status === 'running';
+    if (want && !pillTickTimer) {
+      pillTickTimer = setInterval(() => {
+        if (!expanded) render();
+      }, 1000);
+    } else if (!want && pillTickTimer) {
+      clearInterval(pillTickTimer);
+      pillTickTimer = null;
+    }
+  }
+
+  // timer: the picker's value in minutes, and setting it with hours 0..12, minutes 0..59.
+  function wheelMinutes() {
+    return wheel.h * 60 + wheel.m;
+  }
+
+  function setWheelMinutes(total) {
+    const v = clamp(Math.round(total), 0, TIMER_MAX_MIN);
+    wheel.h = Math.floor(v / 60);
+    wheel.m = v % 60;
+  }
+
+  // timer: the store's duration changed (first state, a new start, another window): the wheel shows it.
+  function syncWheelFromStore() {
+    const ms = state.timer.durationMs;
+    if (ms === wheelFromMs) return;
+    wheelFromMs = ms;
+    setWheelMinutes(Math.round(ms / 60000));
+  }
+
+  // timer: one step on a column. Minutes wrap and carry into the hours (0:59 + 1 = 1:00); the whole
+  // value stays within 0:00..12:59. Locked while the timer runs or is paused.
+  function stepWheel(unit, delta) {
+    if (timerActive() || !delta) return;
+    syncWheelFromStore();
+    if (unit === 'h') wheel.h = clamp(wheel.h + delta, 0, 12);
+    else setWheelMinutes(wheelMinutes() + delta);
+    renderTimerTab();
+  }
+
+  // timer: the mouse wheel on a column, in pixels (lines and pages converted like the volume wheel),
+  // one step per 40 px; a flick steps several times, a change of direction starts over.
+  function onWheelColumn(e) {
+    e.preventDefault();
+    const unit = e.currentTarget.dataset.unit;
+    if (timerActive()) return;
+    const px = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 400 : 1;
+    const dy = e.deltaY * px;
+    if (!dy) return;
+    if (timerWheelAcc[unit] && Math.sign(timerWheelAcc[unit]) !== Math.sign(dy)) timerWheelAcc[unit] = 0;
+    timerWheelAcc[unit] += dy;
+    let steps = 0;
+    while (Math.abs(timerWheelAcc[unit]) >= TIMER_WHEEL_PX) {
+      const s = timerWheelAcc[unit] < 0 ? 1 : -1; // scrolling up raises the value
+      steps += s;
+      timerWheelAcc[unit] += s * TIMER_WHEEL_PX;
+    }
+    if (steps) stepWheel(unit, steps);
+  }
+
+  function onWheelKey(e) {
+    const unit = e.currentTarget.dataset.unit;
+    if (timerActive()) return;
+    let delta = 0;
+    if (e.key === 'ArrowUp') delta = 1;
+    else if (e.key === 'ArrowDown') delta = -1;
+    else if (e.key === 'Home') delta = unit === 'h' ? -wheel.h : -wheel.m;
+    else if (e.key === 'End') delta = unit === 'h' ? 12 - wheel.h : 59 - wheel.m;
+    else return;
+    e.preventDefault();
+    if (unit === 'm' && (e.key === 'Home' || e.key === 'End')) {
+      // Home / End set the minutes alone (no carry into the hours).
+      wheel.m = e.key === 'Home' ? 0 : 59;
+      renderTimerTab();
+      return;
+    }
+    stepWheel(unit, delta);
+  }
+
+  // timer: one picker column. Above the value sits what one step up gives, below what one step down
+  // gives (blank at the ends); while the timer runs the column shows the time left instead.
+  function writeWheelColumn(col, unit, value, live) {
+    const two = (n) => String(n).padStart(2, '0');
+    let up = '';
+    let down = '';
+    if (!live) {
+      if (unit === 'h') {
+        up = value < 12 ? two(value + 1) : '';
+        down = value > 0 ? two(value - 1) : '';
+      } else {
+        const total = wheelMinutes();
+        up = total < TIMER_MAX_MIN ? two((value + 1) % 60) : '';
+        down = total > 0 ? two((value + 59) % 60) : '';
+      }
+    }
+    setText(col.querySelector('.wheel__cur'), two(value));
+    setText(col.querySelector('.wheel__prev'), up);
+    setText(col.querySelector('.wheel__next'), down);
+    col.setAttribute('aria-valuenow', String(value));
+    col.setAttribute('aria-disabled', String(live));
+    col.tabIndex = live ? -1 : 0;
+    const name = t(unit === 'h' ? 'timer.hours' : 'timer.minutes');
+    const upBtn = col.querySelector('.wheel__arrow--up');
+    const downBtn = col.querySelector('.wheel__arrow--down');
+    upBtn.disabled = live || !up;
+    downBtn.disabled = live || !down;
+    const upLabel = t('timer.up', { label: name });
+    const downLabel = t('timer.down', { label: name });
+    if (upBtn.getAttribute('aria-label') !== upLabel) {
+      upBtn.setAttribute('aria-label', upLabel);
+      upBtn.title = upLabel;
+    }
+    if (downBtn.getAttribute('aria-label') !== downLabel) {
+      downBtn.setAttribute('aria-label', downLabel);
+      downBtn.title = downLabel;
+    }
+  }
+
+  // timer: the preset chips (built once per language / preset list), pressed when they match the wheel.
+  function renderTimerPresets(locked) {
+    const presets = state.timer.presets;
+    const sig = lang + '|' + presets.join(',');
+    if (sig !== presetSig) {
+      presetSig = sig;
+      clear(dom.timerPresets);
+      for (const n of presets) {
+        const b = make('button', 'pchip', t('timer.preset', { n }));
+        b.type = 'button';
+        b.dataset.preset = String(n);
+        dom.timerPresets.appendChild(b);
+      }
+    }
+    const total = wheelMinutes();
+    for (const b of dom.timerPresets.querySelectorAll('[data-preset]')) {
+      b.setAttribute('aria-pressed', String(!locked && Number(b.dataset.preset) === total));
+      b.disabled = locked;
+    }
+  }
+
+  // timer: the whole tab. Called by renderPanel and the panel's 1 s tick.
+  function renderTimerTab() {
+    const tm = state.timer;
+    syncWheelFromStore();
+    const live = timerActive();
+    dom.timerWheel.classList.toggle('is-locked', live);
+    dom.timerWheel.classList.toggle('is-live', live);
+    dom.timerWheel.classList.toggle('is-paused', tm.status === 'paused');
+    let hours = wheel.h;
+    let minutes = wheel.m;
+    let secs = null;
+    if (live) {
+      const left = Math.max(0, Math.ceil(timerRemaining() / 1000));
+      hours = Math.floor(left / 3600);
+      minutes = Math.floor((left % 3600) / 60);
+      secs = left % 60;
+    }
+    writeWheelColumn(dom.timerHours, 'h', hours, live);
+    writeWheelColumn(dom.timerMinutes, 'm', minutes, live);
+    dom.timerSecs.hidden = secs === null;
+    if (secs !== null) setText(dom.timerSecs, String(secs).padStart(2, '0'));
+    setText(dom.timerStart, t(tm.status === 'running' ? 'timer.pause' : tm.status === 'paused' ? 'timer.resume' : 'timer.start'));
+    dom.timerStart.disabled = !live && wheelMinutes() === 0;
+    dom.timerReset.disabled = tm.status === 'idle';
+    renderTimerPresets(live);
+    let end;
+    if (tm.status === 'finished' && tm.finishedAt != null) end = t('timer.finishedAt', { time: hhmm(new Date(tm.finishedAt)) });
+    else if (tm.status === 'running' && tm.endAt != null) end = t('timer.end', { time: hhmm(new Date(tm.endAt)) });
+    else if (tm.status === 'paused') end = t('timer.end', { time: hhmm(new Date(clockNow().getTime() + tm.remainingMs)) });
+    else end = t('timer.end', { time: '—' });
+    setText(dom.timerEnd, end);
+    dom.timerEnd.classList.toggle('is-finished', tm.status === 'finished');
+  }
+
+  // timer: Start / Pause / Resume, one button.
+  function onTimerStart() {
+    const status = state.timer.status;
+    if (status === 'running') call('timerPause').catch(() => {});
+    else if (status === 'paused') call('timerResume').catch(() => {});
+    else {
+      const ms = wheelMinutes() * 60000;
+      if (!ms) return;
+      stopAlarm();
+      call('timerStart', ms).catch(() => {});
+    }
+  }
+
+  function onTimerReset() {
+    stopAlarm();
+    call('timerReset').catch(() => {});
+  }
+
+  // timer: the alarm rings up to three times, ALARM_GAP_MS apart, until the island is clicked, a key
+  // is pressed or the island opens. The end always sounds, focus mode or not; only the Sound switch
+  // mutes it.
+  function startAlarm() {
+    clearTimeout(alarm.timer);
+    alarm.active = true;
+    alarm.count = 0;
+    ringAlarm();
+  }
+
+  function ringAlarm() {
+    alarm.timer = null;
+    if (!alarm.active || alarm.count >= ALARM_MAX) return;
+    alarm.count += 1;
+    if (state.settings.sound !== false) Sound.play('alarm');
+    if (alarm.count < ALARM_MAX) alarm.timer = setTimeout(ringAlarm, ALARM_GAP_MS);
+  }
+
+  // timer: silences the alarm, tells the store (finished -> idle) once and ends the "Time's up" card
+  // early. Returns false when no alarm was on.
+  function stopAlarm(opts) {
+    const o = opts || {};
+    if (!alarm.active) return false;
+    clearTimeout(alarm.timer);
+    alarm.timer = null;
+    alarm.active = false;
+    alarm.count = 0;
+    alarmAckAt = Date.now();
+    if (o.ack !== false) call('timerAck').catch(() => {});
+    if (statusFlash && statusFlash.kind === 'timer') {
+      statusFlash = null;
+      armLimitTimer();
+    }
+    if (o.render !== false) render();
+    return true;
+  }
+
+  // timer: main reports the end. An end that passed while Vortex was closed or asleep (late) gets a
+  // quiet "Finished at 15:40" card: no alarm, no hop. Otherwise "Time's up" with a happy Lumo, a hop
+  // and the alarm. (The strip turns to the timer colour through stripEventFor, before this.)
+  function onTimerSignal(sig) {
+    if (sig.phase !== 'finished') return;
+    const now = Date.now();
+    const duration = Limits.durationText(t, num(sig.durationMs, state.timer.durationMs), { ceil: true });
+    if (sig.late === true) {
+      const at = Number.isFinite(sig.finishedAt) ? sig.finishedAt : state.timer.finishedAt;
+      statusFlash = {
+        kind: 'timer',
+        title: t('timer.done'),
+        sub: at != null ? t('timer.finishedAt', { time: hhmm(new Date(at)) }) : t('timer.doneSub', { duration }),
+        mood: 'idle',
+        until: now + STATUS_FLASH_MS
+      };
+    } else {
+      statusFlash = { kind: 'timer', title: t('timer.done'), sub: t('timer.doneSub', { duration }), mood: 'happy', until: now + TIMER_FLASH_MS };
+      startCelebration();
+      startAlarm();
+    }
+    armLimitTimer();
+    render();
+  }
+
+  // timer: the tab's controls, the alarm's "any click or key" and the picker input.
+  function bindTimerEvents() {
+    dom.timerStart.addEventListener('click', onTimerStart);
+    dom.timerReset.addEventListener('click', onTimerReset);
+    for (const col of [dom.timerHours, dom.timerMinutes]) {
+      col.addEventListener('wheel', onWheelColumn, { passive: false });
+      col.addEventListener('keydown', onWheelKey);
+      col.addEventListener('click', (e) => {
+        const unit = col.dataset.unit;
+        if (e.target.closest('.wheel__arrow--up, .wheel__prev')) stepWheel(unit, 1);
+        else if (e.target.closest('.wheel__arrow--down, .wheel__next')) stepWheel(unit, -1);
+      });
+    }
+    dom.timerPresets.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-preset]');
+      if (!b || b.disabled || timerActive()) return;
+      setWheelMinutes(Number(b.dataset.preset));
+      renderTimerTab();
+    });
+    const silence = () => {
+      if (alarm.active) stopAlarm();
+    };
+    dom.pill.addEventListener('pointerdown', silence);
+    dom.panel.addEventListener('pointerdown', silence);
+    document.addEventListener('keydown', silence);
   }
 
   // ---------- limits: pill ----------
@@ -1853,11 +2285,13 @@
     clearTimeout(limitTimer);
     limitTimer = null;
     const now = Date.now();
-    const ends = [limitFlash && limitFlash.until, usagePulse && usagePulse.until, launchCard && launchCard.until].filter((v) => v && v > now);
+    const ends = [limitFlash && limitFlash.until, usagePulse && usagePulse.until, launchCard && launchCard.until,
+      statusFlash && statusFlash.until].filter((v) => v && v > now);
     if (ends.length) limitTimer = setTimeout(() => {
       if (limitFlash && Date.now() >= limitFlash.until) limitFlash = null;
       if (usagePulse && Date.now() >= usagePulse.until) usagePulse = null;
       if (launchCard && Date.now() >= launchCard.until) launchCard = null; // launch:
+      if (statusFlash && Date.now() >= statusFlash.until) statusFlash = null;
       render();
       armLimitTimer();
     }, Math.min(...ends) - now + 30);
@@ -1987,7 +2421,10 @@
       sub = pillProject(s);
     }
     setText(dom.pillTitle, title);
-    setText(dom.pillSub, sub);
+    // timer: a long agent run must not hide the countdown, so the time left follows the activity
+    // (never under a permission request or a waiting agent, which need the whole line).
+    const countdown = timerActive() && !state.pending.length && tone !== 'waiting' ? timerText(timerRemaining()) : '';
+    setPillSub(sub, countdown);
 
     const others = Math.max(0, state.sessions.length - 1);
     dom.pillBadge.hidden = others === 0;
@@ -1996,7 +2433,8 @@
       dom.pillBadge.title = others === 1 ? t('pill.moreLabelOne') : t('pill.moreLabel', { n: others });
     }
     lumos.pill.setMood(restMood(LUMO_MOOD[tone]));
-    return [title, sub].filter(Boolean).join(' — ');
+    const timerLabel = countdown ? t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time: countdown }) : '';
+    return [[title, sub].filter(Boolean).join(' — '), timerLabel].filter(Boolean).join(' · ');
   }
 
   function weatherShown() {
@@ -2021,6 +2459,8 @@
   // Clock + date by default; the date is recomputed on every render and a render runs at the
   // start of every minute (scheduleMinuteTick), so it turns over at midnight.
   function renderIdlePill() {
+    // timer: while the timer runs or is paused the time left takes the clock's place.
+    if (timerActive()) return renderTimerPill();
     const now = clockNow();
     const time = hhmm(now);
     setText(dom.pillClock, time);
@@ -2201,6 +2641,7 @@
     else if (panelView === 'notifications') renderNotifications();
     else if (panelView === 'claude') renderClaude();
     else if (panelView === 'usage') renderUsage();
+    else if (panelView === 'focus') renderTimerTab(); // timer:
     else if (panelView === 'drawer') renderDrawer();
   }
 
@@ -4557,6 +4998,11 @@
     if (pillMode === 'music') return 'music';
     if (pillMode === 'peek') return 'notifications';
     if (pillMode === 'limit') return 'usage';
+    // timer: double-clicking the countdown (or the "Time's up" card, which the first click of the
+    // double-click silences) opens the timer tab.
+    if (dom.island.dataset.timer) return 'focus';
+    if (pillMode === 'status' && statusFlash && statusFlash.kind === 'timer') return 'focus';
+    if (Date.now() - alarmAckAt < 1500) return 'focus';
     return lastTab;
   }
 
@@ -4576,6 +5022,11 @@
     if (value) {
       dropPeeks();
       clearStrip(); // strip: opening resets the status line to idle (collapsing sets nothing)
+      // timer: opening the island acknowledges a ringing alarm. The tab is picked first, so the
+      // "Time's up" card still leads to the timer tab.
+      const timerTab = contextTab() === 'focus';
+      stopAlarm({ render: false });
+      if (timerTab && !options.view) options.view = 'focus';
       osdUntil = 0;
       panelArmedAt = performance.now() + ARM_MS;
       panelView = normalizeView(options.view) || contextTab();
@@ -4819,6 +5270,7 @@
   function bindEvents() {
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
+    bindTimerEvents(); // timer:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.
     dom.setNav.addEventListener('click', (e) => {
@@ -5293,6 +5745,11 @@
       onLaunchSignal(sig);
       return;
     }
+    // timer: the end gets through focus mode (sound, card, hop), like a permission request.
+    if (sig.type === 'timer') {
+      onTimerSignal(sig);
+      return;
+    }
     if (sig.type === 'done' && sig.sessionId) {
       doneAt.set(sig.sessionId, Date.now());
       render();
@@ -5527,6 +5984,9 @@
     usagePulse = null;
     stopCelebration();
     launchCard = null;
+    statusFlash = null; // status flash / timer:
+    stopAlarm({ ack: false, render: false });
+    alarmAckAt = 0;
     searchResults = [];
     searchMessage = null;
     searchSource = null;
@@ -5614,7 +6074,7 @@
         applyState(raw);
       },
       forcePill(mode) {
-        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek', 'limit', 'summary'].includes(mode) ? mode : null;
+        testForcedMode = ['claude', 'idle', 'music', 'osd', 'peek', 'limit', 'summary', 'status'].includes(mode) ? mode : null;
         render();
       },
       setClock(value) {
@@ -5671,9 +6131,25 @@
         usagePulse = null;
         stopCelebration();
         launchCard = null; // launch:
+        statusFlash = null; // status flash: the timer card (and its alarm) end too
+        stopAlarm({ ack: false, render: false });
         armLimitTimer();
         render();
       },
+      // timer: what the timer tab and the pill show, for smoke checks.
+      getTimer: () => ({
+        status: state.timer.status,
+        wheel: wheelMinutes(),
+        alarm: alarm.active,
+        flash: statusFlash ? statusFlash.kind : null,
+        start: dom.timerStart.textContent,
+        end: dom.timerEnd.textContent,
+        clock: dom.pillClock.textContent,
+        sub: dom.pillSub.textContent,
+        lumo: (dom.island.querySelector('#pillLumo svg') || { getAttribute: () => '' }).getAttribute('class') || '',
+        celebrating: dom.island.classList.contains('is-celebrating'),
+        attr: dom.island.dataset.timer || null
+      }),
       // Music tab search with canned results (no network): musicSearch(query, results[, source]).
       musicSearch(query, list, source) {
         searchSource = source === 'spotify' ? 'spotify' : 'ytm';
@@ -5711,6 +6187,7 @@
           : which === 'size' ? rowOf('#sizeSeg')
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')
+          : which === 'timerFocus' ? rowOf('[data-setting="timerFocus"]')
           : which === 'claude' ? rowOf('#btnConn')
           : which === 'codex' ? rowOf('#btnCodex')
           : which === 'limits' ? $('setLimits')

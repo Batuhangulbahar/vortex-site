@@ -85,6 +85,13 @@ contextBridge.exposeInMainWorld('vortex', {
   drawerIcon: (id) => ipcRenderer.invoke('vortex:drawer-icon', str(id)),
   drawerStartDrag: (id) => ipcRenderer.send('vortex:drawer-drag', str(id)),
 
+  // timer: the focus timer (main validates the duration: an integer, 5 s .. 12:59)
+  timerStart: (ms) => ipcRenderer.invoke('vortex:timer-start', num(ms)),
+  timerPause: () => ipcRenderer.invoke('vortex:timer-pause'),
+  timerResume: () => ipcRenderer.invoke('vortex:timer-resume'),
+  timerReset: () => ipcRenderer.invoke('vortex:timer-reset'),
+  timerAck: () => ipcRenderer.invoke('vortex:timer-ack'),
+
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
   codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),

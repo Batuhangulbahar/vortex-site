@@ -128,6 +128,7 @@ const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume',
 const DRAWER_BRIDGE = ['drawerAdd', 'drawerRemove', 'drawerClear', 'drawerOpen', 'drawerIcon', 'drawerStartDrag'];
 const CODEX_BRIDGE = ['codexConnect', 'codexDisconnect'];
 const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefresh'];
+const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', 'timerAck'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -169,7 +170,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -275,7 +276,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 32);
+  assert.equal(new Set(invokes).size, 37);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -359,7 +360,7 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
     }
   }
   const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'drawer']);
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer']);
   assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
@@ -433,4 +434,42 @@ test('theme: Classic (formal) is the theme label, Compact the size label, and th
   assert.match(body, /'theme'/);
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /const BOOT_THEME = new URLSearchParams\(location\.search\)\.get\('theme'\)/);
+});
+
+// timer: the focus timer tab, its dock button, the alarm, the late path and the focus-mode restore
+test('timer: the tab markup, the dock order, the alarm, the ring property and the main wiring are in place', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['viewFocus', 'timerBox', 'timerWheel', 'timerHours', 'timerMinutes', 'timerStart', 'timerReset', 'timerPresets', 'timerEnd']) {
+    assert.ok(html.includes(`id="${id}"`), `#${id} exists`);
+  }
+  assert.match(html, /<button id="tabFocus"[^>]*data-tab="focus"[^>]*aria-controls="viewFocus"/);
+  assert.match(html, /id="viewFocus" class="view view--focus" role="tabpanel" aria-labelledby="tabFocus"/);
+  assert.match(html, /data-setting="timerFocus"/);
+  assert.ok(html.indexOf('id="tabUsage"') < html.indexOf('id="tabFocus"') && html.indexOf('id="tabFocus"') < html.indexOf('id="tabDrawer"'), 'Timer sits between Limits and Drawer');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['tab.focus', 'head.focusA', 'head.focusB', 'timer.start', 'timer.pause', 'timer.resume', 'timer.reset', 'timer.done',
+      'timer.end', 'timer.finishedAt', 'timer.pillLabel', 'settings.timerFocus', 'notify.timerTitle', 'notify.timerBody']) {
+      assert.equal(typeof dict[key], 'string', `${lang}.json missing ${key}`);
+      assert.ok(dict[key].trim(), `${lang}.json empty ${key}`);
+    }
+  }
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer'\]/);
+  assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
+  assert.match(js, /sig\.late === true/, 'the late end path');
+  assert.match(js, /if \(timerActive\(\)\) return 'idle';/, 'the running timer outranks the music');
+  const sound = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'sound.js'), 'utf8');
+  assert.match(sound, /\n    alarm\(t\) \{/);
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  assert.match(css, /@property --timer-pct \{/);
+  const title = css.indexOf('/* ===== Focus timer ===== */');
+  assert.ok(title > css.indexOf('/* ===== Status strip ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Focus timer section sits after the strip, before the themes');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const at = main.indexOf('function setSettings(');
+  const body = main.slice(at, main.indexOf('\n}\n', at));
+  assert.match(body, /setFocusRestore\(null\)/, 'a manual focus toggle cancels the timer restore');
+  assert.match(body, /opts\.fromTimer === true/);
+  assert.match(main, /const \{ createTimer, MAX_MS \} = require\('\.\/timer'\)/);
+  assert.match(main, /timerFocus: isBool/);
 });

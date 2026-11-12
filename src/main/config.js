@@ -53,6 +53,8 @@ function defaultConfig() {
     // focus: one switch that silences PC notification peeks and agent done / error sounds and toasts;
     // permission requests and the last limit warning still come through. Replaces doNotDisturb.
     focusMode: false,
+    // timer: turn focus mode on while the focus timer runs (and off again when it ends or is reset)
+    timerFocus: false,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")

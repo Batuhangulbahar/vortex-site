@@ -103,6 +103,14 @@ test('v0.2 defaults are present', () => {
   assert.equal(value.spotifyRefresh, null);
 });
 
+test('timer: timerFocus defaults to false, also for an older file', () => {
+  assert.equal(createConfig(tempDir()).get().timerFocus, false);
+  assert.equal(defaultConfig().timerFocus, false);
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));
+  assert.equal(createConfig(dir).get().timerFocus, false);
+});
+
 test('v0.1 files gain the v0.2 defaults on load', () => {
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));

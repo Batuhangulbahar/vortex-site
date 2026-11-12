@@ -4601,6 +4601,157 @@ html.no-anim .island.is-celebrating .lumo__rig { animation: none !important; }
 .island[data-mode="peek"] .pill__strip, .island.is-expanded .pill__strip { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .pill__strip { transition: none; } }
 
+/* ===== Focus timer ===== */
+/* timer: a registered property, so the ring's progress can animate (a conic-gradient cannot). */
+@property --timer-pct { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+/* status flash: a short card on the pill (title + sub line), like the limit warning without its ring. */
+.island[data-mode="status"] .pill__text { display: flex; }
+
+/* timer: the view stays a flex column (renderPanel puts the permission card first); the inner box
+   is the grid: Reset | wheel | Start, then the presets and the end time across the bottom. */
+.view--focus {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 18px 8px;
+  overflow: hidden;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.view--focus > .section--perm { flex: none; }
+.timer {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  grid-template-rows: 1fr auto;
+  gap: 6px 10px;
+  align-items: center;
+}
+.timer__reset, .timer__start { min-width: 78px; }
+.timer__foot {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.timer__presets { flex-wrap: nowrap; min-width: 0; }
+.timer__end {
+  margin-left: auto;
+  flex: none;
+  color: var(--dim);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.timer__end.is-finished { color: var(--faint); font-weight: 500; }
+
+/* Preset / checkbox chips: real buttons (.chip is a plain label). */
+button.pchip {
+  appearance: none;
+  border: 0;
+  font: inherit;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  background: var(--raised);
+  color: var(--dim);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background 140ms ease, color 140ms ease;
+}
+.pchip:hover { background: var(--hover); color: var(--text); }
+.pchip[aria-pressed="true"], .pchip[aria-checked="true"] { background: color-mix(in srgb, var(--c-accent) 28%, transparent); color: var(--text); }
+.pchip:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.pchip:disabled { opacity: 0.5; cursor: default; }
+.pchip:disabled:hover { background: var(--raised); color: var(--dim); }
+
+/* The wheel picker: hours : minutes, the value one step up above and one step down below. */
+.wheel { display: flex; align-items: center; gap: 6px; justify-content: center; min-width: 0; }
+.wheel__col {
+  position: relative;
+  display: grid;
+  grid-template-rows: 16px 30px 16px;
+  place-items: center;
+  width: 56px;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  cursor: ns-resize;
+  outline: none;
+}
+.wheel__col:focus-visible { box-shadow: 0 0 0 2px var(--c-accent); }
+.wheel__cur { font-size: 26px; font-weight: 650; line-height: 1; color: var(--text); }
+.wheel__prev, .wheel__next { font-size: 13px; line-height: 1; color: var(--faint); opacity: 0.6; cursor: pointer; }
+.wheel__colon { font-size: 24px; font-weight: 600; line-height: 1; color: var(--dim); padding-bottom: 3px; }
+/* The arrows sit over the faded neighbours (absolute, so the column keeps its height) and show on hover. */
+.wheel__col .wheel__arrow {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  height: 16px;
+  width: 40px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.wheel__arrow--up { top: 0; }
+.wheel__arrow--down { bottom: 0; }
+.wheel__col:hover .wheel__arrow:not(:disabled), .wheel__col:focus-visible .wheel__arrow:not(:disabled) { opacity: 1; }
+.wheel__col:hover .wheel__prev, .wheel__col:hover .wheel__next { opacity: 0; }
+.wheel__col .wheel__arrow:disabled { opacity: 0; pointer-events: none; } /* beats .icon-btn:disabled */
+.wheel.is-locked .wheel__col { pointer-events: none; cursor: default; }
+/* While the timer runs the wheel shows the time left (seconds small after the minutes). */
+.wheel.is-live .wheel__prev, .wheel.is-live .wheel__next, .wheel.is-live .wheel__arrow { visibility: hidden; }
+.wheel__secs {
+  align-self: center;
+  margin-left: -2px;
+  padding-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.wheel.is-paused .wheel__col, .wheel.is-paused .wheel__colon, .wheel.is-paused .wheel__secs { opacity: 0.55; }
+
+/* Progress ring around Lumo on the pill while the timer runs or is paused. */
+.island[data-timer] .pill__lumo { position: relative; }
+.island[data-timer] .pill__lumo::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 50%;
+  background: conic-gradient(var(--c-accent) calc(var(--timer-pct) * 360deg), var(--ring-track) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+  transition: --timer-pct 900ms linear;
+  pointer-events: none;
+}
+.island[data-timer="paused"] .pill__lumo::after { opacity: 0.55; }
+.island[data-timer] .pill__clock, .pill__timer { font-variant-numeric: tabular-nums; }
+.island[data-timer] .pill__clock { min-width: 42px; text-align: right; }
+.island[data-timer="paused"] .pill__clock { color: var(--dim); }
+/* The time left after the agent line: the activity is cut, the time never is. */
+.pill__sub.has-timer { display: inline-flex; align-items: baseline; }
+.pill__sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pill__timer { flex: none; white-space: pre; color: var(--text); font-weight: 600; }
+
+/* Compact size (data-size="classic"): a smaller wheel and chips. */
+.island[data-size="classic"]:not([data-tab="settings"]) .wheel__col { width: 48px; grid-template-rows: 14px 26px 14px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .wheel__cur { font-size: 22px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .timer { gap: 4px 8px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .pchip { height: 24px; padding: 0 8px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .wheel__arrow { height: 14px; }
+
+.no-anim .pill__lumo::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { .pill__lumo::after { transition: none; } }
+
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
    stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour

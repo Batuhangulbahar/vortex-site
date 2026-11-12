@@ -2,7 +2,7 @@
 // Synthesized chimes (WebAudio, no audio files).
 // done = two rising notes, permission = soft double ping, error = low falling tone,
 // limit1..3 = usage limit warnings (one soft note, two rising notes, three falling notes),
-// renewed = a limit renewed (three rising notes, a small cheer).
+// renewed = a limit renewed (three rising notes, a small cheer), alarm = the focus timer ended.
 
 (function () {
   let ctx = null;
@@ -90,6 +90,12 @@
       note(523.25, t, 0.14, { peak: 0.45 });
       note(659.25, t + 0.12, 0.14, { peak: 0.45 });
       note(783.99, t + 0.24, 0.14, { peak: 0.45 });
+    },
+    // timer: the alarm, three quick bell notes (A5 C6 E6) with a longer tail, clearly not the "done" chime.
+    alarm(t) {
+      note(880, t, 0.16, { peak: 0.5 });
+      note(1046.5, t + 0.14, 0.16, { peak: 0.5 });
+      note(1318.5, t + 0.28, 0.5, { peak: 0.55 });
     }
   };
 

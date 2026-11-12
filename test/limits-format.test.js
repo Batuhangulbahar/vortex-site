@@ -172,7 +172,7 @@ test('limits: renderer pieces exist (warning sounds, sleeping Lumo, pill badge, 
   assert.ok(html.indexOf('id="pillPct"') < html.indexOf('id="pillArtBtn"'), '#pillPct comes before #pillArtBtn');
   assert.match(html, /class="snav__item" data-group="limits"/);
   assert.match(html, /section class="sgroup" data-group="limits"/);
-  assert.equal((html.match(/role="spinbutton"/g) || []).length, 4);
+  assert.equal((html.match(/class="stepper__value" role="spinbutton"/g) || []).length, 4); // timer: the wheel has its own two
   const css = read('island.css');
   for (const v of ['--c-lim-1: #dcc583', '--c-lim-2: #e2a067', '--c-lim-3: #e5877e']) assert.ok(css.includes(v), v);
 });
@@ -239,7 +239,7 @@ test('nearestRenewal: the soonest fresh window across agents; null times and pas
 test('renew: renderer pieces exist (day choice, 1-day switch, 5-hour switch, sound, CSS)', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', f), 'utf8');
   const html = read('index.html');
-  assert.equal((html.match(/role="spinbutton"/g) || []).length, 4);
+  assert.equal((html.match(/class="stepper__value" role="spinbutton"/g) || []).length, 4); // timer: the wheel has its own two
   const seg = html.slice(html.indexOf('id="renewDaysSeg"'));
   assert.ok(seg.length > 10, '#renewDaysSeg is missing');
   const values = [...seg.slice(0, seg.indexOf('</div>')).matchAll(/data-renew-days="(\d)"/g)].map((m) => m[1]);

@@ -28,6 +28,7 @@
       "package.json",
       "src/**/*",
       "assets/**/*",
+      "node_modules/qrcode-generator/**/*",
       "!**/*.map",
       "!test/**",
       "!docs/**",
@@ -65,5 +66,8 @@
       "uninstallerIcon": "assets/icon.ico",
       "deleteAppDataOnUninstall": false
     }
+  },
+  "dependencies": {
+    "qrcode-generator": "1.4.4"
   }
 }

@@ -547,5 +547,20 @@
   "dur.chm": "{h}h {m}m",
   "dur.cm": "{m}m",
   "settings.pillDateCountdown": "Countdown",
-  "settings.pillDateNoCountdown": "No data"
+  "settings.pillDateNoCountdown": "No data",
+
+  "phone.page.title": "Vortex · {host}",
+  "phone.page.files": "Files on the PC",
+  "phone.page.noFiles": "The Drawer is empty.",
+  "phone.page.download": "Download",
+  "phone.page.send": "Send to the PC",
+  "phone.page.choose": "Choose files",
+  "phone.page.upload": "Upload",
+  "phone.page.limits": "Up to {files} files, {mb} MB each",
+  "phone.page.done": "{n} file(s) sent. They are in the Drawer.",
+  "phone.page.errorTooLarge": "A file was too large.",
+  "phone.page.errorTooMany": "Too many files at once.",
+  "phone.page.errorFailed": "The upload failed. Try again.",
+  "phone.page.errorBusy": "Another upload is running. Try again in a moment.",
+  "phone.page.footer": "This page works only on your network and only while sharing is on in Vortex."
 }

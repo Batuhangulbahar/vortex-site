@@ -3,13 +3,14 @@ dist/
 out/
 *.log
 .vortex-dev/
-smoke-out/
+smoke-out*/
 demo-out/
 tools/video/*.mp4
 tools/video/*.wav
 tools/video/frames.json
 tools/video/demo.log
 tools/video/old/
+tools/video/__pycache__/
 tools/video/*.png
 tools/video/*-frames.json
 tools/video/reel-markers.json

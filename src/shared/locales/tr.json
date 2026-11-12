@@ -547,5 +547,20 @@
   "dur.chm": "{h}sa {m}dk",
   "dur.cm": "{m}dk",
   "settings.pillDateCountdown": "Geri sayım",
-  "settings.pillDateNoCountdown": "Veri yok"
+  "settings.pillDateNoCountdown": "Veri yok",
+
+  "phone.page.title": "Vortex · {host}",
+  "phone.page.files": "Bilgisayardaki dosyalar",
+  "phone.page.noFiles": "Çekmece boş.",
+  "phone.page.download": "İndir",
+  "phone.page.send": "Bilgisayara gönder",
+  "phone.page.choose": "Dosya seç",
+  "phone.page.upload": "Yükle",
+  "phone.page.limits": "En çok {files} dosya, her biri {mb} MB",
+  "phone.page.done": "{n} dosya gönderildi. Çekmece'de duruyor.",
+  "phone.page.errorTooLarge": "Bir dosya çok büyüktü.",
+  "phone.page.errorTooMany": "Tek seferde çok fazla dosya.",
+  "phone.page.errorFailed": "Yükleme başarısız oldu. Yeniden dene.",
+  "phone.page.errorBusy": "Başka bir yükleme sürüyor. Birazdan yeniden dene.",
+  "phone.page.footer": "Bu sayfa yalnız senin ağında ve Vortex'te paylaşım açıkken çalışır."
 }

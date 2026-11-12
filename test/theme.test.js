@@ -284,7 +284,10 @@ test('index.html has the theme choice with the three values as the first row of 
   assert.match(seg[0], /segmented--preview/);
   assert.match(seg[0], /segmented--3/);
   const values = [...seg[1].matchAll(/data-theme-choice="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(values, ['vivid', 'formal', 'calm']);
+  assert.deepEqual(values, ['formal', 'vivid', 'calm']);
+  // theme: the page starts on Classic (formal), the default, so there is no Calm-coloured first frame.
+  assert.match(html, /<html[^>]*data-theme="formal"/);
+  assert.match(html, /id="island"[^>]*data-theme="formal"/);
   const general = html.indexOf('<section class="sgroup" data-group="general">');
   assert.ok(general >= 0);
   const firstRow = html.indexOf('class="setting', html.indexOf('sgroup__card', general));

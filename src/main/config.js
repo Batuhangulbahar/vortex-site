@@ -21,10 +21,10 @@ const DEFAULT_PILL_DATE = 'short';
 const DEFAULT_LIMIT_THRESHOLDS = [60, 80, 90];
 const DEFAULT_LUMO_SLEEP_AT = 90;
 
-// theme: 'vivid' (deep navy-to-indigo surfaces with a soft coloured glow; the default), 'formal'
-// (pure black, graphite surfaces, one monochrome accent) or 'calm' (the soft periwinkle look).
-const THEMES = ['vivid', 'formal', 'calm'];
-const DEFAULT_THEME = 'vivid';
+// theme: 'formal' (shown as Classic: pure black, graphite surfaces, one monochrome accent; the
+// default), 'vivid' (deep navy with a soft coloured glow) or 'calm' (the soft periwinkle look).
+const THEMES = ['formal', 'vivid', 'calm'];
+const DEFAULT_THEME = 'formal';
 // theme: the Vivid accent, one of four soft colours.
 const THEME_ACCENTS = ['azure', 'violet', 'teal', 'rose'];
 const DEFAULT_THEME_ACCENT = 'azure';
@@ -78,9 +78,12 @@ function defaultConfig() {
     // theme
     theme: DEFAULT_THEME,
     themeAccent: DEFAULT_THEME_ACCENT,
-    // theme: a brand-new config already has the Vivid default; an older file is moved once (see
-    // createConfig) and the flag keeps a later "formal" choice from being overridden again.
-    themeMigratedVivid: true
+    // theme: the older one-time move (0.5, to Vivid) counts as done for a brand-new config, so a
+    // 0.5 build reading this file never moves it either.
+    themeMigratedVivid: true,
+    // theme: a brand-new config already starts on Classic (formal); an older file is moved there once
+    // (see createConfig) and the flag keeps any later choice from being overridden again.
+    themeMigratedClassic: true
   };
 }
 
@@ -213,14 +216,20 @@ function createConfig(dir) {
         current.focusMode = false;
         migrated = true;
       }
-      // theme: one-time move to Vivid. A file written before the Vivid default (no flag) that is on
-      // Formal, explicitly or through the old default, becomes Vivid once; Calm is kept. The flag
-      // then stays true, so a later return to Formal is never overridden.
-      if (data.themeMigratedVivid !== true) {
-        if (current.theme === 'formal') current.theme = 'vivid';
+      // theme: one-time move to Classic (formal). Any file written before this release (no
+      // themeMigratedClassic flag) moves to Classic once, whatever it was on — Vivid (the 0.5 default),
+      // Calm, or Formal. The older Vivid flag is marked done at the same time, so the 0.5 rule
+      // (formal → vivid when themeMigratedVivid is missing) can never undo this move, and both flags
+      // then stay true: a later choice of Vivid or Calm is never overridden.
+      if (data.themeMigratedClassic !== true) {
+        current.theme = 'formal';
+        current.themeMigratedClassic = true;
         current.themeMigratedVivid = true;
         migrated = true;
-      } else if (current.themeMigratedVivid !== true) {
+      } else if (data.themeMigratedVivid !== true) {
+        // Already moved: never touch the theme again; only write back the Vivid flag that a hand edit
+        // removed. Test the FILE (`data`), not `current`: `current` is `{ ...defaultConfig(), ...data }`
+        // and the defaults already hold both flags as true, so a check on `current` could never fire.
         current.themeMigratedVivid = true;
         migrated = true;
       }

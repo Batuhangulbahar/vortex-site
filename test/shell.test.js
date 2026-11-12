@@ -416,3 +416,21 @@ test('strip: main subscribes to the arrive event and sends the strip signal for 
   const notifications = fs.readFileSync(path.join(ROOT, 'src', 'main', 'notifications.js'), 'utf8');
   assert.ok(notifications.indexOf("emitter.emit('arrive'") < notifications.indexOf("emitter.emit('peek'"), 'arrive fires before the peek check');
 });
+
+test('theme: Classic (formal) is the theme label, Compact the size label, and the first frame paints the stored theme', () => {
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'en.json'), 'utf8'));
+  const tr = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'tr.json'), 'utf8'));
+  assert.equal(en['theme.formal'], 'Classic');
+  assert.equal(tr['theme.formal'], 'Classic');
+  assert.equal(en['settings.sizeClassic'], 'Compact');
+  assert.equal(tr['settings.sizeClassic'], 'Kompakt');
+
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const start = main.indexOf('function createWindow()');
+  assert.ok(start >= 0, 'createWindow');
+  const body = main.slice(start, main.indexOf('\n}\n', start));
+  assert.match(body, /URLSearchParams/);
+  assert.match(body, /'theme'/);
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /const BOOT_THEME = new URLSearchParams\(location\.search\)\.get\('theme'\)/);
+});

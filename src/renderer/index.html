@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="formal">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="island.css">
 </head>
 <body>
-  <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle" data-size="classic">
+  <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle" data-size="classic" data-theme="formal">
 
     <!-- Compact pill -->
     <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
@@ -390,10 +390,10 @@
                     <span id="themeLabel" class="setting__label" data-i18n="settings.theme">Theme</span>
                   </div>
                   <!-- theme: each choice shows a small swatch of its own palette (fixed colours, so all
-                       read the same whichever theme is active). Vivid, the default, comes first. -->
+                       read the same whichever theme is active). Classic (formal), the default, comes first. -->
                   <div id="themeSeg" class="segmented segmented--3 segmented--preview segmented--theme" role="radiogroup" aria-labelledby="themeLabel">
+                    <button type="button" role="radio" data-theme-choice="formal"><span class="seg__swatch seg__swatch--formal" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.formal">Classic</span></button>
                     <button type="button" role="radio" data-theme-choice="vivid"><span class="seg__swatch seg__swatch--vivid" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.vivid">Vivid</span></button>
-                    <button type="button" role="radio" data-theme-choice="formal"><span class="seg__swatch seg__swatch--formal" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.formal">Formal</span></button>
                     <button type="button" role="radio" data-theme-choice="calm"><span class="seg__swatch seg__swatch--calm" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.calm">Calm</span></button>
                   </div>
                 </div>
@@ -430,7 +430,7 @@
                   <!-- Each choice shows the open panel's outline at its real proportions (1:10), so the pick
                        is visible here; Settings itself always opens in its own large frame. -->
                   <div id="sizeSeg" class="segmented segmented--2 segmented--preview segmented--size" role="radiogroup" aria-labelledby="sizeLabel">
-                    <button type="button" role="radio" data-size="classic"><span class="seg__frame" aria-hidden="true"></span><span class="seg__name" data-i18n="settings.sizeClassic">Classic</span></button>
+                    <button type="button" role="radio" data-size="classic"><span class="seg__frame" aria-hidden="true"></span><span class="seg__name" data-i18n="settings.sizeClassic">Compact</span></button>
                     <button type="button" role="radio" data-size="large"><span class="seg__frame" aria-hidden="true"></span><span class="seg__name" data-i18n="settings.sizeLarge">Large</span></button>
                   </div>
                 </div>

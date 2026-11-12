@@ -16,6 +16,13 @@
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
+  // theme: paint the stored theme from the first frame; the state message confirms it
+  const BOOT_THEME = new URLSearchParams(location.search).get('theme');
+  if (['formal', 'vivid', 'calm'].includes(BOOT_THEME)) {
+    document.documentElement.dataset.theme = BOOT_THEME;
+    const bootIsland = document.getElementById('island');
+    if (bootIsland) bootIsland.dataset.theme = BOOT_THEME;
+  }
 
   const DONE_FLASH_MS = 6000;
   const HISTORY_LIMIT = 10;
@@ -466,7 +473,7 @@
       launchAtLogin: false, shortcut: 'Control+Alt+V',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
       focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
-      pillDate: 'short', theme: 'vivid', themeAccent: 'azure',
+      pillDate: 'short', theme: 'formal', themeAccent: 'azure',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
       // renew
@@ -3998,7 +4005,7 @@
     return state.settings && state.settings.islandSize === 'large' ? 'large' : 'classic';
   }
 
-  // theme: 'vivid' (the default) or 'calm'; anything else reads as 'formal'.
+  // theme: 'formal' (Classic, the default), 'vivid' or 'calm'; anything else reads as 'formal'.
   function themeName() {
     const theme = state.settings && state.settings.theme;
     return ['calm', 'vivid'].includes(theme) ? theme : 'formal';

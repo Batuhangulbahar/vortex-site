@@ -5,7 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { createConfig } = require('../src/main/config');
+const { createConfig, THEMES, DEFAULT_THEME } = require('../src/main/config');
+
+const TOKEN = 'e'.repeat(48);
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-config-'));
@@ -334,56 +336,91 @@ test('focus: set({doNotDisturb}) is an alias for focusMode and never stores the 
   assert.equal(createConfig(dir).get().focusMode, false);
 });
 
-test('theme: defaults to vivid (already migrated) for new configs and moves existing configs without the key', () => {
-  const fresh = createConfig(tempDir()).get();
-  assert.equal(fresh.theme, 'vivid');
-  assert.equal(fresh.themeAccent, 'azure');
+test('theme: a new config starts on Classic (formal) with both migration flags set', () => {
+  const dir = tempDir();
+  const fresh = createConfig(dir).get();
+  assert.equal(fresh.theme, 'formal');
   assert.equal(fresh.themeMigratedVivid, true);
-  const dir = tempDir();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, effects: false, token: 'e'.repeat(48) }));
-  const value = createConfig(dir).get();
-  assert.equal(value.theme, 'vivid');
-  assert.equal(value.effects, false); // the stored Effects choice is kept as it was
-  assert.equal(readDisk(dir).theme, 'vivid');
-  assert.equal(readDisk(dir).themeMigratedVivid, true);
-});
-
-test('theme: calm is kept, set() refuses anything else, and a bad value on disk falls back to vivid', () => {
-  const dir = tempDir();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'calm', token: 'e'.repeat(48) }));
-  const cfg = createConfig(dir);
-  assert.equal(cfg.get().theme, 'calm');
-  assert.equal(readDisk(dir).themeMigratedVivid, true); // the flag is set even when Calm stays
-  for (const bad of ['dark', '', null, 1, { a: 1 }, 'Formal', 'Vivid']) {
-    assert.equal(cfg.set({ theme: bad }).theme, 'calm');
-  }
-  assert.equal(cfg.set({ theme: 'formal' }).theme, 'formal');
-  assert.equal(createConfig(dir).get().theme, 'formal'); // chosen after the move: never overridden again
-  assert.equal(cfg.set({ theme: 'vivid' }).theme, 'vivid');
-
-  const bad = tempDir();
-  fs.writeFileSync(path.join(bad, 'config.json'), JSON.stringify({ theme: 'neon', token: 'e'.repeat(48) }));
-  assert.equal(createConfig(bad).get().theme, 'vivid');
-  assert.equal(readDisk(bad).theme, 'vivid');
-});
-
-test('theme: a formal file without the flag moves to vivid once; with the flag it stays formal', () => {
-  const dir = tempDir();
-  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'formal', token: 'e'.repeat(48) }));
-  assert.equal(createConfig(dir).get().theme, 'vivid');
+  assert.equal(fresh.themeMigratedClassic, true);
+  assert.equal(fresh.themeAccent, 'azure');
   const disk = readDisk(dir);
+  assert.equal(disk.theme, 'formal');
+  assert.equal(disk.themeMigratedVivid, true);
+  assert.equal(disk.themeMigratedClassic, true);
+  assert.equal(disk.themeAccent, 'azure');
+});
+
+test('theme: every older file moves to Classic once, whatever theme it had', () => {
+  const cases = [
+    { theme: 'vivid', themeMigratedVivid: true }, // 0.5, on the Vivid default
+    { theme: 'formal' }, // before 0.5, no flags: Classic, not Vivid
+    { theme: 'calm', themeMigratedVivid: true }
+  ];
+  for (const file of cases) {
+    const dir = tempDir();
+    fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ ...file, token: TOKEN }));
+    assert.equal(createConfig(dir).get().theme, 'formal', JSON.stringify(file));
+    const disk = readDisk(dir);
+    assert.equal(disk.theme, 'formal', JSON.stringify(file));
+    assert.equal(disk.themeMigratedVivid, true);
+    assert.equal(disk.themeMigratedClassic, true);
+  }
+});
+
+test('theme: a file without a theme moves to Classic and keeps its Effects choice', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, effects: false, token: TOKEN }));
+  const value = createConfig(dir).get();
+  assert.equal(value.theme, 'formal');
+  assert.equal(value.effects, false);
+  const disk = readDisk(dir);
+  assert.equal(disk.theme, 'formal');
+  assert.equal(disk.effects, false);
+  assert.equal(disk.themeMigratedClassic, true);
+});
+
+test('theme: a choice made after the move is kept across restarts', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'vivid', themeMigratedVivid: true, token: TOKEN }));
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().theme, 'formal');
+  for (const choice of ['vivid', 'calm', 'formal']) {
+    assert.equal(cfg.set({ theme: choice }).theme, choice);
+    assert.equal(createConfig(dir).get().theme, choice);
+    assert.equal(createConfig(dir).get().theme, choice); // and again: the move never runs twice
+    assert.equal(readDisk(dir).theme, choice);
+  }
+});
+
+test('theme: a file already moved keeps its theme; a removed Vivid flag is written back', () => {
+  const both = tempDir();
+  fs.writeFileSync(path.join(both, 'config.json'), JSON.stringify({ theme: 'vivid', themeMigratedVivid: true, themeMigratedClassic: true, token: TOKEN }));
+  assert.equal(createConfig(both).get().theme, 'vivid');
+  assert.equal(readDisk(both).theme, 'vivid');
+
+  const noVivid = tempDir();
+  fs.writeFileSync(path.join(noVivid, 'config.json'), JSON.stringify({ theme: 'vivid', themeMigratedClassic: true, token: TOKEN }));
+  assert.equal(createConfig(noVivid).get().theme, 'vivid');
+  const disk = readDisk(noVivid);
   assert.equal(disk.theme, 'vivid');
   assert.equal(disk.themeMigratedVivid, true);
+  assert.equal(disk.themeMigratedClassic, true);
+});
 
-  const kept = tempDir();
-  fs.writeFileSync(path.join(kept, 'config.json'), JSON.stringify({ theme: 'formal', themeMigratedVivid: true, token: 'e'.repeat(48) }));
-  assert.equal(createConfig(kept).get().theme, 'formal');
-  assert.equal(readDisk(kept).theme, 'formal');
-
-  // Going back to Formal after the move is remembered across restarts.
+test('theme: a bad stored value falls back to Classic and set() refuses anything else', () => {
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ theme: 'neon', themeMigratedClassic: true, token: TOKEN }));
   const cfg = createConfig(dir);
-  cfg.set({ theme: 'formal' });
-  assert.equal(createConfig(dir).get().theme, 'formal');
+  assert.equal(cfg.get().theme, 'formal');
+  assert.equal(readDisk(dir).theme, 'formal');
+  for (const bad of ['dark', '', null, 1, {}, 'Formal', 'Classic']) {
+    assert.equal(cfg.set({ theme: bad }).theme, 'formal');
+  }
+});
+
+test('theme: THEMES lists Classic (formal) first and it is the default', () => {
+  assert.deepEqual(THEMES, ['formal', 'vivid', 'calm']);
+  assert.equal(DEFAULT_THEME, 'formal');
 });
 
 test('theme: themeAccent defaults to azure, keeps the four choices and refuses anything else', () => {

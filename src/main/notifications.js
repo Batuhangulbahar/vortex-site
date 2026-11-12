@@ -160,6 +160,9 @@ function createNotifications(options = {}) {
     items.unshift(item);
     if (items.length > max) items.length = max;
     changed();
+    // strip: 'arrive' fires for every kept notification, in focus mode too (the peek does not), so
+    // the closed pill's strip can report it; the payload hides the content like the peek does.
+    emitter.emit('arrive', toPublic(item, settings));
     if (!settings.dnd) emitter.emit('peek', toPublic(item, settings));
   }
 

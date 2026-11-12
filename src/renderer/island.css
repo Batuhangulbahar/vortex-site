@@ -4568,6 +4568,39 @@ html.no-anim .island.is-celebrating .lumo__rig { animation: none !important; }
 .segmented--accent button[aria-checked="true"] .seg__name { color: #fff; }
 .view--settings .segmented--accent button { flex-direction: column; min-height: 50px; justify-content: flex-end; padding: 7px 4px 6px; }
 
+/* ===== Status strip ===== */
+/* strip: a 2.5 px line along the inside of the pill's bottom edge. Absolutely positioned, so it
+   never changes the pill's size; the colour is the only thing that moves. It reports what happened
+   while the island was closed (green done, dashed red error, blue message / file, amber waiting,
+   white timer) and goes back to the neutral idle line when the island opens or after the hold. */
+:root {
+  --strip-idle: rgba(255, 255, 255, 0.14);   /* owner: idle is a subtle neutral line */
+  --strip-blue: var(--c-sky);                 /* Calm default; Vivid/Formal override below */
+  --strip-timer: #ffffff;                     /* white: distinct from every state colour in all themes (accent would collide with blue) */
+  --ring-track: rgba(255, 255, 255, 0.16);    /* the timer ring's empty part, separate from --strip-idle */
+}
+.pill__strip {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 3px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: var(--strip-idle);
+  pointer-events: none;
+  z-index: 3;
+  transition: background 240ms ease, opacity 160ms ease;
+}
+.island[data-strip="green"]  .pill__strip { background: var(--c-green); }
+/* red is dashed so error and done differ by shape, not only by hue (deuteranopia) */
+.island[data-strip="red"]    .pill__strip { background: repeating-linear-gradient(90deg, var(--c-red) 0 10px, transparent 10px 14px); }
+.island[data-strip="blue"]   .pill__strip { background: var(--strip-blue); }
+.island[data-strip="amber"]  .pill__strip { background: var(--c-amber); }
+.island[data-strip="accent"] .pill__strip { background: var(--strip-timer); }
+/* the peek card has its own edge; an open island shows the event itself */
+.island[data-mode="peek"] .pill__strip, .island.is-expanded .pill__strip { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .pill__strip { transition: none; } }
+
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
    stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour
@@ -4608,6 +4641,8 @@ html[data-theme="vivid"], .island[data-theme="vivid"] {
   /* The first-look names some older rules still read. */
   --violet: #a78bfa; --cyan: #7ad6d0; --amber: #f5b84f; --green: #5fd39a; --red: #f2707a;
 }
+/* strip: Vivid's sky is close to the accent; use the working blue */
+.island[data-theme="vivid"] { --strip-blue: var(--c-working); }
 .island[data-theme="vivid"][data-accent="azure"],  html[data-theme="vivid"][data-accent="azure"]  { --c-accent: #6ea8ff; --accent: #6ea8ff; --fx-tint: #6ea8ff; }
 .island[data-theme="vivid"][data-accent="violet"], html[data-theme="vivid"][data-accent="violet"] { --c-accent: #a78bfa; --accent: #a78bfa; --fx-tint: #a78bfa; }
 .island[data-theme="vivid"][data-accent="teal"],   html[data-theme="vivid"][data-accent="teal"]   { --c-accent: #4fd1c5; --accent: #4fd1c5; --fx-tint: #4fd1c5; }
@@ -4898,6 +4933,9 @@ html[data-theme="formal"], .island[data-theme="formal"] {
   --green: #6fcf97;
   --red: #eb5757;
 }
+/* strip: monochrome theme, a slightly brighter idle line and an off-white timer colour */
+.island[data-theme="formal"] { --strip-blue: var(--c-working); --strip-idle: rgba(255, 255, 255, 0.18); --strip-timer: #e6e6e6; --ring-track: rgba(255, 255, 255, 0.2); }
+.island[data-theme="formal"] .pill__strip { bottom: 4px; }   /* the notch has a 1 px face inset */
 .island[data-theme="formal"][data-tone="idle"]    { --tone: #e6e6e6; --tone-2: #ffffff; --glow: transparent; }
 .island[data-theme="formal"][data-tone="working"] { --tone: #8ab4f8; --tone-2: #c6dafc; --glow: transparent; }
 .island[data-theme="formal"][data-tone="waiting"] { --tone: #f2c94c; --tone-2: #f7dc8a; --glow: transparent; }

@@ -718,6 +718,15 @@ function onNotificationPeek(item) {
   signalRenderer({ type: 'notification', ...presentNotification(item, cfg) });
 }
 
+// strip: every PC notification colours the closed pill's strip blue, also in focus mode and while a
+// permission is pending (onNotificationPeek returns early in both cases, so the peek cannot be
+// relied on). The renderer ignores the peek for the strip, so nothing is coloured twice.
+function onNotificationArrive(item) {
+  const cfg = ctx.config.get();
+  if (!isObj(item) || !cfg.pcNotifications || mutedSet(cfg).has(item.appId)) return;
+  signalRenderer({ type: 'strip', color: 'blue', source: 'pc-notification' });
+}
+
 function applyNotificationConfig() {
   if (!ctx.pcNotify) return;
   callService(ctx.pcNotify, ['applyConfig'], [], 'notifications config').then(() => scheduleBroadcast());
@@ -883,7 +892,7 @@ function startServices() {
   startService(ctx.audio, 'audio');
 
   ctx.pcNotify = loadService('notifications', ['createNotifications', 'createNotificationService'],
-    serviceOptions(), { change: () => scheduleBroadcast(), peek: onNotificationPeek });
+    serviceOptions(), { change: () => scheduleBroadcast(), peek: onNotificationPeek, arrive: onNotificationArrive });
   startService(ctx.pcNotify, 'notifications'); // does nothing while pcNotifications is off
 
   ctx.weather = loadService('weather', ['createWeather', 'createWeatherService'],
@@ -3750,6 +3759,99 @@ async function smokeFocusKeys(lang, written) {
   await setView('compact');
 }
 
+// strip: the status line on the closed pill (blue after a PC notification, dashed red after an
+// agent error in focus mode, green and red in Formal), then the right-click toggle and its popover
+// guard, checked for real through DOM events.
+async function smokeStrip(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('compact');
+  const getStrip = () => testHook('window.__vortexTest.getStrip()');
+  const expectStrip = async (want, where) => {
+    const got = await getStrip();
+    if (got !== want) throw new Error(`${where}: expected the strip to be ${want}, got ${JSON.stringify(got)}`);
+  };
+
+  // 1. A PC notification arrives: main sends the peek (which focus mode or a pending request would
+  //    suppress) and the explicit strip signal (always); the blue line stays after the peek has gone.
+  signalRenderer({ type: 'notification', ...smokeNotifications(lang)[0] });
+  signalRenderer({ type: 'strip', color: 'blue', source: 'pc-notification' });
+  await delay(120);
+  await smokeTestHook('clearPeek');
+  await delay(60);
+  await expectStrip('blue', 'strip-blue');
+  const mode1 = await testHook('window.__vortexTest.getMode()');
+  if (mode1 !== 'idle') throw new Error(`strip-blue: the pill is not idle after the peek was cleared (${mode1})`);
+  await capture('strip-blue', lang, written);
+
+  // 2. Focus mode: a failing agent flashes nothing on the pill, but the strip turns (dashed) red.
+  setSettings({ focusMode: true });
+  if (ctx.config.get().focusMode !== true) throw new Error('focusMode was not saved');
+  const sid = `smoke-strip-${lang}`;
+  const cwd = 'C:\\dev\\api-server';
+  feed({ hook_event_name: 'SessionStart', session_id: sid, cwd, source: 'startup' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: sid, cwd, prompt: 'x' });
+  feed({ hook_event_name: 'StopFailure', session_id: sid, cwd, error: 'rate_limit', error_details: 'API Error: 429 Too Many Requests', last_assistant_message: '' });
+  sendStateNow();
+  await delay(150);
+  await expectStrip('red', 'strip-red');
+  const mode2 = await testHook('window.__vortexTest.getMode()');
+  if (mode2 !== 'idle') throw new Error(`strip-red: a failed agent flashed the pill in focus mode (${mode2})`);
+  await capture('strip-red', lang, written);
+  feed({ hook_event_name: 'SessionEnd', session_id: sid });
+  setSettings({ focusMode: false });
+  sendStateNow();
+  await delay(120);
+
+  // 3-4. Formal: a solid green line and the dashed red one on black.
+  await smokeTestHook('setStrip', 'green');
+  await expectStrip('green', 'strip-formal');
+  await captureFormal('strip-formal', lang, written);
+  await smokeTestHook('setStrip', 'red');
+  await expectStrip('red', 'strip-red-formal');
+  await captureFormal('strip-red-formal', lang, written);
+
+  // Opening the island resets the strip to idle.
+  await setView('expanded');
+  await expectStrip('idle', 'after expand');
+  await setView('compact');
+  await expectStrip('idle', 'after collapse');
+
+  // Right-click: on the pill expands, on the panel header collapses; Chromium's menu is suppressed.
+  const rightClick = (selector) => testHook(`(() => {
+    const node = document.querySelector(${JSON.stringify(selector)});
+    if (!node) return 'absent';
+    const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    node.dispatchEvent(ev);
+    return ev.defaultPrevented ? 'prevented' : 'default';
+  })()`);
+  const getView = () => testHook('window.__vortexTest.getView()');
+  let r = await rightClick('#pill');
+  await delay(150);
+  let view = await getView();
+  if (r !== 'prevented' || view !== 'expanded') throw new Error(`a right-click on the pill did not expand the island (${r}, ${view})`);
+  r = await rightClick('#panelHeader');
+  await delay(150);
+  view = await getView();
+  if (r !== 'prevented' || view !== 'compact') throw new Error(`a right-click on the panel header did not collapse the island (${r}, ${view})`);
+
+  // Popover guard: a right-click on an open popover closes just that, the island stays open.
+  await setView('expanded');
+  const opened = await testHook(`(() => { const b = document.getElementById('btnVolume'); if (!b) return 'absent'; b.click(); return !document.getElementById('volPop').hidden; })()`);
+  if (opened !== true) throw new Error(`the volume popover did not open for the right-click guard (${JSON.stringify(opened)})`);
+  r = await rightClick('#btnVolume');
+  await delay(150);
+  const guard = JSON.parse(await testHook(`JSON.stringify({ popHidden: document.getElementById('volPop').hidden, view: window.__vortexTest.getView() })`));
+  if (r !== 'prevented' || guard.popHidden !== true || guard.view !== 'expanded') {
+    throw new Error(`a right-click on the open volume popover misbehaved: ${JSON.stringify({ r, ...guard })}`);
+  }
+  console.log(`[vortex-smoke] strip (${lang}): blue / red / Formal green and red shown, right-click toggles, popover guard ok`);
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -3772,15 +3874,18 @@ async function runSmoke() {
     await smokeLimitsUi(lang, written);
     await smokeFocusKeys(lang, written);
     await smokePace(lang, written);
+    await smokeStrip(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
   // the 4 theme scenes (settings-theme and the Calm home, agents and compact views), the
   // 2 renewal reminder scenes (the reminder on the pill and Settings > Limits at the reminder
   // choices), the 2 pace scenes (the Limits page with the 7-day chart, fits and runs out),
-  // the 2 renewal scenes (the countdown pill and the renewed card), the 1 launch summary scene and
-  // the 5 Vivid-default scenes (the Formal pill, Home, Limits and Settings, and the Rose accent).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5) * SMOKE_LANGS.length;
+  // the 2 renewal scenes (the countdown pill and the renewed card), the 1 launch summary scene,
+  // the 5 Vivid-default scenes (the Formal pill, Home, Limits and Settings, and the Rose accent) and
+  // the 4 strip scenes (the blue line after a PC notification, the dashed red line in focus mode,
+  // green and red in Formal).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

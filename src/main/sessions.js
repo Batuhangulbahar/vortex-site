@@ -13,6 +13,7 @@ const MAX_RECENT = 8;
 const STALE_MS = 30 * 60 * 1000;
 const PROMPT_MAX = 300;
 const MESSAGE_MAX = 600;
+const MESSAGE_SIGNAL_MAX = 200; // strip: the text carried by a 'message' signal
 const ERROR_MAX = 400;
 const COMMAND_MAX = 80;
 // Permission cards show the full input (the card scrolls); anything longer locks Allow.
@@ -259,6 +260,16 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
     emitter.emit('signal', { type, sessionId: s.id, project: s.project, tool, agent: s.agent });
   }
 
+  // strip: an agent Notification that is neither the permission prompt (its own signal) nor the
+  // idle prompt (sent about a minute after every finished turn; the final message is already the
+  // Stop -> done signal) is a message for the user: elicitation, auth, custom hooks. The renderer
+  // colours the closed pill's strip blue with it; no Windows toast, no status change.
+  function messageSignal(s, event) {
+    const kind = event.notification_type;
+    if (kind === 'permission_prompt' || kind === 'idle_prompt') return;
+    emitter.emit('signal', { type: 'message', sessionId: s.id, project: s.project, agent: s.agent, text: clip(event.message, MESSAGE_SIGNAL_MAX) });
+  }
+
   function changed() {
     emitter.emit('change', getState());
   }
@@ -399,6 +410,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
         break;
       case 'Notification':
         if (event.notification_type === 'permission_prompt') setStatus(s, 'waiting');
+        messageSignal(s, event); // strip: subagent notifications follow the same rule
         break;
       default:
         break;
@@ -454,6 +466,7 @@ function createSessionStore({ now = Date.now, historyFile = null, maxHistory = 5
         if (event.notification_type === 'permission_prompt') setStatus(s, 'waiting');
         // Claude sits at its input prompt: a turn that ended without Stop (interrupt) is over.
         else if (event.notification_type === 'idle_prompt' && isStuck(s)) toIdle(s);
+        messageSignal(s, event); // strip: every other notification type
         break;
       case 'Stop':
         if (event.stop_hook_active) return false;

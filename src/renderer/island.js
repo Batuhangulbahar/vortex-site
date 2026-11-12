@@ -12,6 +12,7 @@
   const Limits = window.VortexLimitsFormat;
   const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
+  const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
@@ -350,6 +351,12 @@
   let peekShownId = null; // the peek whose display clock is running (it has been drawn)
   let peekOpenedAt = 0;
   let artClickTimer = null; // a single click on the pill art waits briefly so a double-click only expands
+  // strip: the status line on the closed pill ({ color, source, since } | null) and its hold timer.
+  let strip = null;
+  let stripTimer = null;
+  // strip: when a popover or menu last closed; a right-click that only dismissed one must not also
+  // collapse the island (the document pointerdown listener closes it before contextmenu fires).
+  let popoverClosedAt = 0;
   let notifSig = '';
   let homeNotifSig = '';
   let openMenu = null; // { id, node }
@@ -1534,6 +1541,7 @@
     const song = featured();
     dom.island.dataset.playing = String(Boolean(song && song.status === 'playing'));
     renderPill(top, tone, mode);
+    renderStrip(tone); // strip: under every compact mode (CSS hides it in peek and while expanded)
     renderHeader(tone);
     renderTabs();
     // The focus switch also sits in the Notifications header: keep every switch in step.
@@ -1574,8 +1582,56 @@
     else if (mode === 'peek') label = renderPeekPill();
     else label = renderIdlePill();
     const pct = renderPillPct(mode);
-    dom.pill.setAttribute('aria-label', [label, pct].filter(Boolean).join(' · '));
+    // strip: screen readers hear the strip state (the strip itself is aria-hidden).
+    dom.pill.setAttribute('aria-label', [label, pct, stripLabel(tone)].filter(Boolean).join(' · '));
     sizePill(mode);
+  }
+
+  // ---------- strip: the status line on the closed pill ----------
+
+  // strip: the pill's aria-label suffix per colour (a map, so the i18n test sees every key).
+  const STRIP_KEYS = {
+    idle: 'strip.idle', green: 'strip.green', red: 'strip.red', blue: 'strip.blue', amber: 'strip.amber', accent: 'strip.accent'
+  };
+
+  // strip: the colour the CSS sees. While a permission is pending or the primary tone is waiting the
+  // strip is amber regardless of the stored event: the waiting colour follows the live state and is
+  // never stored, so answering the request in the terminal removes the amber at once and the stored
+  // colour (if any) shows again.
+  function stripColor(tone) {
+    const liveTone = tone === undefined ? (primary() || { tone: 'idle' }).tone : tone;
+    if (state.pending.length || liveTone === 'waiting') return 'amber';
+    return strip ? strip.color : 'idle';
+  }
+
+  function renderStrip(tone) {
+    dom.island.dataset.strip = stripColor(tone);
+  }
+
+  function stripLabel(tone) {
+    return t('strip.label', { state: t(STRIP_KEYS[stripColor(tone)] || STRIP_KEYS.idle) });
+  }
+
+  // strip: a new event while the island is closed. An open panel already shows the event, so the
+  // strip reports only what happened while the island was closed. A newer event always wins and
+  // restarts the hold (STRIP_HOLD_MS, 30 s); opening the island clears it.
+  function setStrip(ev) {
+    if (expanded) return;
+    strip = StripEvents.reduceStrip(strip, ev, Date.now());
+    clearTimeout(stripTimer);
+    stripTimer = setTimeout(() => {
+      stripTimer = null;
+      strip = StripEvents.expireStrip(strip, Date.now());
+      renderStrip();
+    }, StripEvents.STRIP_HOLD_MS + 30);
+    renderStrip();
+  }
+
+  function clearStrip() {
+    strip = null;
+    clearTimeout(stripTimer);
+    stripTimer = null;
+    renderStrip();
   }
 
   // ---------- limits: pill ----------
@@ -3603,6 +3659,7 @@
     if (!openMenu) return false;
     const id = openMenu.id;
     openMenu = null;
+    popoverClosedAt = performance.now(); // strip: see the right-click handler
     notifSig = '';
     if (expanded && panelView === 'notifications') renderNotifications();
     if (returnFocus) {
@@ -3654,6 +3711,7 @@
   // returnFocus: when the focus was inside the closing popover, it goes back to its button.
   function closePopovers(returnFocus) {
     const was = !dom.hdMenu.hidden || !dom.volPop.hidden || !dom.srcMenu.hidden;
+    if (was) popoverClosedAt = performance.now(); // strip: see the right-click handler
     const el = document.activeElement;
     let back = null;
     if (returnFocus && el) {
@@ -4510,6 +4568,7 @@
     dom.pill.tabIndex = value ? -1 : 0;
     if (value) {
       dropPeeks();
+      clearStrip(); // strip: opening resets the status line to idle (collapsing sets nothing)
       osdUntil = 0;
       panelArmedAt = performance.now() + ARM_MS;
       panelView = normalizeView(options.view) || contextTab();
@@ -4781,6 +4840,32 @@
     dom.panel.addEventListener('pointerdown', claim, true);
     dom.panel.addEventListener('wheel', claim, { capture: true, passive: true });
     dom.panel.addEventListener('keydown', claim, true);
+
+    // strip: a right-click toggles the island (expanded -> collapse, compact -> expand) and never
+    // shows Chromium's own menu; the existing '···' menu is unaffected. The collapse surface is the
+    // whole island (owner's decision); only text fields keep their native menu (paste is useful
+    // there) and a right-click that just dismissed a popover does not also collapse.
+    const inTextField = (e) => Boolean(e.target && e.target.closest && e.target.closest('input, textarea, [contenteditable]'));
+    dom.island.addEventListener('contextmenu', (e) => {
+      if (inTextField(e)) return;
+      e.preventDefault();
+      if (expanded) {
+        if (closePopovers(true) || closeMenu(true)) return; // a right-click on an open popover closes just that
+        // The document pointerdown listener has usually closed the popover / menu already by the
+        // time contextmenu fires; that right-click must not also collapse the island.
+        if (performance.now() - popoverClosedAt < 400) return;
+        setExpanded(false); // the Esc / outside-click path
+      } else {
+        clearTimeout(artClickTimer);
+        artClickTimer = null;
+        autoExpanded = false;
+        setExpanded(true); // the same path as the double-click
+      }
+    });
+    // strip: the transparent window area never shows a menu either.
+    window.addEventListener('contextmenu', (e) => {
+      if (!inTextField(e)) e.preventDefault();
+    });
 
     dom.pill.addEventListener('dblclick', (e) => {
       e.preventDefault();
@@ -5189,6 +5274,9 @@
 
   function onSignal(sig) {
     if (!sig || typeof sig !== 'object') return;
+    // strip: first, before any focus-mode early return: focus mode mutes sounds and bumps, never the strip.
+    const stripEvent = StripEvents.stripEventFor(sig);
+    if (stripEvent) setStrip(stripEvent);
     // renew / celebrate: a renewal reminder or a renewal takes the limit pill path.
     if (sig.type === 'limit' || sig.type === 'renew' || sig.type === 'renewed') {
       onLimitSignal(sig);
@@ -5425,6 +5513,7 @@
     testHold = false;
     clockOverride = null;
     dropPeeks();
+    clearStrip(); // strip:
     osdUntil = 0;
     osdUser = false;
     limitFlash = null;
@@ -5562,6 +5651,13 @@
         box.scrollTop = Math.max(0, box.scrollTop + node.getBoundingClientRect().top - box.getBoundingClientRect().top - 4);
         return box.scrollTop;
       },
+      // strip: forces a colour for smoke captures ('idle' or null clears); getStrip reads what the CSS sees.
+      setStrip(color) {
+        if (color == null || color === 'idle') clearStrip();
+        else setStrip({ color, source: 'test' });
+        return dom.island.dataset.strip;
+      },
+      getStrip: () => dom.island.dataset.strip || 'idle',
       // limits: ends a warning on the pill at once.
       clearLimit() {
         limitFlash = null;

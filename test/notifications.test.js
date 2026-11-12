@@ -360,3 +360,36 @@ test('notify.ps1 polls slowly when idle, fast after activity, and accepts pause/
   assert.ok(text.includes("$cmd.cmd -eq 'resume'"));
   assert.ok(text.includes('ReadLineAsync'));
 });
+
+// strip: 'arrive' is the always-on sibling of 'peek' (the strip must colour in focus mode too)
+test('strip: arrive fires for every kept notification, also in focus mode where peek stays silent', () => {
+  const { n, toast, peeks, config } = setup({ focusMode: true });
+  const arrived = [];
+  n.on('arrive', (a) => arrived.push(a));
+  toast(1);
+  assert.equal(peeks.length, 0);
+  assert.equal(arrived.length, 1);
+  assert.equal(arrived[0].title, 't1');
+  assert.equal(arrived[0].appId, 'Discord.App');
+  config.focusMode = false;
+  toast(2);
+  assert.equal(peeks.length, 1);
+  assert.equal(arrived.length, 2);
+  // Dedupe and muting still apply before arrive: a repeated id and a muted app arrive nowhere.
+  toast(2);
+  config.mutedApps = ['Discord.App'];
+  toast(3);
+  assert.equal(arrived.length, 2);
+});
+
+test('strip: the arrive payload hides title and body when notificationContent is off', () => {
+  const { n, toast } = setup({ notificationContent: false });
+  const arrived = [];
+  n.on('arrive', (a) => arrived.push(a));
+  toast(7, { title: 'secret title', body: 'secret body' });
+  assert.equal(arrived.length, 1);
+  assert.equal(arrived[0].title, '');
+  assert.equal(arrived[0].body, '');
+  assert.equal(arrived[0].contentHidden, true);
+  assert.ok(!JSON.stringify(arrived).includes('secret'));
+});

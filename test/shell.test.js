@@ -364,3 +364,55 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
 });
+
+// strip: the status line on the closed pill and the right-click toggle (static renderer checks)
+test('strip: the pill strip markup, the right-click handler, the CSS rules and the strings are in place', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  const pillOpen = html.indexOf('<div id="pill"');
+  const pillBody = html.indexOf('<span id="pillBody"', pillOpen);
+  const stripAt = html.indexOf('<span id="pillStrip" class="pill__strip" aria-hidden="true"></span>', pillOpen);
+  assert.ok(pillOpen >= 0 && pillBody > pillOpen, '#pill and #pillBody');
+  assert.ok(stripAt > pillOpen && stripAt < pillBody, '#pillStrip sits in #pill, next to the face, before the body');
+  // Direct child: no element is still open between the face and the strip.
+  const between = html.slice(html.indexOf('</span>', html.indexOf('class="pill__face"')) + 7, stripAt);
+  assert.ok(!/<(?!!--)[a-z]/i.test(between), 'nothing opens between .pill__face and #pillStrip: ' + JSON.stringify(between));
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.indexOf('../shared/strip-events.js') >= 0, 'strip-events.js is loaded');
+  assert.ok(scripts.indexOf('../shared/strip-events.js') < scripts.indexOf('island.js'), 'strip-events.js loads before island.js');
+
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /dom\.island\.addEventListener\('contextmenu'/, 'the island has a contextmenu listener');
+  assert.match(js, /window\.addEventListener\('contextmenu'/, 'the transparent area suppresses the menu too');
+  assert.match(js, /popoverClosedAt/);
+  assert.match(js, /dataset\.strip|data-strip/);
+  assert.match(js, /window\.VortexStripEvents/);
+  assert.match(js, /closest\('input, textarea, \[contenteditable\]'\)/, 'text fields keep their native menu');
+
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  for (const color of ['green', 'red', 'blue', 'amber', 'accent']) {
+    assert.ok(css.includes(`.island[data-strip="${color}"] `) || css.includes(`.island[data-strip="${color}"]  `), `data-strip="${color}" rule`);
+  }
+  assert.match(css, /\.island\[data-mode="peek"\] \.pill__strip, \.island\.is-expanded \.pill__strip \{ opacity: 0; \}/);
+  const title = css.indexOf('/* ===== Status strip ===== */');
+  const vivid = css.indexOf('/* ===== Theme: vivid ===== */');
+  const formal = css.indexOf('/* ===== Theme: Formal ===== */');
+  assert.ok(title > 0 && vivid > title && formal > vivid, 'the Status strip section sits before the Vivid and Formal theme blocks');
+  assert.match(css, /\.island\[data-theme="formal"\] \.pill__strip \{ bottom: 4px; \}/);
+
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['strip.label', 'strip.idle', 'strip.green', 'strip.red', 'strip.blue', 'strip.amber', 'strip.accent']) {
+      assert.equal(typeof dict[key], 'string', `${lang}.json missing ${key}`);
+      assert.ok(dict[key].trim(), `${lang}.json empty ${key}`);
+    }
+    assert.ok(dict['strip.label'].includes('{state}'), `${lang}.json strip.label carries {state}`);
+  }
+});
+
+test('strip: main subscribes to the arrive event and sends the strip signal for PC notifications', () => {
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /arrive: onNotificationArrive/);
+  assert.match(main, /signalRenderer\(\{ type: 'strip', color: 'blue', source: 'pc-notification' \}\)/);
+  const notifications = fs.readFileSync(path.join(ROOT, 'src', 'main', 'notifications.js'), 'utf8');
+  assert.ok(notifications.indexOf("emitter.emit('arrive'") < notifications.indexOf("emitter.emit('peek'"), 'arrive fires before the peek check');
+});

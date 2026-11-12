@@ -562,5 +562,13 @@
   "phone.page.errorTooMany": "Tek seferde çok fazla dosya.",
   "phone.page.errorFailed": "Yükleme başarısız oldu. Yeniden dene.",
   "phone.page.errorBusy": "Başka bir yükleme sürüyor. Birazdan yeniden dene.",
-  "phone.page.footer": "Bu sayfa yalnız senin ağında ve Vortex'te paylaşım açıkken çalışır."
+  "phone.page.footer": "Bu sayfa yalnız senin ağında ve Vortex'te paylaşım açıkken çalışır.",
+
+  "strip.label": "Durum çizgisi: {state}",
+  "strip.idle": "yeni bir şey yok",
+  "strip.green": "bir ajan işini bitirdi",
+  "strip.red": "bir ajan hata verdi",
+  "strip.blue": "yeni bir mesaj ya da dosya",
+  "strip.amber": "onayını bekliyor",
+  "strip.accent": "sayaç bitti"
 }

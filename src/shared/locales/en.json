@@ -562,5 +562,13 @@
   "phone.page.errorTooMany": "Too many files at once.",
   "phone.page.errorFailed": "The upload failed. Try again.",
   "phone.page.errorBusy": "Another upload is running. Try again in a moment.",
-  "phone.page.footer": "This page works only on your network and only while sharing is on in Vortex."
+  "phone.page.footer": "This page works only on your network and only while sharing is on in Vortex.",
+
+  "strip.label": "Status line: {state}",
+  "strip.idle": "nothing new",
+  "strip.green": "an agent finished",
+  "strip.red": "an agent hit an error",
+  "strip.blue": "a new message or file",
+  "strip.amber": "waiting for your OK",
+  "strip.accent": "the timer finished"
 }

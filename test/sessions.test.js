@@ -709,3 +709,44 @@ test('status events carry the Codex agent and report sessions removed as stale',
   store.clearStale();
   assert.deepEqual(statuses, ['c1:codex:idle>working', 'c1:codex:working>done', 'c1:codex:done>ended']);
 });
+
+// strip: the 'message' signal for agent notifications that are neither prompts
+test('strip: a Notification that is not a permission or idle prompt emits a clipped message signal', () => {
+  const { ev, signals } = setup();
+  ev('UserPromptSubmit', { prompt: 'p' });
+  ev('Notification', { notification_type: 'elicitation_dialog', message: 'x'.repeat(260) });
+  const msgs = signals.filter((s) => s.type === 'message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].sessionId, 's1');
+  assert.equal(msgs[0].project, 'alpha');
+  assert.equal(msgs[0].agent, 'claude');
+  assert.equal(msgs[0].text.length, 200);
+  assert.ok(msgs[0].text.endsWith('…'));
+  // Without a message the text is empty, never undefined.
+  ev('Notification', { notification_type: 'auth_required' });
+  assert.equal(signals.filter((s) => s.type === 'message').at(-1).text, '');
+});
+
+test('strip: permission_prompt and idle_prompt notifications never emit a message signal', () => {
+  const { ev, signals, session } = setup();
+  ev('UserPromptSubmit', { prompt: 'p' });
+  ev('Notification', { notification_type: 'permission_prompt', message: 'needs ok' });
+  assert.equal(session().status, 'waiting');
+  ev('Stop', { last_assistant_message: 'done' });
+  ev('Notification', { notification_type: 'idle_prompt', message: 'sits at the prompt' });
+  assert.deepEqual(signals.filter((s) => s.type === 'message'), []);
+});
+
+test('strip: a subagent Notification follows the same rule', () => {
+  const { ev, signals } = setup();
+  ev('UserPromptSubmit', { prompt: 'p' });
+  ev('SubagentStart', { agent_id: 'a1', agent_type: 'Explore' });
+  ev('Notification', { agent_id: 'a1', notification_type: 'permission_prompt', message: 'ok?' });
+  ev('Notification', { agent_id: 'a1', notification_type: 'idle_prompt', message: 'idle' });
+  assert.deepEqual(signals.filter((s) => s.type === 'message'), []);
+  ev('Notification', { agent_id: 'a1', notification_type: 'auth_required', message: 'log in again' });
+  const msgs = signals.filter((s) => s.type === 'message');
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].text, 'log in again');
+  assert.equal(msgs[0].sessionId, 's1');
+});

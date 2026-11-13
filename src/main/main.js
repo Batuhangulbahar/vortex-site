@@ -102,6 +102,8 @@ const ctx = {
   shot: null, // shot: the screenshot service (Pictures\Vortex; userData\pictures in smoke)
   shotBusy: false, // shot: a capture is running (a second press is ignored)
   shotError: null, // shot: the last capture's error code, shown in Settings (null after a success)
+  loginItem: null, // startup: { supported, on, blocked, error }, Windows' real Run entry state (cached)
+  loginItemError: null, // startup: 'failed' when the last change was not accepted
   quitting: false,
   timers: [],
   notifications: new Set(),
@@ -334,6 +336,7 @@ function buildState() {
     clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
     notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
     phone: ctx.fake && ctx.fake.phone ? ctx.fake.phone : phoneState(), // phone:
+    loginItem: ctx.loginItem || readLoginItem(), // startup: what Windows really does at sign-in
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -1780,7 +1783,9 @@ const SETTABLE = {
   // tabs: the dock tabs the user hid (config.js drops Home, unknown ids and duplicates)
   hiddenTabs: (v) => require('./config').isHiddenTabs(v),
   // phone: the remembered LAN address (main checks it against the PC's own addresses before use)
-  phoneAdapter: (v) => v === null || (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(v))
+  phoneAdapter: (v) => v === null || (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(v)),
+  // battery: Settings › General › Show battery
+  batteryIndicator: isBool
 };
 
 function validCity(v) {
@@ -1807,17 +1812,48 @@ const NORMALIZE = {
   spotifyClientId: (v) => v.trim()
 };
 
-function applyLoginItem(on) {
-  if (SMOKE) return;
+// startup: the options that identify Vortex's Run entry. A dev run (npm start, Batu's install) is
+// Electron's own exe with the project folder as its argument; the packaged app is its own exe.
+function loginItemOptions() {
+  return app.isPackaged ? {} : { path: process.execPath, args: [path.resolve(app.getAppPath())] };
+}
+
+// startup: the real state, read back from Windows (cached; refreshed at start, after a change and
+// whenever the island opens).
+function readLoginItem() {
+  if (SMOKE) {
+    ctx.loginItem = { supported: true, on: ctx.config.get().launchAtLogin === true, blocked: false, error: ctx.loginItemError || null };
+    return ctx.loginItem;
+  }
   try {
-    const opts = { openAtLogin: Boolean(on) };
-    if (!app.isPackaged) {
-      opts.path = process.execPath;
-      opts.args = [path.resolve(app.getAppPath())];
-    }
-    app.setLoginItemSettings(opts);
+    const s = app.getLoginItemSettings(loginItemOptions());
+    const on = s.openAtLogin === true;
+    // executableWillLaunchAtLogin is false when the Run entry exists but Windows has it disabled.
+    ctx.loginItem = { supported: true, on, blocked: on && s.executableWillLaunchAtLogin === false, error: ctx.loginItemError || null };
+  } catch (err) {
+    console.warn('[vortex] could not read launch-at-login:', errMessage(err));
+    ctx.loginItem = { supported: false, on: false, blocked: false, error: null };
+  }
+  return ctx.loginItem;
+}
+
+function applyLoginItem(on) {
+  // startup: smoke never writes the registry, but the cached state must follow the config
+  if (SMOKE) { readLoginItem(); return; }
+  const want = Boolean(on);
+  try {
+    // startup: the same path/args as readLoginItem, or Windows compares another entry; enabled: true
+    // because this runs only for an explicit toggle or to re-create a missing entry (see start()).
+    app.setLoginItemSettings({ ...loginItemOptions(), openAtLogin: want, enabled: true });
+    ctx.loginItemError = null;
   } catch (err) {
     console.warn('[vortex] could not change launch-at-login:', errMessage(err));
+    ctx.loginItemError = 'failed';
+  }
+  const now = readLoginItem();
+  if (now.supported && now.on !== want) {
+    ctx.loginItemError = 'failed';
+    now.error = 'failed';
   }
 }
 
@@ -1923,6 +1959,8 @@ function registerIpc() {
   ipcMain.on('vortex:expanded', (event, on) => {
     if (!fromIsland(event)) return;
     ctx.expanded = Boolean(on);
+    // startup: a cheap registry read, so a change made in Task Manager while Vortex runs shows
+    if (ctx.expanded) readLoginItem();
     // Until Codex reports the hooks as trusted, opening the island re-checks (rate-limited).
     if (ctx.expanded && !['trusted', 'managed'].includes(ctx.codexTrust)) refreshCodexTrust();
     watchDrawer(ctx.expanded);
@@ -2885,7 +2923,11 @@ async function start() {
   createWindow();
   createAppTray();
   registerShortcuts();
-  if (ctx.config.get().launchAtLogin) applyLoginItem(true);
+  // startup: read the real state first. Re-create the Run entry only when it is missing (e.g. the
+  // project folder moved); never re-enable an entry the user switched off in Task Manager or
+  // Settings › Apps › Startup — Electron's set would silently rewrite the StartupApproved value.
+  const login = readLoginItem();
+  if (ctx.config.get().launchAtLogin && login.supported && !login.on) applyLoginItem(true);
 
   await startServer();
   await refreshConnection();
@@ -5370,6 +5412,146 @@ async function smokePhone(lang, written) {
   console.log(`[vortex-smoke] phone (${lang}): page, upload into the drawer, blue strip, wrong token, Stop, panel, upload, no network and pill ok`);
 }
 
+// battery: the glyph on the closed pill and Home (fake readings only; smoke never subscribes to
+// the real Battery Status API), the low / critical strip, and Settings › General › Start with Windows.
+async function smokeBattery(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('compact');
+  await smokeTestHook('setStrip', 'idle');
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const getBattery = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getBattery())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+  const getStrip = () => testHook('window.__vortexTest.getStrip()');
+  const pillLabel = () => testHook(`document.getElementById('pill').getAttribute('aria-label')`);
+  const setBattery = async (reading) => {
+    await smokeTestHook('setBattery', reading);
+    await delay(60);
+    return getBattery();
+  };
+
+  // The real battery never reaches a capture: nothing shows before the first fake reading.
+  const before = await getBattery();
+  if (before.shown || before.chip) throw new Error(`the real battery reached a smoke run: ${JSON.stringify(before)}`);
+
+  // 1. The glyph and percent on the idle pill.
+  const pill = await setBattery({ pct: 84, charging: false });
+  const pct84 = t('battery.pct', { pct: 84 });
+  if (!pill.shown || pill.text !== pct84 || pill.level !== 'ok' || pill.charging) throw new Error(`battery-pill: ${JSON.stringify(pill)}`);
+  if (!String(await pillLabel()).includes(t('battery.label', { pct: 84 }))) throw new Error('battery-pill: the spoken label has no battery');
+  if ((await getStrip()) !== 'idle') throw new Error('battery-pill: 84 % coloured the strip');
+  await capture('battery-pill', lang, written);
+
+  // 2. Below 20 %: an amber strip that names the battery, and an amber fill.
+  const low = await setBattery({ pct: 18, charging: false });
+  if ((await getStrip()) !== 'amber' || low.level !== 'low') throw new Error(`battery-low: strip ${await getStrip()}, ${JSON.stringify(low)}`);
+  if (!String(await pillLabel()).includes(t('strip.batteryLow'))) throw new Error(`battery-low: the label does not name the battery: ${await pillLabel()}`);
+  await capture('battery-low', lang, written);
+  // Not pictured: below 10 % turns red; charging adds no new event and the fill is 'ok' again.
+  const critical = await setBattery({ pct: 9, charging: false });
+  if ((await getStrip()) !== 'red' || critical.level !== 'critical') throw new Error(`battery critical: strip ${await getStrip()}, ${JSON.stringify(critical)}`);
+  if (!String(await pillLabel()).includes(t('strip.batteryCritical'))) throw new Error('battery critical: the label does not name the battery');
+  const charging = await setBattery({ pct: 9, charging: true });
+  if ((await getStrip()) !== 'red' || charging.level !== 'ok' || !charging.charging) throw new Error(`battery charging: strip ${await getStrip()}, ${JSON.stringify(charging)}`);
+  // The same threshold does not fire twice: re-armed by the charge, 18 % fires amber once only.
+  await setBattery({ pct: 18, charging: false });
+  await smokeTestHook('setStrip', 'idle');
+  await setBattery({ pct: 17, charging: false });
+  if ((await getStrip()) !== 'idle') throw new Error('battery: 17 % after 18 % fired the low threshold again');
+  await smokeTestHook('setStrip', 'idle');
+
+  // 3. Home: the header chip with the bolt while charging (also in Large).
+  await setView('expanded');
+  await smokeTab('home');
+  const home = await setBattery({ pct: 45, charging: true });
+  const chipVisible = await testHook(`(() => { const n = document.getElementById('chipBattery'); const r = n.getBoundingClientRect(); const bolt = n.querySelector('.bat__bolt'); const glyph = n.querySelector('.bat').getBoundingClientRect(); return !n.hidden && r.width > 20 && glyph.left >= r.left && glyph.right <= r.right && getComputedStyle(bolt).display !== 'none'; })()`);
+  if (!home.chip || home.chipLabel !== t('battery.charging', { pct: 45 }) || !home.chipCharging || !chipVisible) throw new Error(`battery-home: ${JSON.stringify(home)} visible ${chipVisible}`);
+  await captureSizes('battery-home', lang, written);
+
+  // 4. Settings › General › Start with Windows, switched on through the real switch.
+  await setView('settings');
+  await smokeScrollSettings('startup');
+  const sw = '.switch[data-setting="launchAtLogin"]';
+  const checked = () => testHook(`document.querySelector(${JSON.stringify(sw)}).getAttribute('aria-checked')`);
+  if (ctx.config.get().launchAtLogin !== false || (await checked()) !== 'false') throw new Error('settings-startup: the switch is not off at the start');
+  const label = await testHook(`document.querySelector('.setting [data-i18n="settings.launchAtLogin"]').textContent`);
+  if (label !== t('settings.launchAtLogin')) throw new Error(`settings-startup: label ${JSON.stringify(label)}`);
+  if (!(await click(sw))) throw new Error('settings-startup: the switch could not be clicked');
+  await waitFor('Start with Windows in the config', async () => ctx.config.get().launchAtLogin === true);
+  await waitFor('the switch reads on', async () => (await checked()) === 'true');
+  const hint = await testHook(`(() => { const n = document.getElementById('launchAtLoginHint'); return JSON.stringify([n.textContent, n.classList.contains('is-warn')]); })()`);
+  if (hint !== JSON.stringify([t('settings.launchAtLoginHint'), false])) throw new Error(`settings-startup: hint ${hint}`);
+  await capture('settings-startup', lang, written);
+  // Not pictured: the blocked and failed hints from Windows' state, then off again.
+  ctx.loginItemError = 'failed';
+  readLoginItem();
+  sendStateNow();
+  await waitFor('the failed hint', async () => (await testHook(`document.getElementById('launchAtLoginHint').textContent`)) === t('settings.launchAtLoginFailed'));
+  ctx.loginItemError = null;
+  if (!(await click(sw))) throw new Error('settings-startup: the switch could not be clicked off');
+  await waitFor('Start with Windows off in the config', async () => ctx.config.get().launchAtLogin === false);
+  await waitFor('the switch reads off', async () => (await checked()) === 'false');
+  await waitFor('the plain hint', async () => (await testHook(`document.getElementById('launchAtLoginHint').textContent`)) === t('settings.launchAtLoginHint'));
+
+  // Not pictured: Show battery off hides the glyph; null hides it; a crossing while open waits for collapse.
+  await setView('compact');
+  await smokeTestHook('setStrip', 'idle');
+  await setBattery({ pct: 84, charging: false });
+  setSettings({ batteryIndicator: false });
+  await waitFor('Show battery off hides the glyph', async () => !(await getBattery()).shown);
+  setSettings({ batteryIndicator: true });
+  await waitFor('Show battery on brings it back', async () => (await getBattery()).shown);
+  if ((await setBattery(null)).shown) throw new Error('battery: a null reading still shows');
+  await setView('expanded');
+  await setBattery({ pct: 18, charging: false });
+  if ((await getStrip()) !== 'idle') throw new Error('battery: the strip changed while the island was open');
+  await setView('compact');
+  await waitFor('the kept crossing on collapse', async () => (await getStrip()) === 'amber');
+  await smokeTestHook('setStrip', 'idle');
+
+  // Crowded pill (not counted): focus mode, a full battery, the limit badge, the phone glyph and the
+  // longest date-place texts; the percent gives way so nothing spills out of the pill.
+  const crowded = async (name) => {
+    await delay(80);
+    const fit = JSON.parse(await testHook(`(() => {
+      const island = document.getElementById('island');
+      const body = document.getElementById('pillBody');
+      return JSON.stringify({ scroll: body.scrollWidth, w: parseFloat(getComputedStyle(island).getPropertyValue('--pill-w')) });
+    })()`));
+    const b = await getBattery();
+    if (!b.shown || fit.scroll > fit.w + 0.5) throw new Error(`${name}: the pill spills (${JSON.stringify(fit)}, ${JSON.stringify(b)})`);
+    console.log(`[vortex-smoke] ${name}-${lang}: ${fit.scroll}/${fit.w} px, tight ${b.tight} out ${b.out}`);
+    if (process.env.VORTEX_SMOKE_EXTRA) await capture(`extra-${name}`, lang, []);
+  };
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.phone = { available: true, running: true, url: 'http://192.168.1.24:51734/s/6d2f8a41c09b7e35f1a4d8c2b6e09f73/', host: '192.168.1.24', port: 51734,
+    adapters: [{ name: 'Wi-Fi', address: '192.168.1.24' }], chosen: '192.168.1.24', expiresAt: SMOKE_NOW + 9 * 60000, requests: 0, upload: null, error: null };
+  ctx.fake.usage = smokeUsage('sleep');
+  setSettings({ focusMode: true });
+  sendStateNow();
+  await setBattery({ pct: 100, charging: false });
+  await crowded('pill-crowded');
+  ctx.fake.usage = smokeUsage('alert');
+  setSettings({ pillDate: 'countdown' });
+  await crowded('pill-crowded-countdown');
+  const left = 117 * 60000 + 42000;
+  ctx.fake.timer = { status: 'running', durationMs: 7200000, endAt: SMOKE_NOW + left, remainingMs: left, presets: [5, 15, 25, 50], finishedAt: null, focusRestore: null };
+  sendStateNow();
+  await crowded('pill-crowded-timer');
+  setSettings({ focusMode: false, pillDate: 'short' });
+  await smokeTestHook('setBattery', undefined);
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await delay(60);
+  if ((await getBattery()).shown) throw new Error('battery: the baseline after the scene still shows a battery');
+  console.log(`[vortex-smoke] battery (${lang}): pill, low and critical strip, charging, Home chip, Start with Windows, Show battery and crowded pill ok`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -5399,6 +5581,7 @@ async function runSmoke() {
     await smokeTabs(lang, written);
     await smokeScreenshot(lang, written);
     await smokePhone(lang, written);
+    await smokeBattery(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -5414,8 +5597,10 @@ async function runSmoke() {
   // (the tab, also in Large, and its empty state) and the 2 tab scenes (Settings › Hide tabs and the
   // dock without two hidden tabs) and the 2 screenshot scenes (the "Screenshot saved" pill and
   // Settings › General › Screenshot key) and the 5 phone scenes (the share panel, also in Large, an
-  // upload in progress, no network, and the closed pill with the phone glyph).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5) * SMOKE_LANGS.length;
+  // upload in progress, no network, and the closed pill with the phone glyph) and the 5 battery /
+  // start with Windows scenes (the pill glyph, the low-battery strip, the Home chip, also in Large,
+  // and Settings › General › Start with Windows).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

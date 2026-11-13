@@ -13,6 +13,7 @@
   const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
   const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
+  const Battery = window.VortexBattery; // battery: readings, the low / critical crossings and the glyph colour
   const NotesFormat = window.VortexNotesFormat; // notes: checkbox lines and the display order
   const Accel = window.VortexAccel; // shot: the capture-key recorder (key part from e.code) and its labels
   const api = window.vortex || createStubApi();
@@ -122,6 +123,8 @@
     pillDate: $('pillDate'),
     pillWeather: $('pillWeather'),
     pillFocus: $('pillFocus'),
+    pillBattery: $('pillBattery'), // battery:
+    chipBattery: $('chipBattery'),
     pillWxIcon: $('pillWxIcon'),
     pillWxTemp: $('pillWxTemp'),
     pillArtBtn: $('pillArtBtn'),
@@ -322,6 +325,7 @@
     accentRow: $('accentRow'), // theme: the Vivid accent row (hidden in the other themes)
     accentSeg: $('accentSeg'),
     effectsHint: $('effectsHint'),
+    launchAtLoginHint: $('launchAtLoginHint'), // startup:
     sizeSeg: $('sizeSeg'),
     pillDateSeg: $('pillDateSeg'),
     // renew
@@ -600,7 +604,8 @@
       launchSummary: true, // launch:
       timerFocus: false, // timer:
       clipboardPaused: false, clipboardAutoClear: 'never', // clipboard:
-      hiddenTabs: [] // tabs:
+      hiddenTabs: [], // tabs:
+      batteryIndicator: true // battery:
     }, src.settings || {});
     if (!CLIP_AUTO_CLEAR.includes(settings.clipboardAutoClear)) settings.clipboardAutoClear = 'never';
     if (typeof settings.screenshotShortcut !== 'string') settings.screenshotShortcut = ''; // shot:
@@ -635,7 +640,19 @@
       timer: normTimer(src.timer), // timer:
       clipboard: normClipboard(src.clipboard), // clipboard:
       notes: normNotes(src.notes), // notes:
-      phone: normPhone(src.phone) // phone:
+      phone: normPhone(src.phone), // phone:
+      loginItem: normLoginItem(src.loginItem) // startup:
+    };
+  }
+
+  // startup: Windows' real Run entry state from main (booleans; the error code whitelisted).
+  function normLoginItem(x) {
+    const l = isObj(x) ? x : {};
+    return {
+      supported: l.supported !== false,
+      on: l.on === true,
+      blocked: l.blocked === true,
+      error: l.error === 'failed' ? 'failed' : null
     };
   }
 
@@ -1836,24 +1853,37 @@
   // never stored, so answering the request in the terminal removes the amber at once and the stored
   // colour (if any) shows again.
   function stripColor(tone) {
-    const liveTone = tone === undefined ? (primary() || { tone: 'idle' }).tone : tone;
-    if (state.pending.length || liveTone === 'waiting') return 'amber';
+    if (stripWaiting(tone)) return 'amber';
     return strip ? strip.color : 'idle';
+  }
+
+  // strip: a pending permission or a waiting agent paints the live amber.
+  function stripWaiting(tone) {
+    const liveTone = tone === undefined ? (primary() || { tone: 'idle' }).tone : tone;
+    return state.pending.length > 0 || liveTone === 'waiting';
   }
 
   function renderStrip(tone) {
     dom.island.dataset.strip = stripColor(tone);
   }
 
+  // battery: a stored event from one of these sources names itself instead of the colour's default
+  // text (a pending permission's amber still reads strip.amber). Written out for the i18n test.
+  const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical' };
+
   function stripLabel(tone) {
-    return t('strip.label', { state: t(STRIP_KEYS[stripColor(tone)] || STRIP_KEYS.idle) });
+    const color = stripColor(tone);
+    const own = strip && !stripWaiting(tone) && strip.color === color && Object.hasOwn(STRIP_SOURCE_KEYS, strip.source)
+      ? STRIP_SOURCE_KEYS[strip.source] : null;
+    return t('strip.label', { state: t(own || STRIP_KEYS[color] || STRIP_KEYS.idle) });
   }
 
   // strip: a new event while the island is closed. An open panel already shows the event, so the
   // strip reports only what happened while the island was closed. A newer event always wins and
   // restarts the hold (STRIP_HOLD_MS, 30 s); opening the island clears it.
+  // battery: returns false when the event was not applied (the island is open), true otherwise.
   function setStrip(ev) {
-    if (expanded) return;
+    if (expanded) return false;
     strip = StripEvents.reduceStrip(strip, ev, Date.now());
     clearTimeout(stripTimer);
     stripTimer = setTimeout(() => {
@@ -1862,6 +1892,7 @@
       renderStrip();
     }, StripEvents.STRIP_HOLD_MS + 30);
     renderStrip();
+    return true;
   }
 
   function clearStrip() {
@@ -1869,6 +1900,84 @@
     clearTimeout(stripTimer);
     stripTimer = null;
     renderStrip();
+  }
+
+  // ---------- battery: the glyph on the closed pill and Home, and the low-battery strip ----------
+
+  let battery = null; // battery: the last reading { pct, charging }, or null (no battery / nothing to show)
+  let batteryArmed = { low: true, critical: true }; // battery: which thresholds may still fire
+  // battery: undefined = the real API drives the readings; anything else is a smoke / demo value.
+  let batteryOverride = (SMOKE || DEMO) ? null : undefined;
+
+  // battery: subscribes to the Battery Status API once. Smoke and demo never do: the PC's live
+  // percent would change the auto-sized pill from run to run and could fire a start-up strip.
+  function initBattery() {
+    if (SMOKE || DEMO) return;
+    if (typeof navigator.getBattery !== 'function') return;
+    navigator.getBattery().then((m) => {
+      const update = () => onBattery(Battery.readBattery(m));
+      m.addEventListener('levelchange', update);
+      m.addEventListener('chargingchange', update);
+      update();
+    }).catch(() => onBattery(null));
+  }
+
+  function onBattery(reading) {
+    if (batteryOverride !== undefined) return;
+    battery = reading;
+    checkBattery();
+    render();
+  }
+
+  // battery: a crossing colours the strip through setStrip (30 s hold, closed island only). One that
+  // happens while the island is open is not applied, so it stays armed and shows on collapse.
+  function checkBattery() {
+    const r = Battery.batteryAlert(batteryArmed, battery);
+    if (r.color) {
+      const applied = setStrip({ color: r.color, source: r.color === 'red' ? 'battery-critical' : 'battery-low' });
+      if (applied) batteryArmed = r.armed;
+    } else {
+      batteryArmed = r.armed;
+    }
+  }
+
+  function batteryShown() {
+    return Boolean(battery) && state.settings.batteryIndicator !== false;
+  }
+
+  // battery: writes the glyph (fill, level colour, bolt) into one of the two nodes.
+  function paintBattery(node) {
+    node.style.setProperty('--bat-fill', (clamp(battery.pct, 0, 100) / 100).toFixed(2));
+    node.dataset.level = Battery.batteryLevelClass(battery);
+    node.dataset.charging = String(battery.charging === true);
+  }
+
+  function batterySpoken() {
+    return t(battery.charging ? 'battery.charging' : 'battery.label', { pct: battery.pct });
+  }
+
+  // battery: the idle pill's glyph; returns its spoken text ('' when hidden). sizePill may add
+  // .is-tight afterwards when the pill is too wide, so every render starts without it.
+  function renderBattery() {
+    const show = batteryShown();
+    dom.pillBattery.hidden = !show;
+    dom.pillBattery.classList.remove('is-tight', 'is-out');
+    if (!show) return '';
+    paintBattery(dom.pillBattery);
+    setText(dom.pillBattery.querySelector('.pill__battery-text'), t('battery.pct', { pct: battery.pct }));
+    return batterySpoken();
+  }
+
+  // battery: the Home header chip (rendered with the header, whatever the pill shows). The glyph
+  // only; the percent is in its tooltip and spoken label.
+  function renderBatteryChip() {
+    const show = batteryShown();
+    dom.chipBattery.hidden = !show;
+    if (!show) return;
+    paintBattery(dom.chipBattery);
+    const label = batterySpoken();
+    dom.chipBattery.title = label;
+    dom.chipBattery.setAttribute('aria-label', label);
   }
 
   // ---------- timer: the focus timer (tab, countdown on the pill, alarm) ----------
@@ -1920,10 +2029,11 @@
     dom.pillWeather.hidden = true;
     const focus = state.settings.focusMode === true;
     dom.pillFocus.hidden = !focus;
+    const batteryLabel = renderBattery(); // battery: the glyph stays next to the countdown
     const hasError = state.sessions.some((s) => s.status === 'error');
     lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
     const label = t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time });
-    return [label, focus ? t('focus.pill') : ''].filter(Boolean).join(' · ');
+    return [label, focus ? t('focus.pill') : '', batteryLabel].filter(Boolean).join(' · ');
   }
 
   // timer: the agent line with the time left after it. The activity is ellipsized, never the time.
@@ -3737,6 +3847,9 @@
     const focus = state.settings.focusMode === true;
     dom.pillFocus.hidden = !focus;
     if (focus) extra = [extra, t('focus.pill')].filter(Boolean).join(' · ');
+    // battery: the glyph and percent after the focus ring
+    const batteryLabel = renderBattery();
+    if (batteryLabel) extra = [extra, batteryLabel].filter(Boolean).join(' · ');
     if (phoneLabel) extra = [extra, phoneLabel].filter(Boolean).join(' · ');
     // A session that ended in an error stays visible as a dizzy Lumo next to the clock.
     const hasError = state.sessions.some((s) => s.status === 'error');
@@ -3823,7 +3936,16 @@
     const min = mode === 'idle' ? 168 : PILL_MIN;
     // renew: "2 gün sonra yenilenir · Claude · Haftalık · %38 kaldı" needs the peek width.
     const max = mode === 'limit' && limitFlash && limitFlash.type === 'renew' ? PEEK_W : PILL_MAX;
-    const width = Math.round(Math.min(max, Math.max(min, natural)));
+    // battery: in a crowded idle pill the battery gives way first: the percent hides (the spoken
+    // label keeps it); if the content still spills past PILL_MAX, the glyph hides too. The body is
+    // capped at PILL_MAX by CSS, so the spill shows in scrollWidth, not in offsetWidth.
+    let fit = natural;
+    if (mode === 'idle' && !dom.pillBattery.hidden && dom.pillBody.scrollWidth > PILL_MAX) {
+      dom.pillBattery.classList.add('is-tight');
+      if (dom.pillBody.scrollWidth > PILL_MAX) dom.pillBattery.classList.add('is-out');
+      fit = dom.pillBody.offsetWidth;
+    }
+    const width = Math.round(Math.min(max, Math.max(min, fit)));
     dom.island.style.setProperty('--pill-w', width + 'px');
   }
 
@@ -3848,6 +3970,7 @@
     setText(dom.hdDate, stripDate(now, frameOf(panelView) !== 'classic'));
     setText(dom.hdTime, hhmm(now));
     renderClaudeSummary();
+    renderBatteryChip(); // battery: the Home chip
   }
 
   function renderTabs() {
@@ -5744,13 +5867,23 @@
     // theme: Formal keeps the light off, so its switch reads off and cannot be changed there; the
     // stored value stays as it was and comes back with Calm.
     const fxLocked = themeName() === 'formal';
+    const login = state.loginItem;
     for (const sw of document.querySelectorAll('.switch[data-setting]')) {
-      const locked = fxLocked && sw.dataset.setting === 'effects';
-      sw.setAttribute('aria-checked', String(locked ? false : !!s[sw.dataset.setting]));
-      sw.disabled = locked;
+      const key = sw.dataset.setting;
+      const locked = fxLocked && key === 'effects';
+      // startup: the switch shows Windows' real state, not the stored intent
+      const checked = key === 'launchAtLogin' ? login.on : locked ? false : !!s[key];
+      sw.setAttribute('aria-checked', String(checked));
+      sw.disabled = locked || (key === 'launchAtLogin' && login.supported === false);
       sw.closest('.setting')?.classList.toggle('is-locked', locked);
     }
     if (dom.effectsHint) setText(dom.effectsHint, t(fxLocked ? 'settings.effectsFormal' : 'settings.effectsHint'));
+    // startup: a warning when Windows has the entry switched off or did not take the change
+    if (dom.launchAtLoginHint) {
+      const warn = login.blocked ? 'settings.launchAtLoginBlocked' : login.error === 'failed' ? 'settings.launchAtLoginFailed' : null;
+      setText(dom.launchAtLoginHint, t(warn || 'settings.launchAtLoginHint'));
+      dom.launchAtLoginHint.classList.toggle('is-warn', Boolean(warn));
+    }
   }
 
   // Each choice shows today's date in that format (in the UI language) above its name; the
@@ -6325,6 +6458,8 @@
           renderHeader(dom.island.dataset.tone);
         }
       }, 300);
+      // battery: a crossing that happened while the island was open shows now
+      checkBattery();
       render();
     }
     syncViewAttr();
@@ -6815,7 +6950,9 @@
     for (const sw of document.querySelectorAll('.switch[data-setting]')) {
       sw.addEventListener('click', () => {
         const key = sw.dataset.setting;
-        changeSetting({ [key]: !state.settings[key] });
+        // startup: flip what the switch shows (Windows' real state), not the stored intent
+        const next = key === 'launchAtLogin' ? !(state.loginItem && state.loginItem.on) : !state.settings[key];
+        changeSetting({ [key]: next });
       });
     }
     // renew: the day choice (click, or Arrow keys on the checked one) and the "also 1 day" switch.
@@ -7271,6 +7408,9 @@
     phoneQr = null;
     phoneBusy = false;
     phoneStartError = null;
+    batteryOverride = null; // battery: back to the smoke / demo baseline (no battery), re-armed
+    battery = null;
+    batteryArmed = { low: true, critical: true };
   }
 
   function forceView(view) {
@@ -7403,6 +7543,29 @@
         return dom.island.dataset.strip;
       },
       getStrip: () => dom.island.dataset.strip || 'idle',
+      // battery: a fake reading ({ pct, charging } or null) through the same crossing path as the real
+      // API; undefined puts back the smoke / demo baseline (null). getBattery reads the pill glyph.
+      setBattery(reading) {
+        const r = reading === undefined ? null
+          : isObj(reading) && Number.isFinite(reading.pct) ? { pct: Math.round(clamp(reading.pct, 0, 100)), charging: reading.charging === true } : null;
+        batteryOverride = r;
+        battery = r;
+        checkBattery();
+        render();
+        return battery;
+      },
+      getBattery: () => ({
+        shown: !dom.pillBattery.hidden,
+        text: dom.pillBattery.querySelector('.pill__battery-text').textContent,
+        level: dom.pillBattery.dataset.level || null,
+        charging: dom.pillBattery.dataset.charging === 'true',
+        tight: dom.pillBattery.classList.contains('is-tight'),
+        out: dom.pillBattery.classList.contains('is-out'),
+        chip: !dom.chipBattery.hidden,
+        chipLabel: dom.chipBattery.getAttribute('aria-label') || '',
+        chipLevel: dom.chipBattery.dataset.level || null,
+        chipCharging: dom.chipBattery.dataset.charging === 'true'
+      }),
       // shot: the capture-key row and the status flash, for smoke checks.
       getCapture: () => ({
         recording: captureRecording,
@@ -7547,6 +7710,7 @@
           : which === 'clipboard' ? $('setClipboard')
           : which === 'tabs' ? rowOf('#hideTabs') // tabs:
           : which === 'capture' ? rowOf('#captureKey') // shot:
+          : which === 'startup' ? rowOf('[data-setting="launchAtLogin"]') // startup:
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;
@@ -7570,6 +7734,7 @@
   // ---------- boot ----------
 
   bindEvents();
+  initBattery(); // battery: the real API (never in smoke or demo)
   syncViewAttr();
   render();
   scheduleMinuteTick();

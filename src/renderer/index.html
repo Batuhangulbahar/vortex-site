@@ -34,6 +34,11 @@
         <span id="pillFocus" class="pill__focus" data-i18n-title="focus.pill" hidden>
           <svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.9"/><circle class="pill__focus-dot" cx="5" cy="5" r="1.3"/></svg>
         </span>
+        <!-- battery: glyph + percent on the idle pill; hidden without a battery -->
+        <span id="pillBattery" class="pill__battery" hidden>
+          <svg class="bat" viewBox="0 0 20 10" aria-hidden="true"><rect class="bat__shell" x="0.75" y="0.75" width="16" height="8.5" rx="2"/><path class="bat__tip" d="M18.4 3.4v3.2"/><rect class="bat__fill" x="2.4" y="2.4" width="12.7" height="5.2" rx="1"/><path class="bat__bolt" d="M10.6 1.2 6.6 5.6h3l-1 3.2 4.4-4.9H10z"/></svg>
+          <span class="pill__battery-text"></span>
+        </span>
         <!-- phone: a small phone outline while the phone share runs (the Drawer's phone panel is open) -->
         <span id="pillPhone" class="pill__phone" role="img" data-i18n-label="phone.pillLabel" hidden>
           <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
@@ -107,6 +112,11 @@
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4"/><circle class="hchip__focus-dot" cx="8" cy="8" r="1.7"/></svg>
               <span id="chipFocusText" class="hchip__text" data-i18n="focus.on" hidden>Focus on</span>
             </button>
+            <!-- battery: the same glyph on Home (the header has no room for the percent next to the
+                 Claude chip, so the percent is in its tooltip and spoken label); hidden without a battery -->
+            <div id="chipBattery" class="hchip hchip--static hchip--icon hchip--battery" data-for="home" role="img" hidden>
+              <svg class="bat" viewBox="0 0 20 10" aria-hidden="true"><rect class="bat__shell" x="0.75" y="0.75" width="16" height="8.5" rx="2"/><path class="bat__tip" d="M18.4 3.4v3.2"/><rect class="bat__fill" x="2.4" y="2.4" width="12.7" height="5.2" rx="1"/><path class="bat__bolt" d="M10.6 1.2 6.6 5.6h3l-1 3.2 4.4-4.9H10z"/></svg>
+            </div>
             <div class="hchip hchip--static" data-for="notifications" data-i18n-title="focus.label">
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4"/><circle class="hchip__focus-dot" cx="8" cy="8" r="1.7"/></svg>
               <button type="button" class="switch switch--xs" role="switch" data-setting="focusMode" data-i18n-label="focus.label"><span class="switch__knob"></span></button>
@@ -632,10 +642,18 @@
 
                 <div class="setting">
                   <div class="setting__text">
-                    <span class="setting__label" data-i18n="settings.launchAtLogin">Launch at login</span>
-                    <span class="setting__hint" data-i18n="settings.launchAtLoginHint"></span>
+                    <span class="setting__label" data-i18n="settings.launchAtLogin">Start with Windows</span>
+                    <span id="launchAtLoginHint" class="setting__hint" data-i18n="settings.launchAtLoginHint"></span>
                   </div>
                   <button type="button" class="switch" role="switch" data-setting="launchAtLogin" data-i18n-label="settings.launchAtLogin"><span class="switch__knob"></span></button>
+                </div>
+
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.battery">Show battery</span>
+                    <span class="setting__hint" data-i18n="settings.batteryHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="batteryIndicator" data-i18n-label="settings.battery"><span class="switch__knob"></span></button>
                 </div>
 
                 <div class="setting setting--connection">
@@ -1003,6 +1021,7 @@
   <script src="../shared/pace.js"></script>
   <script src="../shared/perm-keys.js"></script>
   <script src="../shared/strip-events.js"></script>
+  <script src="../shared/battery.js"></script>
   <script src="../shared/notes-format.js"></script>
   <script src="../shared/accel.js"></script>
   <script src="lumo.js"></script>

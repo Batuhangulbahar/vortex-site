@@ -705,3 +705,55 @@ test('phone: the share panel, the pill glyph and the bridge are in place, and no
   await api.phoneAdapters('ignored');
   assert.deepEqual(invoked, [['vortex:phone-start', '192.168.1.24'], ['vortex:phone-start', null], ['vortex:phone-stop'], ['vortex:phone-adapters']]);
 });
+
+// battery / startup: the glyph, the Home chip, the low-battery strip hooks and Start with Windows
+test('battery and Start with Windows: markup, renderer hooks, main login item and strings', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  const bodyStart = html.indexOf('id="pillBody"');
+  const bodyEnd = html.indexOf('id="peek"');
+  const battery = html.indexOf('id="pillBattery"');
+  assert.ok(battery > bodyStart && battery < bodyEnd, '#pillBattery is inside #pillBody');
+  assert.ok(battery > html.indexOf('id="pillFocus"') && battery < html.indexOf('id="pillPct"'), '#pillBattery sits after #pillFocus, before #pillPct');
+  assert.ok(html.includes('<div id="chipBattery" class="hchip hchip--static hchip--icon hchip--battery" data-for="home"'), '#chipBattery is a Home chip');
+  assert.ok(html.includes('id="launchAtLoginHint"'), 'the Start with Windows hint has an id');
+  assert.ok(html.includes('data-setting="batteryIndicator"'), 'the Show battery switch');
+  assert.ok(html.indexOf('data-setting="batteryIndicator"') > html.indexOf('data-setting="launchAtLogin"'), 'Show battery comes right after Start with Windows');
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.indexOf('../shared/battery.js') >= 0 && scripts.indexOf('../shared/battery.js') < scripts.indexOf('island.js'), 'battery.js loads before island.js');
+
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.ok(js.includes('navigator.getBattery'), 'the renderer reads the Battery Status API');
+  assert.ok(js.includes('batteryAlert'), 'the crossings come from batteryAlert');
+  const init = js.slice(js.indexOf('function initBattery() {'), js.indexOf('function onBattery('));
+  assert.ok(init.includes('if (SMOKE || DEMO) return;'), 'initBattery returns early in smoke and demo');
+  const setStrip = js.slice(js.indexOf('function setStrip(ev) {'), js.indexOf('function clearStrip() {'));
+  assert.ok(setStrip.includes('if (expanded) return false;') && setStrip.includes('return true;'), 'setStrip says whether it applied the event');
+  assert.ok(js.includes("const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical' };"));
+  assert.ok(js.includes("key === 'launchAtLogin' ? !(state.loginItem"), 'the switch flips what it shows');
+  assert.ok(!/CPU|RAM|cpuUsage|memoryUsage/.test(js.slice(js.indexOf('// ---------- battery:'), js.indexOf('// ---------- timer:'))), 'battery only, no CPU or RAM');
+
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Battery ===== */');
+  assert.ok(title > css.indexOf('/* ===== Phone share ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Battery section sits after Phone share, before the themes');
+  assert.ok(css.includes('.pill__battery.is-tight .pill__battery-text { display: none; }'));
+
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  assert.ok(main.includes('getLoginItemSettings(loginItemOptions())'), 'the state is read with the same options');
+  assert.ok(main.includes('setLoginItemSettings({ ...loginItemOptions(),'), 'and written with them');
+  const apply = main.slice(main.indexOf('function applyLoginItem(on) {'), main.indexOf('\n}\n', main.indexOf('function applyLoginItem(on) {')));
+  assert.ok(apply.includes('if (SMOKE) { readLoginItem(); return; }'), 'smoke never writes the registry');
+  const start = main.slice(main.indexOf('async function start('), main.indexOf('await startServer();', main.indexOf('async function start(')));
+  assert.ok(start.includes('!login.on) applyLoginItem(true)'), 'start re-creates only a missing entry');
+  assert.ok(!start.includes('if (ctx.config.get().launchAtLogin) applyLoginItem(true);'), 'no blind re-apply at start');
+  assert.ok(main.includes('loginItem: ctx.loginItem || readLoginItem()'), 'the state carries the real login item');
+  assert.match(main, /batteryIndicator: isBool/);
+
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'en.json'), 'utf8'));
+  const tr = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'tr.json'), 'utf8'));
+  assert.equal(en['settings.launchAtLogin'], 'Start with Windows');
+  assert.equal(tr['settings.launchAtLogin'], 'Windows ile başlat');
+  for (const key of ['settings.launchAtLoginBlocked', 'settings.launchAtLoginFailed', 'settings.battery', 'settings.batteryHint',
+    'battery.pct', 'battery.label', 'battery.charging', 'strip.batteryLow', 'strip.batteryCritical']) {
+    assert.ok(en[key] && tr[key], key);
+  }
+});

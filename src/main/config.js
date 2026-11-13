@@ -71,6 +71,8 @@ function defaultConfig() {
     hiddenTabs: [],
     // phone: the LAN address the phone share last used (null = the first Wi-Fi / Ethernet IPv4)
     phoneAdapter: null,
+    // battery: the battery glyph on the closed pill and the Home chip (low-battery strip warnings stay on)
+    batteryIndicator: true,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")

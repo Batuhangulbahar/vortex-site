@@ -119,6 +119,10 @@
             <button id="btnClipClear" class="hchip hchip--icon" type="button" data-for="clipboard" data-i18n-label="clip.clearAll">
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.6h10M6.4 4.6V3.1h3.2v1.5M4.4 4.6l.6 8.3h6l.6-8.3M6.8 7v3.8M9.2 7v3.8"/></svg>
             </button>
+            <!-- shot: the camera takes a screenshot of the screen under the cursor (the island closes first). -->
+            <button id="chipShot" class="hchip hchip--icon" type="button" data-for="drawer" data-i18n-label="shot.button">
+              <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 5.6c0-.7.5-1.2 1.2-1.2h1.6l1-1.5h3.2l1 1.5h1.6c.7 0 1.2.5 1.2 1.2v5.6c0 .7-.5 1.2-1.2 1.2H3.8c-.7 0-1.2-.5-1.2-1.2z"/><circle cx="8" cy="8.3" r="2.2"/></svg>
+            </button>
             <button id="chipPhone" class="hchip" type="button" data-for="drawer" data-i18n-title="chip.phoneSoon">
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
               <span id="chipPhoneText" class="hchip__text" data-i18n="chip.phone">Phone</span>
@@ -639,6 +643,18 @@
                   </div>
                   <kbd id="shortcutKey" class="kbd"></kbd>
                 </div>
+
+                <!-- shot: the screenshot key; a click (or Enter) records the next key combination. -->
+                <div class="setting setting--capture">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.captureKey">Screenshot key</span>
+                    <span id="captureHint" class="setting__hint capture__hint" aria-live="polite"></span>
+                  </div>
+                  <div class="setting__actions">
+                    <kbd id="captureKey" class="kbd capture__key" role="button" tabindex="0" aria-pressed="false"></kbd>
+                    <button id="btnCaptureOff" type="button" class="btn btn--small" data-i18n="settings.captureOffBtn">Off</button>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -961,6 +977,7 @@
   <script src="../shared/perm-keys.js"></script>
   <script src="../shared/strip-events.js"></script>
   <script src="../shared/notes-format.js"></script>
+  <script src="../shared/accel.js"></script>
   <script src="lumo.js"></script>
   <script src="sound.js"></script>
   <script src="weather-icons.js"></script>

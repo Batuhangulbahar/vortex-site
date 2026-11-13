@@ -14,9 +14,13 @@ const { DEFAULT_THEME } = require('./config');
 // timer: the focus timer's store (Electron-free); MAX_MS bounds the start duration.
 const { createTimer, MAX_MS } = require('./timer');
 // clipboard: the history store and poller (Electron-free); main supplies the clipboard reads.
-const { createClipboardHistory, createClipboardPoller, htmlToText, sha1, SENSITIVE_FORMATS, THUMB_MAX_CHARS } = require('./clipboard');
+const { createClipboardHistory, createClipboardPoller, htmlToText, sha1, hashImage, SENSITIVE_FORMATS, THUMB_MAX_CHARS } = require('./clipboard');
 // notes: the quick notes store (Electron-free); MAX_TEXT bounds every note text from the page.
 const { createNotes, MAX_TEXT: NOTES_MAX_TEXT } = require('./notes');
+// shot: the screenshot service (Electron-free; main injects the capture) and the accelerator helpers
+// shared with the renderer's capture-key recorder.
+const { createScreenshotService, createCapture } = require('./screenshot');
+const Accel = require('../shared/accel');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -91,6 +95,11 @@ const ctx = {
   codexTrustBusy: null,
   shortcut: null,
   shortcutError: null, // 'taken' | 'invalid' | null (the renderer localizes it)
+  shotShortcut: null, // shot: the screenshot accelerator registered right now
+  screenshotShortcutError: null, // shot: 'taken' | 'invalid' | null for the screenshot key
+  shot: null, // shot: the screenshot service (Pictures\Vortex; userData\pictures in smoke)
+  shotBusy: false, // shot: a capture is running (a second press is ignored)
+  shotError: null, // shot: the last capture's error code, shown in Settings (null after a success)
   quitting: false,
   timers: [],
   notifications: new Set(),
@@ -317,7 +326,10 @@ function buildState() {
     lang: currentLang(),
     locale: osLocale(),
     locales: ctx.i18n.dicts,
-    shortcutError: ctx.shortcutError
+    shortcutError: ctx.shortcutError,
+    // shot: both global shortcuts' registration errors, and the last screenshot error code
+    shortcutErrors: { toggle: ctx.shortcutError, screenshot: ctx.screenshotShortcutError },
+    shotError: ctx.shotError
   };
 }
 
@@ -1715,6 +1727,8 @@ const SETTABLE = {
   permissionWaitSeconds: (v) => Number.isInteger(v) && v >= 5 && v <= 125,
   launchAtLogin: isBool,
   shortcut: (v) => typeof v === 'string' && v.length <= 64,
+  // shot: the screenshot key ('' = off), the same validator as the toggle shortcut
+  screenshotShortcut: (v) => typeof v === 'string' && v.length <= 64,
   // v0.2
   weatherCity: (v) => v === null || validCity(v),
   weatherAutoLocation: isBool,
@@ -1793,29 +1807,47 @@ function applyLoginItem(on) {
   }
 }
 
-function registerShortcut() {
-  if (SMOKE) return;
-  if (ctx.shortcut) {
-    try {
-      globalShortcut.unregister(ctx.shortcut);
-    } catch {
-      // ignore
+// shot: the two global shortcuts, the island toggle and the screenshot key. These are the only
+// globalShortcut.register calls. An empty value registers nothing; a screenshot key that names the
+// same key as the toggle (Ctrl+Alt+V == Control+Alt+V) is refused as 'taken' before registering.
+const SHORTCUTS = [
+  { key: 'shortcut', registered: 'shortcut', errorField: 'shortcutError', action: () => toggleIsland() },
+  { key: 'screenshotShortcut', registered: 'shotShortcut', errorField: 'screenshotShortcutError', action: () => takeScreenshot('key') }
+];
+
+function registerShortcuts() {
+  for (const entry of SHORTCUTS) {
+    if (ctx[entry.registered]) {
+      try {
+        globalShortcut.unregister(ctx[entry.registered]);
+      } catch {
+        // ignore
+      }
+      ctx[entry.registered] = null;
     }
-    ctx.shortcut = null;
+    ctx[entry.errorField] = null;
   }
-  ctx.shortcutError = null;
-  const accel = ctx.config.get().shortcut;
-  if (!accel) return;
-  try {
-    if (globalShortcut.register(accel, toggleIsland)) {
-      ctx.shortcut = accel;
-    } else {
-      ctx.shortcutError = 'taken';
-      console.warn(`[vortex] shortcut ${accel} is already used by another app`);
+  const cfg = ctx.config.get();
+  for (const entry of SHORTCUTS) {
+    const accel = cfg[entry.key];
+    if (!accel || typeof accel !== 'string') continue;
+    if (entry.key === 'screenshotShortcut' && cfg.shortcut && Accel.sameAccel(accel, cfg.shortcut)) {
+      ctx[entry.errorField] = 'taken';
+      if (!SMOKE) console.warn(`[vortex] screenshot key ${accel} is the island shortcut`);
+      continue;
     }
-  } catch (err) {
-    ctx.shortcutError = 'invalid';
-    console.warn(`[vortex] invalid shortcut ${accel}: ${errMessage(err)}`);
+    if (SMOKE) continue; // smoke never registers a global key (the 'taken' check above still runs)
+    try {
+      if (globalShortcut.register(accel, entry.action)) {
+        ctx[entry.registered] = accel;
+      } else {
+        ctx[entry.errorField] = 'taken';
+        console.warn(`[vortex] shortcut ${accel} is already used by another app`);
+      }
+    } catch (err) {
+      ctx[entry.errorField] = 'invalid';
+      console.warn(`[vortex] invalid shortcut ${accel}: ${errMessage(err)}`);
+    }
   }
 }
 
@@ -1840,7 +1872,7 @@ function setSettings(partial, opts) {
     // timer: a manual focus toggle (either way) cancels the timer's restore.
     if ('focusMode' in patch && !(opts && opts.fromTimer === true) && ctx.timer) ctx.timer.setFocusRestore(null);
     if ('launchAtLogin' in patch) applyLoginItem(patch.launchAtLogin);
-    if ('shortcut' in patch) registerShortcut();
+    if ('shortcut' in patch || 'screenshotShortcut' in patch) registerShortcuts(); // shot: both keys
     if ('language' in patch || 'focusMode' in patch) updateTray();
     if (('weatherCity' in patch || 'weatherAutoLocation' in patch) && ctx.weather) {
       callService(ctx.weather, ['applyConfig', 'refresh'], [], 'weather config').then(() => scheduleBroadcast());
@@ -1909,6 +1941,7 @@ function registerIpc() {
   registerIpcTimer();
   registerIpcClipboard();
   registerIpcNotes();
+  registerIpcScreenshot();
 }
 
 // ---------- timer: the focus timer ----------
@@ -2153,6 +2186,91 @@ function registerIpcNotes() {
     const out = ctx.notes.toggleLine(id, line, expectedUpdatedAt);
     if (out && out.error) return out;
     return result(out);
+  });
+}
+
+// ---------- shot: screenshot ----------
+
+function startScreenshot() {
+  try {
+    ctx.shot = createScreenshotService({
+      picturesDir: SMOKE ? path.join(app.getPath('userData'), 'pictures') : app.getPath('pictures'),
+      capture: SMOKE ? smokeShotCapture : createCapture({ screen, desktopCapturer }),
+      onSaved: onScreenshotSaved
+    });
+  } catch (err) {
+    console.warn('[vortex] screenshot unavailable:', errMessage(err));
+  }
+}
+
+// shot: the key or the Drawer's camera button. The island hides itself (opacity 0) so it is not in
+// the picture; a second press while a capture runs is ignored. Resolves to { file, name } or { error }.
+async function takeScreenshot(trigger) {
+  if (!ctx.shot) return { error: 'unavailable' };
+  if (ctx.shotBusy) return { error: 'busy' };
+  ctx.shotBusy = true;
+  let result;
+  try {
+    if (winAlive() && ctx.visible) {
+      ctx.win.setOpacity(0);
+      await delay(120);
+    }
+    result = await ctx.shot.take();
+  } catch (err) {
+    result = { error: 'capture-failed' };
+    console.warn(`[vortex] screenshot (${trigger}) threw:`, errMessage(err));
+  } finally {
+    // Back to full opacity even when the island was hidden meanwhile: a hidden window stays hidden,
+    // and showing it later must not bring back an invisible one.
+    if (winAlive()) ctx.win.setOpacity(1);
+    ctx.shotBusy = false;
+  }
+  if (!result || !result.file) {
+    ctx.shotError = (result && result.error) || 'capture-failed';
+    console.warn(`[vortex] screenshot (${trigger}) failed: ${ctx.shotError}`);
+    signalRenderer({ type: 'strip', color: 'red', source: 'screenshot' });
+    scheduleBroadcast();
+    return { error: ctx.shotError };
+  }
+  return { file: result.file, name: result.name };
+}
+
+// shot: the saved PNG goes into the clipboard history first (flagged as a screenshot), then onto the
+// system clipboard (marked as Vortex's own write so the poller does not record it a second time),
+// then into the Drawer. Smoke never writes the real system clipboard.
+function onScreenshotSaved({ file, name, png }) {
+  ctx.shotError = null;
+  let img = null;
+  try {
+    img = nativeImage.createFromBuffer(png);
+    if (img.isEmpty()) img = null;
+  } catch {
+    img = null;
+  }
+  if (ctx.clipboardHistory) {
+    safeCall(() => ctx.clipboardHistory.addImage(png, { thumb: img ? clipboardThumbOf(img) : null, source: 'screenshot' }), null);
+  }
+  if (img && !SMOKE) {
+    try {
+      if (ctx.clipboardHistory) {
+        // The poller hashes what it reads back: the saved bytes, or the same pixels encoded again.
+        ctx.clipboardHistory.markOwnWrite(hashImage(png));
+        ctx.clipboardHistory.markOwnWrite(hashImage(img.toPNG()));
+      }
+      clipboard.writeImage(img);
+    } catch (err) {
+      console.warn('[vortex] screenshot clipboard write failed:', errMessage(err));
+    }
+  }
+  if (ctx.drawer) safeCall(() => ctx.drawer.add([file]), null);
+  signalRenderer({ type: 'screenshot', name, file });
+  scheduleBroadcast();
+}
+
+function registerIpcScreenshot() {
+  handleIsland('vortex:screenshot', async () => {
+    const r = await takeScreenshot('button');
+    return r && r.file ? { ok: true, name: r.name } : { error: (r && r.error) || 'capture-failed' };
   });
 }
 
@@ -2545,6 +2663,8 @@ async function start() {
   startClipboard();
   // notes: userData/notes.json (memory only in smoke).
   startNotes();
+  // shot: Pictures\Vortex (userData\pictures and a fake capture in smoke).
+  startScreenshot();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2552,7 +2672,7 @@ async function start() {
   registerIpc();
   createWindow();
   createAppTray();
-  registerShortcut();
+  registerShortcuts();
   if (ctx.config.get().launchAtLogin) applyLoginItem(true);
 
   await startServer();
@@ -4700,6 +4820,165 @@ async function smokeTabs(lang, written) {
   await setView('compact');
 }
 
+// shot: smoke's capture: a 64 x 64 picture (a small dawn over a hill), never the real screen.
+async function smokeShotCapture() {
+  const png = nativeImage.createFromDataURL(bitmapDataUrl(64, (x, y) => {
+    if (y > 44 + Math.round(6 * Math.sin(x / 9))) return [44, 92, 70, 255];
+    const sun = Math.hypot(x - 40, y - 26) < 9;
+    return sun ? [253, 214, 120, 255] : [120 + y, 150 + Math.round(y / 2), 210, 255];
+  })).toPNG();
+  return { png, width: 64, height: 64 };
+}
+
+// shot: the camera path with the fake capture: the file under the smoke pictures folder, the
+// clipboard history (the real in-memory store) and the drawer, the "Screenshot saved" pill with a
+// blue strip; then Settings › General › Screenshot key with real clicks and key presses.
+async function smokeScreenshot(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  if (!ctx.shot || !ctx.clipboardHistory || !ctx.drawer) throw new Error('the screenshot, clipboard or drawer store did not start');
+  ctx.clipboardHistory.clear({ keepPinned: false });
+  const getCapture = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getCapture())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const press = (init) => testHook(`(() => { document.getElementById('captureKey').dispatchEvent(new KeyboardEvent('keydown', Object.assign({ bubbles: true, cancelable: true }, ${JSON.stringify(init)}))); return true; })()`);
+
+  // 1. The closed pill right after a screenshot.
+  await setView('compact');
+  const shot = await takeScreenshot('button');
+  if (!shot || !shot.file) throw new Error(`takeScreenshot failed: ${JSON.stringify(shot)}`);
+  const name = path.basename(shot.file);
+  if (!/^Ekran-\d{4}-\d{2}-\d{2}-\d{6}\.png$/.test(name)) throw new Error(`screenshot file name ${name}`);
+  if (path.dirname(shot.file) !== path.join(app.getPath('userData'), 'pictures', 'Vortex') || !fs.existsSync(shot.file)) {
+    throw new Error(`screenshot file missing or outside the pictures folder: ${shot.file}`);
+  }
+  const top = buildState().clipboard.items[0];
+  if (!top || top.kind !== 'image' || top.source !== 'screenshot' || top.preview !== '64×64') {
+    throw new Error(`the clipboard history does not start with the screenshot: ${JSON.stringify(top)}`);
+  }
+  if (!buildState().drawer.items.some((it) => it.path === shot.file)) throw new Error('the drawer does not list the screenshot');
+  if (ctx.shotError !== null) throw new Error(`shotError after a good capture: ${ctx.shotError}`);
+  await waitFor('the status flash', async () => (await testHook('window.__vortexTest.getMode()')) === 'status');
+  const strip = await testHook('window.__vortexTest.getStrip()');
+  const flash = await getCapture();
+  if (strip !== 'blue' || flash.flash !== 'shot' || flash.title !== t('shot.saved') || flash.sub !== name) {
+    throw new Error(`screenshot-saved: strip ${strip}, ${JSON.stringify(flash)}`);
+  }
+  if (ctx.win.getOpacity() !== 1) throw new Error('the island stayed transparent after the capture');
+  await capture('screenshot-saved', lang, written);
+  await smokeTestHook('clearLimit');
+  await smokeTestHook('setStrip', 'idle');
+
+  // The drawer's camera chip: collapses, then main captures (and the island comes back).
+  await setView('expanded');
+  await smokeTab('drawer');
+  const chip = await testHook(`(() => { const b = document.getElementById('chipShot'); const r = b.getBoundingClientRect(); return JSON.stringify({ shown: getComputedStyle(b).display !== 'none' && r.width > 4, label: b.getAttribute('aria-label') }); })()`);
+  const chipLay = JSON.parse(chip);
+  if (!chipLay.shown || chipLay.label !== t('shot.button')) throw new Error(`the camera chip: ${chip}`);
+  const before = buildState().drawer.items.length;
+  if (!(await click('#chipShot'))) throw new Error('no camera chip to click');
+  await waitFor('the camera chip screenshot', () => buildState().drawer.items.length === before + 1 && !ctx.shotBusy, 4000);
+  if ((await testHook(`document.getElementById('island').classList.contains('is-expanded')`)) !== false) throw new Error('the camera chip did not close the island');
+  await smokeTestHook('clearLimit');
+  await smokeTestHook('setStrip', 'idle');
+
+  // A capture that cannot be matched to the screen under the cursor: red strip, never "saved".
+  const good = ctx.shot;
+  ctx.shot = createScreenshotService({
+    picturesDir: path.join(app.getPath('userData'), 'pictures'),
+    capture: async () => ({ error: 'display-mismatch' }),
+    onSaved: onScreenshotSaved
+  });
+  const files = fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex')).length;
+  const bad = await takeScreenshot('key');
+  ctx.shot = good;
+  if (!bad || bad.error !== 'display-mismatch' || ctx.shotError !== 'display-mismatch') throw new Error(`a failed capture: ${JSON.stringify(bad)}`);
+  if (fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex')).length !== files) throw new Error('a failed capture wrote a file');
+  await waitFor('the red strip', async () => (await testHook('window.__vortexTest.getStrip()')) === 'red');
+  if ((await testHook('window.__vortexTest.getMode()')) === 'status') throw new Error('a failed capture shows the status flash');
+  await smokeTestHook('setStrip', 'idle');
+
+  // 2. Settings › General › Screenshot key (the failure line from above under the key's hint).
+  await setView('settings');
+  await smokeScrollSettings('capture');
+  sendStateNow();
+  const keyLabel = 'Ctrl+Alt+S';
+  await waitFor('the capture row', async () => { const c = await getCapture(); return c.key === keyLabel && c.hint.length === 2; });
+  const row = await testHook(`(() => {
+    const key = document.getElementById('captureKey').getBoundingClientRect();
+    const off = document.getElementById('btnCaptureOff').getBoundingClientRect();
+    const rowBox = document.getElementById('captureKey').closest('.setting').getBoundingClientRect();
+    const view = document.getElementById('viewSettings').getBoundingClientRect();
+    const shortcutRow = document.getElementById('shortcutKey').closest('.setting').getBoundingClientRect();
+    const hint = [...document.querySelectorAll('#captureHint > span')].map((n) => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= key.left + 1);
+    return JSON.stringify({ inView: rowBox.top >= view.top - 1 && rowBox.bottom <= view.bottom + 1, keyIn: key.right <= rowBox.right + 1 && off.right <= rowBox.right + 1 && key.right <= off.left,
+      afterShortcut: shortcutRow.bottom <= rowBox.top + 1, hint });
+  })()`);
+  const rowLay = JSON.parse(row);
+  const shown = await getCapture();
+  if (!rowLay.inView || !rowLay.keyIn || !rowLay.afterShortcut || rowLay.hint.some((ok) => !ok) ||
+    shown.hint[0] !== t('settings.captureKeyHint', { key: keyLabel }) ||
+    shown.hint[1] !== t('settings.captureFailed', { error: t('shot.errDisplay') }) || shown.warn !== 1 || shown.recording || shown.offDisabled) {
+    throw new Error(`settings-capture-key: ${row} ${JSON.stringify(shown)}`);
+  }
+  await capture('settings-capture-key', lang, written);
+  ctx.shotError = null;
+
+  // Recording: a click waits for keys; Shift+S (it would type a capital S everywhere) and a bare
+  // modifier are skipped, Ctrl+Shift+P becomes the key; Esc cancels and leaves the island open.
+  if (!(await click('#captureKey'))) throw new Error('no capture key box');
+  const rec = await getCapture();
+  if (!rec.recording || rec.key !== t('settings.captureRecording') || rec.hint[0] !== t('settings.captureRecordingHint')) throw new Error(`recording: ${JSON.stringify(rec)}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-capture-recording', lang, []);
+  await press({ key: 'S', code: 'KeyS', shiftKey: true });
+  await press({ key: 'Control', code: 'ControlLeft', ctrlKey: true });
+  if (!(await getCapture()).recording || ctx.config.get().screenshotShortcut !== 'Control+Alt+S') throw new Error('Shift+S or a bare Ctrl was taken as the key');
+  await press({ key: 'p', code: 'KeyP', ctrlKey: true, shiftKey: true });
+  await waitFor('the recorded key', () => ctx.config.get().screenshotShortcut === 'Control+Shift+P');
+  if ((await getCapture()).recording) throw new Error('still recording after a key');
+  await click('#captureKey');
+  await press({ key: 'Escape', code: 'Escape' });
+  await delay(150);
+  const esc = await getCapture();
+  const open = await testHook(`document.getElementById('island').classList.contains('is-expanded')`);
+  if (esc.recording || open !== true || ctx.config.get().screenshotShortcut !== 'Control+Shift+P') throw new Error(`Esc while recording: ${JSON.stringify(esc)} open ${open}`);
+  // The Turkish Q layout: the key right of U reads "ı" but records as I (from e.code), with the AltGr caution.
+  await click('#captureKey');
+  await press({ key: 'ı', code: 'KeyI', ctrlKey: true, altKey: true });
+  await waitFor('Ctrl+Alt+I', () => ctx.config.get().screenshotShortcut === 'Control+Alt+I');
+  sendStateNow();
+  await waitFor('the AltGr line', async () => (await getCapture()).hint.length === 2);
+  const altGr = await getCapture();
+  if (altGr.hint[1] !== t('settings.captureAltGr', { key: 'I' }) || altGr.warn !== 1) throw new Error(`AltGr: ${JSON.stringify(altGr)}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-capture-altgr', lang, []);
+  // The island's own key is refused as taken (before any registration).
+  setSettings({ screenshotShortcut: 'Ctrl+Alt+V' });
+  sendStateNow();
+  await waitFor('taken', async () => (await getCapture()).hint[0] === t('settings.captureTaken', { key: 'Ctrl+Alt+V' }));
+  if (ctx.screenshotShortcutError !== 'taken') throw new Error(`the island key as the screenshot key: ${ctx.screenshotShortcutError}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-capture-taken', lang, []);
+  // Off.
+  if (!(await click('#btnCaptureOff'))) throw new Error('no Off button');
+  await waitFor('the key off', () => ctx.config.get().screenshotShortcut === '');
+  sendStateNow();
+  await waitFor('the off hint', async () => { const c = await getCapture(); return c.hint[0] === t('settings.captureOff') && c.key === t('settings.captureOffKey') && c.offDisabled; });
+  if (ctx.screenshotShortcutError !== null) throw new Error('an error stayed after Off');
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-capture-off', lang, []);
+  setSettings({ screenshotShortcut: 'Control+Alt+S' });
+  sendStateNow();
+  console.log(`[vortex-smoke] screenshot (${lang}): ${name} in the pictures folder, the clipboard history and the drawer; camera chip, failure, recorder, AltGr, taken and Off ok`);
+  ctx.clipboardHistory.clear({ keepPinned: false });
+  const shotDir = path.join(app.getPath('userData'), 'pictures', 'Vortex');
+  for (const it of ctx.drawer.list()) if (path.dirname(it.path) === shotDir) ctx.drawer.remove(it.id);
+  sendStateNow();
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -4727,6 +5006,7 @@ async function runSmoke() {
     await smokeClipboard(lang, written);
     await smokeNotes(lang, written);
     await smokeTabs(lang, written);
+    await smokeScreenshot(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -4740,8 +5020,9 @@ async function runSmoke() {
   // the pill, after a working agent's line, and the "Time's up" card) and the 4 clipboard scenes
   // (the history tab, also in Large, its empty state and Settings › Clipboard) and the 3 notes scenes
   // (the tab, also in Large, and its empty state) and the 2 tab scenes (Settings › Hide tabs and the
-  // dock without two hidden tabs).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2) * SMOKE_LANGS.length;
+  // dock without two hidden tabs) and the 2 screenshot scenes (the "Screenshot saved" pill and
+  // Settings › General › Screenshot key).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

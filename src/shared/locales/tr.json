@@ -195,6 +195,17 @@
   "settings.shortcutHint": "Adayı açıp kapatmak için {key} ya da adaya çift tıkla",
   "settings.shortcutTaken": "{key} başka bir uygulama tarafından kullanılıyor. Bunun yerine adaya çift tıkla.",
   "settings.shortcutInvalid": "{key} geçerli bir kısayol değil. Bunun yerine adaya çift tıkla.",
+  "settings.captureKey": "Ekran görüntüsü tuşu",
+  "settings.captureKeyHint": "{key} imlecin olduğu ekranı Resimler\\Vortex klasörüne kaydeder",
+  "settings.captureOff": "Kapalı. Açmak için kutuya tıkla ve bir tuş birleşimine bas",
+  "settings.captureOffKey": "Kapalı",
+  "settings.captureRecording": "Tuşlara bas…",
+  "settings.captureRecordingHint": "Ctrl, Alt ya da Shift ile birlikte bir harf, rakam ya da F tuşuna bas. Esc vazgeçer.",
+  "settings.captureOffBtn": "Kapat",
+  "settings.captureTaken": "{key} başka bir uygulama ya da Vortex tarafından kullanılıyor. Başka bir tuş seç.",
+  "settings.captureInvalid": "{key} ekran görüntüsü tuşu olarak kullanılamaz. Başka bir tuş seç.",
+  "settings.captureFailed": "Son ekran görüntüsü alınamadı: {error}",
+  "settings.captureAltGr": "Ctrl+Alt+{key} Türkçe klavyede AltGr+{key} ile aynı; o karakteri yazmak ekran görüntüsü alır.",
   "settings.on": "Açık",
   "settings.off": "Kapalı",
 
@@ -646,5 +657,12 @@
   "notes.check": "Yapıldı olarak işaretle",
   "notes.uncheck": "Yapılmadı olarak işaretle",
   "notes.updated": "{time} düzenlendi",
-  "notes.noResults": "“{q}” ile eşleşen not yok."
+  "notes.noResults": "“{q}” ile eşleşen not yok.",
+  "shot.button": "Ekran görüntüsü al",
+  "shot.saved": "Ekran görüntüsü kaydedildi",
+  "shot.failed": "Ekran görüntüsü alınamadı",
+  "shot.errNoSource": "hiç ekran bulunamadı",
+  "shot.errDisplay": "imlecin olduğu ekran eşleştirilemedi",
+  "shot.errCapture": "ekran yakalanamadı",
+  "shot.errSave": "dosya Resimler\\Vortex klasörüne kaydedilemedi"
 }

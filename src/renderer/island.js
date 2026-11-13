@@ -14,6 +14,7 @@
   const PermKeys = window.VortexPermKeys;
   const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
   const NotesFormat = window.VortexNotesFormat; // notes: checkbox lines and the display order
+  const Accel = window.VortexAccel; // shot: the capture-key recorder (key part from e.code) and its labels
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
@@ -78,6 +79,15 @@
   const NOTES_MAX_TEXT = 4096;
   const NOTES_SEARCH_FROM = 8; // the search box shows when there are more notes than this
   const NOTES_UNDO_MS = 5000; // the "Note deleted · Undo" line
+  // shot: main's capture error codes, read as the reason in "The last screenshot failed: …", and the
+  // shortcut registration errors (normalizeState runs before the shot section, so these live up here)
+  const SHOT_ERROR_KEYS = {
+    'no-source': 'shot.errNoSource',
+    'display-mismatch': 'shot.errDisplay',
+    'capture-failed': 'shot.errCapture',
+    'save-failed': 'shot.errSave'
+  };
+  const SHORTCUT_ERRORS = ['taken', 'invalid'];
   const NOTE_NEW_MAX_PX = 64; // the new-note box grows to about three lines
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
@@ -140,6 +150,7 @@
     hdMenu: $('hdMenu'),
     btnSettings: $('btnSettings'),
     btnCollapse: $('btnCollapse'),
+    chipShot: $('chipShot'), // shot:
     chipPhone: $('chipPhone'),
     chipPhoneText: $('chipPhoneText'),
     tabBar: $('tabBar'),
@@ -316,6 +327,9 @@
     btnCodexUpdate: $('btnCodexUpdate'),
     shortcutKey: $('shortcutKey'),
     shortcutHint: $('shortcutHint'),
+    captureKey: $('captureKey'), // shot:
+    captureHint: $('captureHint'),
+    btnCaptureOff: $('btnCaptureOff'),
     setWeather: $('setWeather'),
     setMusic: $('setMusic'),
     cityCurrent: $('cityCurrent'),
@@ -554,7 +568,7 @@
     const src = isObj(s) ? s : {};
     const settings = Object.assign({
       language: null, sound: true, notifications: true, answerPermissions: true,
-      launchAtLogin: false, shortcut: 'Control+Alt+V',
+      launchAtLogin: false, shortcut: 'Control+Alt+V', screenshotShortcut: 'Control+Alt+S',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
       focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
       pillDate: 'short', theme: 'formal', themeAccent: 'azure',
@@ -568,6 +582,7 @@
       hiddenTabs: [] // tabs:
     }, src.settings || {});
     if (!CLIP_AUTO_CLEAR.includes(settings.clipboardAutoClear)) settings.clipboardAutoClear = 'never';
+    if (typeof settings.screenshotShortcut !== 'string') settings.screenshotShortcut = ''; // shot:
     // tabs: only real tab ids, never Home
     settings.hiddenTabs = TABS.filter((id) => id !== 'home' && arr(settings.hiddenTabs).includes(id));
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
@@ -586,6 +601,8 @@
       expanded: src.expanded,
       locale: typeof src.locale === 'string' ? src.locale : null,
       shortcutError: src.shortcutError === 'taken' || src.shortcutError === 'invalid' ? src.shortcutError : null,
+      shortcutErrors: normShortcutErrors(src.shortcutErrors), // shot:
+      shotError: Object.hasOwn(SHOT_ERROR_KEYS, src.shotError) ? src.shotError : null, // shot:
       media: normMedia(src.media),
       volume: normVolume(src.volume),
       weather: normWeather(src.weather),
@@ -2857,6 +2874,130 @@
     });
     // The gear opens Settings; in Settings it goes back to the last tab.
     dom.dockSettings.addEventListener('click', () => showView(panelView === 'settings' ? lastTab : 'settings'));
+  }
+
+  // ---------- shot: screenshot (the capture key and the Drawer's camera button) ----------
+
+  let captureRecording = false; // the capture-key box waits for a key combination
+
+  function normShortcutErrors(v) {
+    const src = isObj(v) ? v : {};
+    const pick = (x) => (SHORTCUT_ERRORS.includes(x) ? x : null);
+    return { toggle: pick(src.toggle), screenshot: pick(src.screenshot) };
+  }
+
+  // shot: main saved a screenshot. The pill says so for a few seconds (the strip turns blue through
+  // stripEventFor, before this); the sound follows the sound setting and focus mode.
+  function onScreenshotSignal(sig) {
+    statusFlash = { kind: 'shot', title: t('shot.saved'), sub: oneLine(str(sig.name), 60), mood: 'happy', until: Date.now() + STATUS_FLASH_MS };
+    if (state.settings.sound !== false && state.settings.focusMode !== true) Sound.play('done');
+    armLimitTimer();
+    render();
+  }
+
+  // shot: the Drawer's camera chip. The island closes first so the panel is not in the picture
+  // (main also hides the window while it captures).
+  function onShotButton() {
+    setExpanded(false);
+    setTimeout(() => {
+      call('screenshot')
+        .then((r) => {
+          if (r && r.error && r.error !== 'busy') flashDrawer('shot.failed');
+        })
+        .catch(() => flashDrawer('shot.failed'));
+    }, 150);
+  }
+
+  // shot: Shift alone with a key that types a character (Shift+S, Shift+5, Shift+Space) would take a
+  // screenshot instead of typing that character in every app, so the recorder waits for another key.
+  function typesCharacter(accel) {
+    const parts = accel.split('+');
+    const key = parts[parts.length - 1];
+    return parts.length === 2 && parts[0] === 'Shift' && (key.length === 1 || key === 'Space');
+  }
+
+  // Settings › General › Screenshot key: the box (the key, "Off" or "Press keys…"), its hint lines
+  // (what the key does or why it does not work, the AltGr caution, the last capture failure) and Off.
+  function renderCaptureSetting() {
+    const accel = str(state.settings.screenshotShortcut);
+    const key = shortcutLabel(accel);
+    const error = accel ? state.shortcutErrors.screenshot : null;
+    dom.captureKey.classList.toggle('is-recording', captureRecording);
+    dom.captureKey.classList.toggle('is-off', !captureRecording && !key);
+    dom.captureKey.classList.toggle('is-warn', !captureRecording && Boolean(error));
+    const shown = captureRecording ? t('settings.captureRecording') : key || t('settings.captureOffKey');
+    setText(dom.captureKey, shown);
+    dom.captureKey.setAttribute('aria-label', t('settings.captureKey') + ': ' + shown);
+    dom.captureKey.setAttribute('aria-pressed', String(captureRecording));
+    // An Off button next to "Off" says nothing: it leaves while the key is off.
+    dom.btnCaptureOff.disabled = !accel && !captureRecording;
+    dom.btnCaptureOff.hidden = dom.btnCaptureOff.disabled;
+
+    const lines = [];
+    if (captureRecording) lines.push([t('settings.captureRecordingHint'), false]);
+    else if (!accel) lines.push([t('settings.captureOff'), false]);
+    else if (error === 'taken') lines.push([t('settings.captureTaken', { key }), true]);
+    else if (error === 'invalid') lines.push([t('settings.captureInvalid', { key }), true]);
+    else lines.push([t('settings.captureKeyHint', { key }), false]);
+    if (!captureRecording && accel && !error && Accel.isAltGrCombo(accel)) {
+      const letter = accel.split('+').pop();
+      lines.push([t('settings.captureAltGr', { key: letter }), true]);
+    }
+    if (state.shotError) {
+      lines.push([t('settings.captureFailed', { error: t(SHOT_ERROR_KEYS[state.shotError]) }), true]);
+    }
+    const sig = lines.map(([text, warn]) => (warn ? '!' : '') + text).join('|');
+    if (dom.captureHint.dataset.sig === sig) return;
+    dom.captureHint.dataset.sig = sig;
+    clear(dom.captureHint);
+    for (const [text, warn] of lines) dom.captureHint.append(make('span', 'capture__line' + (warn ? ' is-warn' : ''), text));
+  }
+
+  function setCaptureRecording(on) {
+    if (captureRecording === on) return;
+    captureRecording = on;
+    renderCaptureSetting();
+  }
+
+  // The next keydown with Ctrl, Alt or Shift and a letter, digit, F key or one of the named keys
+  // becomes the key (from e.code, so the Turkish Q layout records Ctrl+Alt+I, not "ı"). Esc cancels,
+  // Tab leaves; any other key keeps the box waiting.
+  function onCaptureKeyDown(e) {
+    if (!captureRecording) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        setCaptureRecording(true);
+      }
+      return;
+    }
+    if (e.key === 'Tab') {
+      setCaptureRecording(false);
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation(); // never the island's Esc or Y / N handlers
+    if (e.key === 'Escape') {
+      setCaptureRecording(false);
+      return;
+    }
+    if (e.repeat) return;
+    const accel = Accel.accelFromEvent(e);
+    if (!accel || typesCharacter(accel)) return;
+    captureRecording = false;
+    changeSetting({ screenshotShortcut: accel });
+    renderCaptureSetting();
+  }
+
+  function bindShotEvents() {
+    dom.chipShot.addEventListener('click', onShotButton);
+    dom.captureKey.addEventListener('click', () => setCaptureRecording(!captureRecording));
+    dom.captureKey.addEventListener('keydown', onCaptureKeyDown);
+    dom.captureKey.addEventListener('blur', () => setCaptureRecording(false));
+    dom.btnCaptureOff.addEventListener('click', () => {
+      captureRecording = false;
+      changeSetting({ screenshotShortcut: '' });
+      renderCaptureSetting();
+    });
   }
 
   // ---------- limits: pill ----------
@@ -5409,6 +5550,7 @@
     setText(dom.shortcutHint, t(hintKey, { key: key || '—' }));
     dom.shortcutKey.classList.toggle('is-warn', Boolean(shortcutError));
     dom.shortcutHint.classList.toggle('is-warn', Boolean(shortcutError));
+    renderCaptureSetting(); // shot:
 
     renderCitySettings();
     renderMutedApps();
@@ -5806,6 +5948,7 @@
     // double-click silences) opens the timer tab.
     if (dom.island.dataset.timer) return 'focus';
     if (pillMode === 'status' && statusFlash && statusFlash.kind === 'timer') return 'focus';
+    if (pillMode === 'status' && statusFlash && statusFlash.kind === 'shot') return 'drawer'; // shot: the new file
     if (Date.now() - alarmAckAt < 1500) return 'focus';
     return lastTab;
   }
@@ -6078,6 +6221,7 @@
     bindClipboardEvents(); // clipboard:
     bindNotesEvents(); // notes:
     bindTabsEvents(); // tabs:
+    bindShotEvents(); // shot:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.
     dom.setNav.addEventListener('click', (e) => {
@@ -6565,6 +6709,11 @@
       onTimerSignal(sig);
       return;
     }
+    // shot: the "Screenshot saved" card on the pill.
+    if (sig.type === 'screenshot') {
+      onScreenshotSignal(sig);
+      return;
+    }
     if (sig.type === 'done' && sig.sessionId) {
       doneAt.set(sig.sessionId, Date.now());
       render();
@@ -6810,6 +6959,7 @@
     dom.searchInput.value = '';
     clipReset(); // clipboard:
     notesReset(); // notes:
+    captureRecording = false; // shot:
   }
 
   function forceView(view) {
@@ -6942,6 +7092,17 @@
         return dom.island.dataset.strip;
       },
       getStrip: () => dom.island.dataset.strip || 'idle',
+      // shot: the capture-key row and the status flash, for smoke checks.
+      getCapture: () => ({
+        recording: captureRecording,
+        key: dom.captureKey.textContent,
+        hint: [...dom.captureHint.children].map((n) => n.textContent),
+        warn: dom.captureHint.querySelectorAll('.is-warn').length,
+        offDisabled: dom.btnCaptureOff.disabled && dom.btnCaptureOff.hidden,
+        flash: statusFlash ? statusFlash.kind : null,
+        title: dom.pillTitle.textContent,
+        sub: dom.pillSub.textContent
+      }),
       // limits: ends a warning on the pill at once.
       clearLimit() {
         limitFlash = null;
@@ -7046,11 +7207,14 @@
           : which === 'claudeLimits' ? rowOf('#btnSl')
           : which === 'clipboard' ? $('setClipboard')
           : which === 'tabs' ? rowOf('#hideTabs') // tabs:
+          : which === 'capture' ? rowOf('#captureKey') // shot:
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;
         const top = target.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
-        box.scrollTop = Math.max(0, top - 4);
+        // shot: the capture row is the last of General; with the Shortcut row above it in view, the
+        // Limits heading stays below the middle and the group list keeps General lit.
+        box.scrollTop = Math.max(0, top - (which === 'capture' ? 84 : 4));
         return true;
       },
       reset() {

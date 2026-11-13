@@ -195,6 +195,17 @@
   "settings.shortcutHint": "{key} or double-click the island to open and close it",
   "settings.shortcutTaken": "{key} is used by another app. Double-click the island instead.",
   "settings.shortcutInvalid": "{key} is not a valid shortcut. Double-click the island instead.",
+  "settings.captureKey": "Screenshot key",
+  "settings.captureKeyHint": "{key} saves the screen under the cursor to Pictures\\Vortex",
+  "settings.captureOff": "Off. Click the box and press a key combination to turn it on",
+  "settings.captureOffKey": "Off",
+  "settings.captureRecording": "Press keys…",
+  "settings.captureRecordingHint": "Press Ctrl, Alt or Shift with a letter, digit or F key. Esc cancels.",
+  "settings.captureOffBtn": "Off",
+  "settings.captureTaken": "{key} is already used by another app or by Vortex. Pick another key.",
+  "settings.captureInvalid": "{key} can't be used as the screenshot key. Pick another key.",
+  "settings.captureFailed": "The last screenshot failed: {error}",
+  "settings.captureAltGr": "Ctrl+Alt+{key} is also AltGr+{key} on Turkish keyboards; typing that character will take a screenshot instead.",
   "settings.on": "On",
   "settings.off": "Off",
 
@@ -646,5 +657,12 @@
   "notes.check": "Mark as done",
   "notes.uncheck": "Mark as not done",
   "notes.updated": "Edited {time}",
-  "notes.noResults": "No note matches “{q}”."
+  "notes.noResults": "No note matches “{q}”.",
+  "shot.button": "Take a screenshot",
+  "shot.saved": "Screenshot saved",
+  "shot.failed": "Couldn't take a screenshot",
+  "shot.errNoSource": "no screen was found",
+  "shot.errDisplay": "the screen under the cursor couldn't be matched",
+  "shot.errCapture": "the screen couldn't be captured",
+  "shot.errSave": "the file couldn't be saved to Pictures\\Vortex"
 }

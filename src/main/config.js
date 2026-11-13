@@ -52,6 +52,8 @@ function defaultConfig() {
     codexHooksInstalled: false, // Codex: set by connect / disconnect, never from the renderer
     launchAtLogin: false,
     shortcut: 'Control+Alt+V',
+    // shot: the screenshot key ('' = off), changed or turned off in Settings › General
+    screenshotShortcut: 'Control+Alt+S',
     // v0.2
     weatherCity: null, // {name, country, latitude, longitude}
     weatherAutoLocation: true,

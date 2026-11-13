@@ -112,6 +112,9 @@ contextBridge.exposeInMainWorld('vortex', {
   notesPin: (id, on) => ipcRenderer.invoke('vortex:notes-pin', str(id), on === true),
   notesToggle: (id, line, expectedUpdatedAt) => ipcRenderer.invoke('vortex:notes-toggle', str(id), num(line), num(expectedUpdatedAt)),
 
+  // shot: the Drawer's camera button (main hides the island, captures the screen under the cursor)
+  screenshot: () => ipcRenderer.invoke('vortex:screenshot'),
+
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
   codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),

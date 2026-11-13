@@ -28,6 +28,7 @@ test('creates defaults with a generated token and writes the file', () => {
   assert.equal(value.codexHooksInstalled, false);
   assert.equal(value.launchAtLogin, false);
   assert.equal(value.shortcut, 'Control+Alt+V');
+  assert.equal(value.screenshotShortcut, 'Control+Alt+S'); // shot:
   assert.match(value.token, /^[0-9a-f]{48}$/);
   const onDisk = JSON.parse(fs.readFileSync(cfg.path, 'utf8'));
   assert.equal(onDisk.token, value.token);

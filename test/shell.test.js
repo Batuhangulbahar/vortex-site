@@ -131,6 +131,7 @@ const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefres
 const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', 'timerAck'];
 const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'clipboardClear', 'clipboardThumb'];
 const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 'notesPin', 'notesToggle'];
+const SHOT_BRIDGE = ['screenshot'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -172,7 +173,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -278,7 +279,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 48);
+  assert.equal(new Set(invokes).size, 49);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -598,4 +599,58 @@ test('tabs: the dock gear, Hide tabs and the hidden-tab rules are in place', () 
   assert.match(css, /\.dock__gear \{ position: absolute; left: -2px;/);
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   assert.match(main, /hiddenTabs: \(v\) => require\('\.\/config'\)\.isHiddenTabs\(v\)/);
+});
+
+// shot: the camera chip, the capture-key row, the bridge and the one extra global shortcut
+test('shot: the camera chip, the capture-key row and the screenshot shortcut wiring are in place', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['chipShot', 'captureKey', 'captureHint', 'btnCaptureOff']) assert.ok(html.includes(`id="${id}"`), `#${id} exists`);
+  assert.match(html, /<button id="chipShot" class="hchip hchip--icon" type="button" data-for="drawer" data-i18n-label="shot\.button">/);
+  assert.ok(html.indexOf('id="chipShot"') < html.indexOf('id="chipPhone"'), 'the camera chip sits before the phone chip');
+  assert.match(html, /<kbd id="captureKey" class="kbd capture__key" role="button" tabindex="0"/);
+  assert.match(html, /<button id="btnCaptureOff" type="button" class="btn btn--small" data-i18n="settings\.captureOffBtn">/);
+  assert.match(html, /<div class="setting setting--capture">/);
+  assert.ok(html.indexOf('id="shortcutKey"') < html.indexOf('id="captureKey"'), 'the Shortcut row precedes the Screenshot key row');
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.indexOf('../shared/accel.js') >= 0 && scripts.indexOf('../shared/accel.js') < scripts.indexOf('island.js'), 'accel.js loads before island.js');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['shot.button', 'shot.saved', 'shot.failed', 'shot.errNoSource', 'shot.errDisplay', 'shot.errCapture', 'shot.errSave',
+      'settings.captureKey', 'settings.captureKeyHint', 'settings.captureOff', 'settings.captureOffKey', 'settings.captureRecording',
+      'settings.captureRecordingHint', 'settings.captureOffBtn', 'settings.captureTaken', 'settings.captureInvalid', 'settings.captureFailed',
+      'settings.captureAltGr']) {
+      assert.ok(typeof dict[key] === 'string' && dict[key].trim(), `${lang}.json ${key}`);
+    }
+    assert.match(dict['settings.captureAltGr'], /\{key\}/);
+    assert.match(dict['settings.captureFailed'], /\{error\}/);
+  }
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /Accel\.accelFromEvent\(e\)/, 'the recorder builds the key from the event (e.code)');
+  assert.match(js, /which === 'capture' \? rowOf\('#captureKey'\)/);
+  assert.match(js, /if \(sig\.type === 'screenshot'\) \{/);
+  assert.match(js, /e\.stopPropagation\(\); \/\/ never the island's Esc or Y \/ N handlers/);
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Screenshot ===== */');
+  assert.ok(title > css.indexOf('/* ===== Nine tabs ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Screenshot section sits after Nine tabs, before the themes');
+  assert.match(css, /\.kbd\.is-recording \{[^}]*outline: 2px solid var\(--c-accent\)/);
+  assert.match(css, /\.no-anim \.kbd\.is-recording \{ animation: none; \}/);
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /screenshotShortcut: \(v\) => typeof v === 'string' && v\.length <= 64/);
+  assert.match(main, /handleIsland\('vortex:screenshot'/);
+  assert.match(main, /\{ key: 'screenshotShortcut', registered: 'shotShortcut', errorField: 'screenshotShortcutError', action: \(\) => takeScreenshot\('key'\) \}/);
+  assert.match(main, /shortcutErrors: \{ toggle: ctx\.shortcutError, screenshot: ctx\.screenshotShortcutError \}/);
+  // Exactly one globalShortcut.register call, inside registerShortcuts, over the two-entry list.
+  const registers = [...main.matchAll(/globalShortcut\.register\(/g)];
+  assert.equal(registers.length, 1, 'one globalShortcut.register call');
+  const fnStart = main.indexOf('function registerShortcuts() {');
+  const fnEnd = main.indexOf('\n}\n', fnStart);
+  assert.ok(fnStart > 0 && registers[0].index > fnStart && registers[0].index < fnEnd, 'the register call is inside registerShortcuts');
+  const list = main.slice(main.indexOf('const SHORTCUTS = ['), main.indexOf('];', main.indexOf('const SHORTCUTS = [')));
+  assert.equal((list.match(/\{ key: '/g) || []).length, 2, 'two global shortcuts: the toggle and the screenshot key');
+  assert.match(main, /if \(img && !SMOKE\) \{/, 'smoke never writes the real system clipboard');
+  assert.match(main, /picturesDir: SMOKE \? path\.join\(app\.getPath\('userData'\), 'pictures'\) : app\.getPath\('pictures'\)/);
+  // The bridge sends no arguments.
+  const { api, invoked } = loadPreload();
+  await api.screenshot('ignored');
+  assert.deepEqual(invoked, [['vortex:screenshot']]);
 });

@@ -33,7 +33,7 @@ const DEFAULT_THEME_ACCENT = 'azure';
 const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
 
 // tabs: the dock tabs in order (island.js TABS); every one except Home can be hidden.
-const TAB_IDS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'];
+const TAB_IDS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'];
 const HIDEABLE_TABS = TAB_IDS.filter((id) => id !== 'home');
 
 // renew: the reminder days validator lives next to the engine that reads them.

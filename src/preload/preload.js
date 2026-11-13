@@ -84,6 +84,16 @@ contextBridge.exposeInMainWorld('vortex', {
   drawerOpen: (id) => ipcRenderer.invoke('vortex:drawer-open', str(id)),
   drawerIcon: (id) => ipcRenderer.invoke('vortex:drawer-icon', str(id)),
   drawerStartDrag: (id) => ipcRenderer.send('vortex:drawer-drag', str(id)),
+  // launcher: dropped File objects become paths here (as for the drawer); everything else is ids.
+  launcherAdd: (files) => {
+    const paths = droppedPaths(files);
+    return paths.length ? ipcRenderer.invoke('vortex:launcher-add', paths) : Promise.resolve({ added: 0, skipped: 0 });
+  },
+  launcherPick: (kind) => ipcRenderer.invoke('vortex:launcher-pick', str(kind)),
+  launcherOpen: (id) => ipcRenderer.invoke('vortex:launcher-open', str(id)),
+  launcherRemove: (id) => ipcRenderer.invoke('vortex:launcher-remove', str(id)),
+  launcherMove: (id, index) => ipcRenderer.invoke('vortex:launcher-move', str(id), num(index)),
+  launcherIcon: (id) => ipcRenderer.invoke('vortex:launcher-icon', str(id)),
 
   // timer: the focus timer (main validates the duration: an integer, 5 s .. 12:59)
   timerStart: (ms) => ipcRenderer.invoke('vortex:timer-start', num(ms)),

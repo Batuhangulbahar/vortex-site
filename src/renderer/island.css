@@ -4991,6 +4991,9 @@ button.pchip {
 .hide-tabs__chip[aria-checked="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--faint); }
 .hide-tabs__chip[aria-checked="true"]:hover { background: var(--hover); color: var(--dim); }
 .hide-tabs__chip[aria-checked="true"] .hide-tabs__name { text-decoration: line-through; }
+/* launcher: ten tabs in the Compact size (the centred strip has 392 px) */
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs { gap: 2px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab { min-width: 27px; padding: 0 6px; }
 
 /* ===== Screenshot ===== */
 /* shot: Settings › General › Screenshot key. The key box is a button that records the next key
@@ -5137,6 +5140,59 @@ button.pchip {
 .pill__battery.is-tight .pill__battery-text { display: none; }
 /* battery: still too wide without the percent, the glyph gives way too (the spoken label keeps it) */
 .island[data-mode="idle"] .pill__battery.is-out { display: none; }
+
+/* ===== Launcher ===== */
+/* launcher: a grid of pinned tiles that scrolls inside the view; the view itself never fades. */
+.view--launcher {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.launcher { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 2px; display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 6px; align-content: start; }
+.launcher[hidden] { display: none; }
+.launcher::-webkit-scrollbar { width: 4px; }
+.launcher::-webkit-scrollbar-thumb { border: 0; border-radius: 2px; background-color: transparent; }
+.launcher:hover::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.18); }
+.ltile { position: relative; min-width: 0; }
+.ltile__hit { appearance: none; border: 0; font: inherit; width: 100%; height: 60px; border-radius: 12px; background: var(--glass); box-shadow: var(--glass-edge); color: var(--text); display: grid; grid-template-rows: 30px auto; place-items: center; gap: 3px; padding: 5px 4px 4px; cursor: pointer; min-width: 0; }
+.ltile__hit:hover { background: var(--glass-hover); }
+.ltile__hit:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+.ltile__icon { display: grid; place-items: center; width: 30px; height: 30px; color: var(--dim); }
+.ltile__img, .ltile__icon svg { width: 28px; height: 28px; }
+.ltile__img { object-fit: contain; }
+.ltile__icon svg { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.ltile__ext { display: grid; place-items: center; width: 22px; height: 28px; border-radius: 3px 8px 3px 3px; background: #aeaeb2; color: rgba(0, 0, 0, 0.78); font-size: 7.5px; font-weight: 800; letter-spacing: 0.2px; }
+.ltile__name { max-width: 100%; font-size: 11px; line-height: 1.2; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); }
+.ltile.is-missing .ltile__hit { opacity: 0.45; }
+/* launcher: the remove button copies the .dtile__x look in full, so no UA button background or
+   border shows; inside the tile because .launcher scrolls (overflow clips). */
+.ltile__x { position: absolute; top: 3px; right: 3px; display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(40, 40, 44, 0.92); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.1); color: #fff; opacity: 0; cursor: pointer; transition: opacity 120ms ease, background 120ms ease; }
+.ltile:hover .ltile__x, .ltile:focus-within .ltile__x { opacity: 1; }
+.ltile__x:hover { background: var(--c-alert); }
+.ltile__x:focus-visible { opacity: 1; outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 1px; }
+.ltile__x svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.no-anim .ltile__x { transition: none; }
+.ltile.is-drop-before .ltile__hit { box-shadow: inset 2px 0 0 var(--c-accent), var(--glass-edge); }
+.ltile.is-drop-after .ltile__hit { box-shadow: inset -2px 0 0 var(--c-accent), var(--glass-edge); }
+.ltile--add .ltile__hit { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--dim); }
+.ltile--add .ltile__hit:hover { background: var(--hover); color: var(--text); }
+.ltile--add .ltile__icon svg { width: 18px; height: 18px; stroke-width: 1.6; }
+.view--launcher.is-drop .launcher { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c-accent) 55%, transparent); border-radius: 12px; }
+.launcher__empty { flex: 1; min-height: 0; }
+.launcher__empty .btn { margin-top: 6px; }
+.launcher__status { flex: none; min-height: 16px; margin: 4px 2px 0; font-size: 11.5px; color: var(--dim); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.launcher__status:empty { min-height: 0; margin: 0; }
+.launcher__status.is-warn { color: var(--c-amber); }
+.launcher__menu { position: absolute; z-index: 5; top: 0; right: auto; left: 0; width: max-content; min-width: 160px; max-width: 260px; }   /* placed by JS: under #launcherAdd, or above it (.is-up) when there is no room below */
+.island[data-size="classic"]:not([data-tab="settings"]) .launcher { grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .ltile__hit { height: 54px; grid-template-rows: 26px auto; }
+.island[data-size="classic"]:not([data-tab="settings"]) .ltile__icon { width: 26px; height: 26px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .ltile__img,
+.island[data-size="classic"]:not([data-tab="settings"]) .ltile__icon svg { width: 24px; height: 24px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .ltile__ext { width: 19px; height: 24px; font-size: 7px; letter-spacing: 0; }
 
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
@@ -5608,6 +5664,13 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 }
 .island[data-theme="formal"] .nitem:hover,
 .island[data-theme="formal"] .dtile__hit:hover { background: #171717; }
+/* launcher: tiles on the Classic surfaces */
+.island[data-theme="formal"] .ltile__hit { background: #0f0f0f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.island[data-theme="formal"] .ltile__hit:hover { background: #171717; }
+.island[data-theme="formal"] .ltile--add .ltile__hit { background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); }
+.island[data-theme="formal"] .ltile--add .ltile__hit:hover { background: #141414; }
+.island[data-theme="formal"] .ltile.is-drop-before .ltile__hit { box-shadow: inset 2px 0 0 #fff, inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.island[data-theme="formal"] .ltile.is-drop-after .ltile__hit { box-shadow: inset -2px 0 0 #fff, inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .island[data-theme="formal"] .nlist--compact .nitem { background: transparent; box-shadow: none; }
 .island[data-theme="formal"] .nlist--compact .nitem:hover { background: #171717; }
 .island[data-theme="formal"] .forecast__day { background: #141414; box-shadow: none; }

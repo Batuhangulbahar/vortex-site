@@ -133,6 +133,7 @@ const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'c
 const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 'notesPin', 'notesToggle'];
 const SHOT_BRIDGE = ['screenshot'];
 const PHONE_BRIDGE = ['phoneStart', 'phoneStop', 'phoneAdapters'];
+const LAUNCHER_BRIDGE = ['launcherAdd', 'launcherPick', 'launcherOpen', 'launcherRemove', 'launcherMove', 'launcherIcon'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -174,7 +175,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE, ...LAUNCHER_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -280,7 +281,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 52);
+  assert.equal(new Set(invokes).size, 58);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -364,8 +365,8 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
     }
   }
   const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
-  // tabs: the nine-tab dock order
-  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer']);
+  // tabs: the ten-tab dock order (launcher: before the Drawer)
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer']);
   assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
@@ -460,7 +461,7 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
     }
   }
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
-  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'\]/);
+  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'\]/);
   assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
   assert.match(js, /sig\.late === true/, 'the late end path');
   assert.match(js, /if \(timerActive\(\)\) return 'idle';/, 'the running timer outranks the music');
@@ -756,4 +757,65 @@ test('battery and Start with Windows: markup, renderer hooks, main login item an
     'battery.pct', 'battery.label', 'battery.charging', 'strip.batteryLow', 'strip.batteryCritical']) {
     assert.ok(en[key] && tr[key], key);
   }
+});
+
+// launcher: the tenth tab, its view, the bridge and the main wiring
+test('launcher: markup, dock, renderer hooks, main wiring, bridge channels and strings', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['viewLauncher', 'launcherGrid', 'launcherEmpty', 'launcherMenu', 'launcherStatus', 'launcherEmptyAdd']) {
+    assert.ok(html.includes(`id="${id}"`), `#${id}`);
+  }
+  assert.match(html, /id="tabLauncher"[^>]*data-tab="launcher"/);
+  assert.ok(html.indexOf('id="tabLauncher"') > html.indexOf('id="tabNotes"') && html.indexOf('id="tabLauncher"') < html.indexOf('id="tabDrawer"'));
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /const TABS = \[[^\]]*'launcher', 'drawer'\]/);
+  assert.match(js, /launcher: \['head\.launcherA', 'head\.launcherB'\]/);
+  const dragging = js.slice(js.indexOf('function draggingFiles(e) {'), js.indexOf('function overIsland('));
+  assert.ok(dragging.includes('LAUNCHER_DRAG_TYPE'), 'a tile reorder is never a file drop');
+  assert.ok(js.includes("const LAUNCHER_DRAG_TYPE = 'application/x-vortex-launcher';"));
+  assert.ok(js.includes('img.draggable = false; // an <img> drag'), 'tile images are not draggable');
+  // The Hide tabs chips come from TABS, so the launcher gets one.
+  const hide = js.slice(js.indexOf('function renderHideTabs() {'), js.indexOf('function renderHideTabs() {') + 900);
+  assert.ok(hide.includes('for (const tab of TABS)'));
+
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const blur = main.slice(main.indexOf("win.on('blur'"), main.indexOf("win.on('blur'") + 200);
+  assert.ok(blur.includes('!ctx.modalOpen'), 'the native dialog does not collapse the island');
+  assert.equal((main.match(/\bdialog\b[^\n]*= electron;/g) || []).length, 1, 'dialog is destructured from electron once');
+  for (const ch of ['add', 'pick', 'open', 'remove', 'move', 'icon']) assert.ok(main.includes(`handleIsland('vortex:launcher-${ch}'`), ch);
+  assert.ok(main.includes('if (SMOKE) return { added: 0, smoke: true };'), 'smoke never opens a dialog');
+
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Launcher ===== */');
+  assert.ok(title > css.indexOf('/* ===== Battery ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'Launcher after Battery, before the themes');
+  const section = css.slice(title, css.indexOf('/* ===== Theme: vivid ===== */'));
+  assert.ok(!section.includes('.section--perm'), 'no dead .section--perm rule');
+  assert.ok(css.includes('.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab { min-width: 27px; padding: 0 6px; }'), 'ten tabs fit the Compact dock');
+
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'en.json'), 'utf8'));
+  const tr = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'tr.json'), 'utf8'));
+  assert.equal(en['tab.launcher'], 'Launcher');
+  assert.equal(tr['tab.launcher'], 'Başlatıcı');
+  for (const key of ['head.launcherA', 'head.launcherB', 'launcher.add', 'launcher.addApp', 'launcher.addFolder', 'launcher.pickTitle',
+    'launcher.filterApps', 'launcher.filterAll', 'launcher.empty', 'launcher.emptyHint', 'launcher.added', 'launcher.full',
+    'launcher.duplicate', 'launcher.addFailed', 'launcher.open', 'launcher.remove', 'launcher.missing', 'launcher.openFailed']) {
+    assert.ok(en[key] && tr[key], key);
+  }
+
+  // The bridge: ids and an index; dropped files go through droppedPaths.
+  const { api, invoked } = loadPreload({ webUtils: { getPathForFile: () => '' } });
+  await api.launcherMove('ab12cd', '3');
+  await api.launcherPick('folder');
+  await api.launcherOpen('ab12cd');
+  await api.launcherRemove('ab12cd');
+  await api.launcherIcon('ab12cd');
+  const none = await api.launcherAdd([{}]);
+  assert.deepEqual(none, { added: 0, skipped: 0 }, 'a page-built File has no path');
+  assert.deepEqual(invoked, [
+    ['vortex:launcher-move', 'ab12cd', 3],
+    ['vortex:launcher-pick', 'folder'],
+    ['vortex:launcher-open', 'ab12cd'],
+    ['vortex:launcher-remove', 'ab12cd'],
+    ['vortex:launcher-icon', 'ab12cd']
+  ]);
 });

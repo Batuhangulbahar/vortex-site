@@ -134,7 +134,7 @@ test('clipboard: clipboardPaused and clipboardAutoClear defaults, and a bad auto
 
 test('tabs: hiddenTabs defaults to [], drops Home, unknown ids and duplicates, and keeps the dock order', () => {
   const { TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs } = require('../src/main/config');
-  assert.deepEqual(TAB_IDS, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer']);
+  assert.deepEqual(TAB_IDS, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer']);
   assert.deepEqual(HIDEABLE_TABS, TAB_IDS.slice(1));
   assert.deepEqual(defaultConfig().hiddenTabs, []);
   assert.deepEqual(createConfig(tempDir()).get().hiddenTabs, []);
@@ -147,6 +147,9 @@ test('tabs: hiddenTabs defaults to [], drops Home, unknown ids and duplicates, a
   const cfg = createConfig(tempDir());
   assert.deepEqual(cfg.set({ hiddenTabs: ['usage', 'home', 'music', 'usage'] }).hiddenTabs, ['music', 'usage']);
   assert.deepEqual(cfg.set({ hiddenTabs: 'music' }).hiddenTabs, ['music', 'usage']);
+  // launcher: the tenth tab can be hidden too
+  assert.deepEqual(cfg.set({ hiddenTabs: ['launcher'] }).hiddenTabs, ['launcher']);
+  assert.deepEqual(normalizeHiddenTabs(['drawer', 'launcher']), ['launcher', 'drawer']);
   // a hand-edited file is cleaned and rewritten on load
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ token: TOKEN, themeMigratedClassic: true, hiddenTabs: ['home', 'notes', 'zzz', 'notes'] }));

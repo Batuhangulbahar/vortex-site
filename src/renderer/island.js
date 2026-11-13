@@ -54,7 +54,7 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
@@ -89,6 +89,7 @@
     'save-failed': 'shot.errSave'
   };
   const SHORTCUT_ERRORS = ['taken', 'invalid'];
+  const LAUNCHER_MAX = 24; // launcher: entries kept (main enforces it too)
   const NOTE_NEW_MAX_PX = 64; // the new-note box grows to about three lines
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
@@ -100,6 +101,7 @@
     focus: ['head.focusA', 'head.focusB'], // timer:
     clipboard: ['head.clipboardA', 'head.clipboardB'], // clipboard:
     notes: ['head.notesA', 'head.notesB'], // notes:
+    launcher: ['head.launcherA', 'head.launcherB'], // launcher:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
   };
@@ -212,6 +214,13 @@
     tabClipboard: $('tabClipboard'),
     // notes
     viewNotes: $('viewNotes'),
+    // launcher
+    viewLauncher: $('viewLauncher'),
+    launcherGrid: $('launcherGrid'),
+    launcherEmpty: $('launcherEmpty'),
+    launcherEmptyAdd: $('launcherEmptyAdd'),
+    launcherStatus: $('launcherStatus'),
+    launcherMenu: $('launcherMenu'),
     noteNew: $('noteNew'),
     noteSearch: $('noteSearch'),
     noteSearchInput: $('noteSearchInput'),
@@ -387,6 +396,7 @@
     focus: dom.viewFocus, // timer:
     clipboard: dom.viewClipboard, // clipboard:
     notes: dom.viewNotes, // notes:
+    launcher: dom.viewLauncher, // launcher:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
@@ -483,6 +493,15 @@
   // file drawer
   const drawerIcons = new Map(); // item id -> validated data URL, or null while asked / when there is none
   let drawerSig = '';
+  // launcher: tile icons (id -> data URL, or null while asked), the rebuild signature, the short
+  // message under the grid, the tile being dragged to reorder and the button that opened the menu.
+  const LAUNCHER_DRAG_TYPE = 'application/x-vortex-launcher';
+  const launcherIcons = new Map();
+  let launcherSig = '';
+  let launcherMessage = null;
+  let launcherMessageTimer = null;
+  let launcherDragId = null;
+  let launcherMenuTrigger = null;
   let drawerMessage = null; // { key, params } shown for a moment in the drawer's bottom line
   let drawerMessageTimer = null;
   let dragActive = false; // files from another app are being dragged over the island
@@ -641,6 +660,7 @@
       clipboard: normClipboard(src.clipboard), // clipboard:
       notes: normNotes(src.notes), // notes:
       phone: normPhone(src.phone), // phone:
+      launcher: normLauncher(src.launcher), // launcher:
       loginItem: normLoginItem(src.loginItem) // startup:
     };
   }
@@ -654,6 +674,23 @@
       blocked: l.blocked === true,
       error: l.error === 'failed' ? 'failed' : null
     };
+  }
+
+  // launcher: the pinned entries with every field checked; at most 24.
+  function normLauncher(x) {
+    const l = isObj(x) ? x : {};
+    const kinds = ['app', 'shortcut', 'folder', 'file'];
+    const items = arr(l.items)
+      .filter((it) => isObj(it) && typeof it.id === 'string' && /^[0-9a-f]{6,32}$/.test(it.id) && typeof it.name === 'string' && it.name)
+      .slice(0, LAUNCHER_MAX)
+      .map((it) => ({
+        id: it.id,
+        name: it.name.slice(0, 60),
+        path: str(it.path).slice(0, 1024),
+        kind: kinds.includes(it.kind) ? it.kind : 'file',
+        missing: it.missing === true
+      }));
+    return { available: l.available === true, max: LAUNCHER_MAX, items };
   }
 
   // notes: the notes (§1.2) with every field checked; at most 200, each text at most 4 KB.
@@ -4022,6 +4059,7 @@
     else if (panelView === 'focus') renderTimerTab(); // timer:
     else if (panelView === 'clipboard') renderClipboard(); // clipboard:
     else if (panelView === 'notes') renderNotes(); // notes:
+    else if (panelView === 'launcher') renderLauncher(); // launcher:
     else if (panelView === 'drawer') renderDrawer();
   }
 
@@ -5538,7 +5576,7 @@
   // Closes the ··· menu, the volume popover and the music source menu; true when one was open.
   // returnFocus: when the focus was inside the closing popover, it goes back to its button.
   function closePopovers(returnFocus) {
-    const was = !dom.hdMenu.hidden || !dom.volPop.hidden || !dom.srcMenu.hidden;
+    const was = !dom.hdMenu.hidden || !dom.volPop.hidden || !dom.srcMenu.hidden || !dom.launcherMenu.hidden;
     if (was) popoverClosedAt = performance.now(); // strip: see the right-click handler
     const el = document.activeElement;
     let back = null;
@@ -5546,7 +5584,9 @@
       if (!dom.hdMenu.hidden && dom.hdMenu.contains(el)) back = dom.btnMore;
       else if (!dom.srcMenu.hidden && dom.srcMenu.contains(el)) back = dom.npSource;
       else if (!dom.volPop.hidden && dom.volPop.contains(el)) back = volTrigger || dom.btnVolume;
+      else if (!dom.launcherMenu.hidden && dom.launcherMenu.contains(el)) back = launcherMenuTrigger;
     }
+    closeLauncherMenu(); // launcher:
     setPopover(dom.btnMore, dom.hdMenu, false);
     setPopover(dom.btnVolume, dom.volPop, false);
     setPopover(dom.npOutput, dom.volPop, false);
@@ -5554,6 +5594,331 @@
     volTrigger = null;
     if (back && back.getClientRects().length) back.focus({ preventScroll: true });
     return was;
+  }
+
+  // ---------- launcher ----------
+  // launcher: a grid of pinned apps, shortcuts, folders and files. The page only ever sends entry
+  // ids to main (paths reach main from the native dialog or a real drop through the preload).
+
+  function flashLauncher(key, params, opts) {
+    clearTimeout(launcherMessageTimer);
+    launcherMessage = { key, params, ok: Boolean(opts && opts.ok) };
+    launcherMessageTimer = setTimeout(() => {
+      launcherMessage = null;
+      if (expanded && panelView === 'launcher') renderLauncher();
+    }, 3500);
+    if (expanded && panelView === 'launcher') renderLauncher();
+  }
+
+  function renderLauncher() {
+    const l = state.launcher;
+    const items = l.items;
+    const full = items.length >= l.max;
+    dom.launcherEmpty.hidden = items.length > 0;
+    dom.launcherGrid.hidden = items.length === 0;
+    const dropping = dom.viewLauncher.classList.contains('is-drop');
+    setText(dom.launcherStatus, launcherMessage ? t(launcherMessage.key, launcherMessage.params) : dropping ? t('launcher.dropActive') : '');
+    dom.launcherStatus.classList.toggle('is-warn', Boolean(launcherMessage && !launcherMessage.ok));
+    const sig = lang + '|' + l.max + '|' + items.map((it) => [it.id, it.name, it.kind, it.missing ? 1 : 0, launcherIcons.get(it.id) ? 1 : 0].join(':')).join('/');
+    if (sig !== launcherSig) {
+      launcherSig = sig;
+      const saved = captureListFocus(dom.launcherGrid);
+      const addFocused = document.activeElement && document.activeElement.id === 'launcherAdd';
+      const menuOnAdd = launcherMenuTrigger && launcherMenuTrigger.id === 'launcherAdd';
+      clear(dom.launcherGrid);
+      items.forEach((item) => dom.launcherGrid.appendChild(buildLauncherTile(item)));
+      if (!full && items.length) dom.launcherGrid.appendChild(buildLauncherAddTile());
+      restoreListFocus(dom.launcherGrid, saved);
+      const add = $('launcherAdd');
+      if (addFocused && add) add.focus({ preventScroll: true });
+      // The rebuilt + tile is a new node: an open menu follows it (or closes when it is gone).
+      if (menuOnAdd) {
+        if (add) {
+          launcherMenuTrigger = add;
+          add.setAttribute('aria-expanded', 'true');
+          placeLauncherMenu(add);
+        } else {
+          closeLauncherMenu();
+        }
+      }
+    }
+    requestLauncherIcons(items);
+  }
+
+  const LAUNCHER_FOLDER_ICON = 'M2 4.6c0-.6.5-1.1 1.1-1.1h3.2l1.4 1.6h5.2c.6 0 1.1.5 1.1 1.1v5.6c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z';
+
+  function buildLauncherTile(item) {
+    const li = make('li', 'ltile');
+    li.dataset.id = item.id;
+    li.classList.toggle('is-missing', item.missing);
+    const hit = make('button', 'ltile__hit');
+    hit.type = 'button';
+    hit.dataset.role = 'hit';
+    hit.draggable = true;
+    hit.title = item.name + '\n' + (item.missing ? t('launcher.missing', { name: item.name }) : item.path || t('launcher.moveHint'));
+    hit.setAttribute('aria-label', t('launcher.open', { name: item.name }));
+    const iconBox = make('span', 'ltile__icon');
+    const url = launcherIcons.get(item.id);
+    if (url) {
+      const img = make('img', 'ltile__img');
+      img.alt = '';
+      img.draggable = false; // an <img> drag would carry a Files item and look like a file drop
+      img.src = url;
+      iconBox.append(img);
+    } else if (item.kind === 'folder') {
+      iconBox.append(svgIcon([LAUNCHER_FOLDER_ICON]));
+      iconBox.title = t('launcher.folder');
+    } else {
+      iconBox.append(make('span', 'ltile__ext', (fileExt(item.path || item.name) || '?').slice(0, 4).toUpperCase()));
+    }
+    hit.append(iconBox, make('span', 'ltile__name', item.name));
+    hit.addEventListener('click', () => openLauncherItem(item));
+    hit.addEventListener('keydown', (e) => onLauncherKey(e, item));
+    hit.addEventListener('dragstart', (e) => {
+      if (!e.dataTransfer) return;
+      e.dataTransfer.setData(LAUNCHER_DRAG_TYPE, item.id);
+      e.dataTransfer.effectAllowed = 'move';
+      launcherDragId = item.id;
+    });
+    hit.addEventListener('dragend', clearLauncherDrag);
+    li.addEventListener('dragover', (e) => onLauncherDragOver(e, li));
+    li.addEventListener('dragleave', () => li.classList.remove('is-drop-before', 'is-drop-after'));
+    li.addEventListener('drop', (e) => onLauncherDrop(e, li));
+    const x = make('button', 'ltile__x');
+    x.type = 'button';
+    x.dataset.role = 'remove';
+    x.setAttribute('aria-label', t('launcher.remove') + ': ' + item.name);
+    x.title = t('launcher.remove');
+    x.append(svgIcon(['M4.5 4.5l7 7M11.5 4.5l-7 7']));
+    x.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeLauncherItem(item.id);
+    });
+    li.append(hit, x);
+    return li;
+  }
+
+  function buildLauncherAddTile() {
+    const li = make('li', 'ltile ltile--add');
+    const hit = make('button', 'ltile__hit');
+    hit.type = 'button';
+    hit.id = 'launcherAdd';
+    hit.setAttribute('aria-haspopup', 'menu');
+    hit.setAttribute('aria-expanded', 'false');
+    hit.setAttribute('aria-label', t('launcher.add'));
+    const iconBox = make('span', 'ltile__icon');
+    iconBox.append(svgIcon(['M8 3.5v9M3.5 8h9']));
+    hit.append(iconBox, make('span', 'ltile__name', t('launcher.add')));
+    hit.addEventListener('click', () => toggleLauncherMenu(hit));
+    hit.addEventListener('keydown', (e) => onLauncherKey(e, null));
+    li.append(hit);
+    return li;
+  }
+
+  // The Windows file icons, asked for once per entry; folders keep Vortex's own folder glyph.
+  function requestLauncherIcons(items) {
+    const ids = new Set(items.map((it) => it.id));
+    for (const id of launcherIcons.keys()) if (!ids.has(id)) launcherIcons.delete(id);
+    for (const item of items) {
+      if (item.missing) {
+        if (launcherIcons.get(item.id) === null) launcherIcons.delete(item.id);
+        continue;
+      }
+      if (item.kind === 'folder' || launcherIcons.has(item.id)) continue;
+      launcherIcons.set(item.id, null);
+      call('launcherIcon', item.id)
+        .then((r) => {
+          if (!r || !validImage(r.dataUrl) || !launcherIcons.has(item.id)) return;
+          launcherIcons.set(item.id, r.dataUrl);
+          if (expanded && panelView === 'launcher') renderLauncher();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function openLauncherItem(item) {
+    const name = oneLine(item.name, 40);
+    if (item.missing) {
+      flashLauncher('launcher.missing', { name });
+      return;
+    }
+    call('launcherOpen', item.id)
+      .then((r) => {
+        if (r && r.ok) setExpanded(false);
+        else if (r && r.error === 'missing') flashLauncher('launcher.missing', { name });
+        else flashLauncher('launcher.openFailed', { name });
+      })
+      .catch(() => flashLauncher('launcher.openFailed', { name }));
+  }
+
+  function removeLauncherItem(id) {
+    // Gone at once; main's next state confirms it.
+    state.launcher.items = state.launcher.items.filter((it) => it.id !== id);
+    renderLauncher();
+    if (!dom.launcherGrid.contains(document.activeElement)) {
+      const first = dom.launcherGrid.querySelector('[data-role="hit"]') || $('launcherAdd');
+      if (first) first.focus({ preventScroll: true });
+      else dom.launcherEmptyAdd.focus({ preventScroll: true });
+    }
+    call('launcherRemove', id).catch(() => {});
+  }
+
+  function moveLauncherItem(id, to) {
+    const items = state.launcher.items;
+    const from = items.findIndex((it) => it.id === id);
+    if (from < 0) return;
+    const target = Math.max(0, Math.min(items.length - 1, to));
+    if (target === from) return;
+    const [item] = items.splice(from, 1);
+    items.splice(target, 0, item);
+    renderLauncher();
+    call('launcherMove', id, target).catch(() => {});
+  }
+
+  // Arrow keys move the focus through the grid; Alt+Left/Right moves the tile; Delete removes it.
+  function onLauncherKey(e, item) {
+    const hits = Array.from(dom.launcherGrid.querySelectorAll('.ltile__hit'));
+    const i = hits.indexOf(e.currentTarget);
+    if (i < 0) return;
+    if (item && e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      e.stopPropagation();
+      const at = state.launcher.items.findIndex((it) => it.id === item.id);
+      moveLauncherItem(item.id, at + (e.key === 'ArrowLeft' ? -1 : 1));
+      return;
+    }
+    const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: 0, ArrowDown: 0 };
+    if (e.key in steps && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      const top = hits[0].offsetTop;
+      const row = Math.max(1, hits.filter((h) => h.offsetTop === top).length);
+      const step = e.key === 'ArrowUp' ? -row : e.key === 'ArrowDown' ? row : steps[e.key];
+      const next = hits[i + step];
+      if (next) next.focus();
+      return;
+    }
+    if (item && e.key === 'Delete') {
+      e.preventDefault();
+      e.stopPropagation();
+      removeLauncherItem(item.id);
+    }
+  }
+
+  function clearLauncherDrag() {
+    launcherDragId = null;
+    for (const li of dom.launcherGrid.querySelectorAll('.is-drop-before, .is-drop-after')) li.classList.remove('is-drop-before', 'is-drop-after');
+  }
+
+  function launcherReorderDrag(e) {
+    const types = e.dataTransfer && e.dataTransfer.types;
+    return Boolean(types) && Array.prototype.indexOf.call(types, LAUNCHER_DRAG_TYPE) >= 0;
+  }
+
+  // A reorder drag over a tile marks the side it would land on. Files are left to the drop handlers.
+  function onLauncherDragOver(e, li) {
+    if (!launcherReorderDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const r = li.getBoundingClientRect();
+    const after = e.clientX > r.left + r.width / 2;
+    li.classList.toggle('is-drop-before', !after);
+    li.classList.toggle('is-drop-after', after);
+  }
+
+  function onLauncherDrop(e, li) {
+    if (!launcherReorderDrag(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = e.dataTransfer.getData(LAUNCHER_DRAG_TYPE) || launcherDragId;
+    const after = li.classList.contains('is-drop-after');
+    clearLauncherDrag();
+    const items = state.launcher.items;
+    const from = items.findIndex((it) => it.id === id);
+    const over = items.findIndex((it) => it.id === li.dataset.id);
+    if (from < 0 || over < 0 || from === over) return;
+    let to = after ? over + 1 : over;
+    if (from < to) to -= 1;
+    moveLauncherItem(id, to);
+  }
+
+  function toggleLauncherMenu(button, force) {
+    const open = typeof force === 'boolean' ? force : dom.launcherMenu.hidden || launcherMenuTrigger !== button;
+    closePopovers();
+    if (!open || !button) return;
+    launcherMenuTrigger = button;
+    dom.launcherMenu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    placeLauncherMenu(button);
+    const first = dom.launcherMenu.querySelector('button');
+    if (first && !SMOKE) first.focus({ preventScroll: true });
+  }
+
+  function closeLauncherMenu() {
+    if (dom.launcherMenu.hidden) return;
+    dom.launcherMenu.hidden = true;
+    dom.launcherMenu.classList.remove('is-up');
+    if (launcherMenuTrigger) launcherMenuTrigger.setAttribute('aria-expanded', 'false');
+    launcherMenuTrigger = null;
+  }
+
+  // Under the + tile and right-aligned to it, kept inside the view; above the tile (.is-up) when
+  // there is no room below (the normal case in Compact, where the + tile is on the bottom row).
+  function placeLauncherMenu(button) {
+    const menu = dom.launcherMenu;
+    menu.classList.remove('is-up');
+    const v = dom.viewLauncher.getBoundingClientRect();
+    const b = button.getBoundingClientRect();
+    const mw = menu.offsetWidth;
+    const mh = menu.offsetHeight;
+    const left = Math.max(2, Math.min(b.right - v.left - mw, v.width - mw - 2));
+    let top = b.bottom - v.top + 4;
+    if (v.bottom - b.bottom < mh + 4) {
+      top = b.top - v.top - mh - 4;
+      menu.classList.add('is-up');
+    }
+    top = Math.max(2, Math.min(top, v.height - mh - 2));
+    menu.style.left = left + 'px';
+    menu.style.top = top + 'px';
+  }
+
+  function pickLauncher(kind) {
+    const back = launcherMenuTrigger;
+    closePopovers();
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+    call('launcherPick', kind)
+      .then(launcherAddResult)
+      .catch(() => flashLauncher('launcher.addFailed'));
+  }
+
+  // What an add did, as a short line under the grid.
+  function launcherAddResult(r) {
+    if (!r || (r.error && r.error !== 'busy')) {
+      flashLauncher('launcher.addFailed');
+      return;
+    }
+    if (r.error || r.smoke) return;
+    if (r.added > 0) flashLauncher('launcher.added', { n: r.added }, { ok: true });
+    else if (r.full) flashLauncher('launcher.full', { max: state.launcher.max });
+    else if (r.duplicate) flashLauncher('launcher.duplicate');
+    else if (r.skipped) flashLauncher('launcher.addFailed');
+  }
+
+  function bindLauncher() {
+    dom.launcherEmptyAdd.addEventListener('click', () => toggleLauncherMenu(dom.launcherEmptyAdd));
+    dom.launcherMenu.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-launcher-pick]');
+      if (b) pickLauncher(b.dataset.launcherPick);
+    });
+    dom.launcherMenu.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      e.stopPropagation();
+      const items = Array.from(dom.launcherMenu.querySelectorAll('button'));
+      const i = items.indexOf(document.activeElement);
+      const next = items[(i + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length];
+      if (next) next.focus({ preventScroll: true });
+    });
   }
 
   // ---------- file drawer ----------
@@ -5740,6 +6105,8 @@
 
   function draggingFiles(e) {
     const types = e.dataTransfer && e.dataTransfer.types;
+    // launcher: a tile reorder is never a file drop
+    if (types && Array.prototype.indexOf.call(types, LAUNCHER_DRAG_TYPE) >= 0) return false;
     return Boolean(types) && Array.prototype.indexOf.call(types, 'Files') >= 0;
   }
 
@@ -6865,12 +7232,13 @@
     window.addEventListener('focus', onWindowFocus);
     window.addEventListener('blur', syncKeysLive);
     dom.chipFocus.addEventListener('click', () => changeSetting({ focusMode: state.settings.focusMode !== true }));
+    bindLauncher(); // launcher:
     document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
     document.addEventListener('pointerdown', (e) => {
       if (openMenu && !e.target.closest('.menu')) {
         if (!e.target.closest('.nitem__tools')) closeMenu();
       }
-      if (!e.target.closest('#hdMenu, #btnMore, #volPop, #btnVolume, #srcMenu, #npSource, #npOutput')) closePopovers();
+      if (!e.target.closest('#hdMenu, #btnMore, #volPop, #btnVolume, #srcMenu, #npSource, #npOutput, #launcherMenu, #launcherAdd, #launcherEmptyAdd')) closePopovers();
     });
 
     dom.langSeg.addEventListener('click', (e) => {
@@ -7411,6 +7779,11 @@
     batteryOverride = null; // battery: back to the smoke / demo baseline (no battery), re-armed
     battery = null;
     batteryArmed = { low: true, critical: true };
+    closeLauncherMenu(); // launcher:
+    clearTimeout(launcherMessageTimer);
+    launcherMessage = null;
+    launcherSig = '';
+    dom.viewLauncher.classList.remove('is-drop');
   }
 
   function forceView(view) {
@@ -7684,6 +8057,18 @@
       drawerDragOver(on) {
         setDragActive(Boolean(on));
         return dragActive;
+      },
+      // launcher: opens or closes the + menu (placed as a click would place it); true when open.
+      launcherMenu(open) {
+        if (!open) closeLauncherMenu();
+        else toggleLauncherMenu($('launcherAdd') || dom.launcherEmptyAdd, true);
+        return { open: !dom.launcherMenu.hidden, up: dom.launcherMenu.classList.contains('is-up') };
+      },
+      // launcher: the drop highlight on the launcher tab, as if files were held over it.
+      launcherDropping(on) {
+        dom.viewLauncher.classList.toggle('is-drop', Boolean(on));
+        if (expanded && panelView === 'launcher') renderLauncher();
+        return dom.viewLauncher.classList.contains('is-drop');
       },
       musicSourceMenu(open) {
         if (Boolean(open) === dom.srcMenu.hidden) toggleSrcMenu();

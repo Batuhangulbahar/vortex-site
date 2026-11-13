@@ -8,7 +8,7 @@ const path = require('node:path');
 const http = require('node:http');
 const electron = require('electron');
 
-const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage, clipboard, desktopCapturer } = electron;
+const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage, clipboard, desktopCapturer, dialog } = electron;
 // theme: the default theme (Classic, formal); smoke scenes return to it after a Vivid or Calm capture.
 const { DEFAULT_THEME } = require('./config');
 // timer: the focus timer's store (Electron-free); MAX_MS bounds the start duration.
@@ -125,6 +125,9 @@ const ctx = {
   drawer: null, // file drawer store (references to dropped files)
   drawerIcons: new Map(), // drawer item path -> NativeImage (Windows file icon), for tiles and drags
   drawerTimer: null,
+  launcher: null, // launcher: the quick launcher store (apps, shortcuts, folders, files)
+  launcherIcons: new Map(), // launcher: entry path -> PNG data URL (Windows file icon)
+  modalOpen: false, // launcher: a native dialog has focus; the blur handler must not collapse under it
   // limits: usage store, warning state, Codex poller, status-line tap
   usage: null,
   alertState: null,
@@ -336,6 +339,7 @@ function buildState() {
     clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
     notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
     phone: ctx.fake && ctx.fake.phone ? ctx.fake.phone : phoneState(), // phone:
+    launcher: ctx.fake && ctx.fake.launcher ? ctx.fake.launcher : launcherState(), // launcher:
     loginItem: ctx.loginItem || readLoginItem(), // startup: what Windows really does at sign-in
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
@@ -1964,6 +1968,8 @@ function registerIpc() {
     // Until Codex reports the hooks as trusted, opening the island re-checks (rate-limited).
     if (ctx.expanded && !['trusted', 'managed'].includes(ctx.codexTrust)) refreshCodexTrust();
     watchDrawer(ctx.expanded);
+    // launcher: re-check the entries when the island opens (off the main thread)
+    if (ctx.expanded && ctx.launcher) ctx.launcher.refreshAsync().then((changed) => changed && scheduleBroadcast(), () => {});
     scheduleBroadcast();
   });
   ipcMain.handle('vortex:decide', (event, id, behavior) => {
@@ -1984,6 +1990,7 @@ function registerIpc() {
   ipcMain.handle('vortex:disconnect', (event) => (fromIsland(event) ? disconnectClaude() : { error: 'denied' }));
   registerIpcV2();
   registerIpcDrawer();
+  registerIpcLauncher();
   handleIsland('vortex:codex-connect', () => connectCodex());
   handleIsland('vortex:codex-disconnect', () => disconnectCodex());
   // limits
@@ -2787,6 +2794,125 @@ function registerIpcDrawer() {
   });
 }
 
+// ---------- Launcher ----------
+// launcher: apps, shortcuts, folders and files the user pinned. Paths come only from the native
+// Open dialog or a real drop (preload); the page sends entry ids for everything else. Programs
+// run without arguments through shell.openPath, which is the launcher's job.
+
+const LAUNCHER_MAX = 24;
+
+function launcherState() {
+  if (!ctx.launcher) return { available: false, max: LAUNCHER_MAX, items: [] };
+  return ctx.launcher.getState();
+}
+
+// The Start menu's Programs folder (where shortcuts live), else the home folder.
+function startMenuDir() {
+  const dir = path.join(process.env.ProgramData || 'C:\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  try {
+    if (fs.statSync(dir).isDirectory()) return dir;
+  } catch {
+    // fall through
+  }
+  return app.getPath('home');
+}
+
+// launcher: a per-id coloured square for the smoke tiles (no shell icons in smoke).
+function smokeLauncherIcon(id) {
+  let h = 0;
+  for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const palette = [[88, 101, 242], [0, 122, 204], [30, 215, 96], [236, 112, 99], [245, 166, 35], [155, 89, 182]];
+  const [r, g, b] = palette[h % palette.length];
+  return bitmapDataUrl(32, (x, y) => {
+    const inside = x >= 3 && x <= 28 && y >= 3 && y <= 28;
+    const corner = (x < 7 || x > 24) && (y < 7 || y > 24) && Math.hypot(x < 7 ? 7 - x : x - 24, y < 7 ? 7 - y : y - 24) > 4;
+    if (!inside || corner) return [0, 0, 0, 0];
+    const dot = Math.hypot(x - 15.5, y - 15.5) < 6;
+    return dot ? [255, 255, 255, 235] : [r, g, b, 255];
+  });
+}
+
+function launcherSkipFlags(skipped) {
+  return {
+    full: skipped.some((s) => s.reason === 'full'),
+    duplicate: skipped.some((s) => s.reason === 'duplicate')
+  };
+}
+
+function registerIpcLauncher() {
+  handleIsland('vortex:launcher-add', (paths) => {
+    if (!ctx.launcher) return { error: 'unavailable' };
+    if (!Array.isArray(paths) || paths.length === 0 || paths.length > 200) return INVALID;
+    if (!paths.every((p) => typeof p === 'string')) return INVALID;
+    const { added, skipped } = ctx.launcher.add(paths);
+    return afterChange({ added: added.length, skipped: skipped.length, ...launcherSkipFlags(skipped) });
+  });
+  handleIsland('vortex:launcher-pick', async (kind) => {
+    if (!ctx.launcher) return { error: 'unavailable' };
+    if (kind !== 'file' && kind !== 'folder') return INVALID;
+    if (SMOKE) return { added: 0, smoke: true }; // smoke never opens a native dialog
+    if (ctx.modalOpen) return { error: 'busy' };
+    ctx.modalOpen = true;
+    try {
+      const res = await dialog.showOpenDialog(ctx.win, {
+        title: t('launcher.pickTitle'),
+        defaultPath: kind === 'file' ? startMenuDir() : app.getPath('home'),
+        properties: kind === 'folder' ? ['openDirectory', 'multiSelections', 'dontAddToRecent'] : ['openFile', 'multiSelections', 'dontAddToRecent'],
+        filters: kind === 'folder' ? undefined : [
+          { name: t('launcher.filterApps'), extensions: ['exe', 'lnk', 'url', 'appref-ms'] },
+          { name: t('launcher.filterAll'), extensions: ['*'] }
+        ]
+      });
+      if (res.canceled || !res.filePaths.length) return { added: 0 };
+      const { added, skipped } = ctx.launcher.add(res.filePaths.slice(0, 200));
+      return afterChange({ added: added.length, skipped: skipped.length, ...launcherSkipFlags(skipped) });
+    } finally {
+      ctx.modalOpen = false;
+    }
+  });
+  handleIsland('vortex:launcher-open', async (id) => {
+    if (!ctx.launcher || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    const item = await ctx.launcher.checkAsync(id);
+    if (!item) return INVALID;
+    if (item.missing) return afterChange({ error: 'missing' });
+    if (SMOKE) return { ok: true, smoke: true }; // smoke never starts programs
+    const failure = await shell.openPath(item.path);
+    return failure ? { error: 'failed' } : { ok: true };
+  });
+  handleIsland('vortex:launcher-remove', (id) => {
+    if (!ctx.launcher || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    const item = ctx.launcher.get(id);
+    if (item) ctx.launcherIcons.delete(item.path);
+    return afterChange({ ok: ctx.launcher.remove(id) });
+  });
+  handleIsland('vortex:launcher-move', (id, index) => {
+    if (!ctx.launcher || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    if (!Number.isInteger(index) || index < 0 || index >= LAUNCHER_MAX) return INVALID;
+    return afterChange({ ok: ctx.launcher.move(id, index) });
+  });
+  handleIsland('vortex:launcher-icon', async (id) => {
+    if (typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
+    if (SMOKE && ctx.fake && ctx.fake.launcher) {
+      const fake = ctx.fake.launcher.items.find((it) => it.id === id);
+      return { dataUrl: fake && fake.kind !== 'folder' && !fake.missing ? smokeLauncherIcon(id) : null };
+    }
+    if (!ctx.launcher) return INVALID;
+    const item = ctx.launcher.get(id);
+    if (!item || item.missing || item.kind === 'folder') return { dataUrl: null };
+    if (ctx.launcherIcons.has(item.path)) return { dataUrl: ctx.launcherIcons.get(item.path) };
+    let dataUrl = null;
+    try {
+      const image = await app.getFileIcon(item.path, { size: 'large' });
+      if (image && !image.isEmpty()) dataUrl = image.toDataURL();
+    } catch {
+      dataUrl = null;
+    }
+    if (ctx.launcherIcons.size > 64) ctx.launcherIcons.clear();
+    ctx.launcherIcons.set(item.path, dataUrl);
+    return { dataUrl };
+  });
+}
+
 // ---------- Window + tray ----------
 
 function createWindow() {
@@ -2816,7 +2942,7 @@ function createWindow() {
     }
   });
   win.on('blur', () => {
-    if (!SMOKE && ctx.expanded) sendCommand('collapse');
+    if (!SMOKE && ctx.expanded && !ctx.modalOpen) sendCommand('collapse');
   });
   // A (re)loaded page starts compact and not interactive; the window must match, or a renderer
   // that died while the pointer was on the island leaves the whole window swallowing clicks.
@@ -2897,6 +3023,12 @@ async function start() {
   } catch (err) {
     console.warn('[vortex] file drawer unavailable:', errMessage(err));
   }
+  try {
+    // launcher: smoke keeps the list in memory
+    ctx.launcher = require('./launcher').createLauncher({ dir: SMOKE ? null : app.getPath('userData'), onChange: scheduleBroadcast });
+  } catch (err) {
+    console.warn('[vortex] launcher unavailable:', errMessage(err));
+  }
   if (SMOKE) {
     ctx.config.set({
       sound: false, notifications: false, hooksInstalled: false, codexHooksInstalled: false, launchAtLogin: false,
@@ -2963,6 +3095,7 @@ function shutdown() {
   ctx.quitting = true;
   for (const timer of ctx.timers) clearInterval(timer);
   watchDrawer(false);
+  if (ctx.launcher) safeCall(() => ctx.launcher.flush(), null); // launcher:
   stopServices();
   if (ctx.codexPoller) ctx.codexPoller.stop();
   if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
@@ -4114,12 +4247,12 @@ const LIMITS_SCENE = {
 // Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
 // renewed card with a happy Lumo after a renewal signal.
 // tabs: the number of tabs in the dock (7 with the timer; 8 with the clipboard, 9 with notes).
-const EXPECTED_TABS = 9;
+const EXPECTED_TABS = 10;
 
 // tabs: the Compact dock holds its tabs: none cut or overflowing, clear of the speaker (right) and
 // the gear (left), and no active label cut. Every shown tab is made active once, so each label is
 // measured in the capsule; then the tab that was open comes back. `shown` = the visible tab count.
-async function smokeDockCheck(lang, shown) {
+async function smokeDockCheck(lang, shown, size = 'classic') {
   const dock = await testHook(`(() => {
     const t = window.__vortexTest;
     const bar = document.getElementById('tabBar');
@@ -4145,8 +4278,8 @@ async function smokeDockCheck(lang, shown) {
   })()`);
   console.log(`[vortex-smoke] dock (${lang}): ${dock}`);
   const d = JSON.parse(dock);
-  if (d.tabs !== EXPECTED_TABS || d.shown !== shown || d.cut || d.overflow || d.overlap || d.overlapLeft || d.labelCut.length || d.gearW < 20 || d.size !== 'classic') {
-    throw new Error(`the Compact dock does not fit ${shown} of ${EXPECTED_TABS} tabs: ${dock}`);
+  if (d.tabs !== EXPECTED_TABS || d.shown !== shown || d.cut || d.overflow || d.overlap || d.overlapLeft || d.labelCut.length || d.gearW < 20 || d.size !== size) {
+    throw new Error(`the ${size} dock does not fit ${shown} of ${EXPECTED_TABS} tabs: ${dock}`);
   }
 }
 
@@ -5034,7 +5167,7 @@ async function smokeTabs(lang, written) {
   await setView('settings');
   await smokeScrollSettings('tabs');
   const chips = await testHook(`JSON.stringify([...document.querySelectorAll('#hideTabs [data-hide-tab]')].map((b) => b.dataset.hideTab))`);
-  if (chips !== JSON.stringify(['music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'])) throw new Error(`the Hide tabs chips: ${chips}`);
+  if (chips !== JSON.stringify(['music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'])) throw new Error(`the Hide tabs chips: ${chips}`);
   await click('#hideTabs [data-hide-tab="music"]');
   await waitFor('music hidden', () => (ctx.config.get().hiddenTabs || []).includes('music'));
   await click('#hideTabs [data-hide-tab="usage"]');
@@ -5552,6 +5685,117 @@ async function smokeBattery(lang, written) {
   console.log(`[vortex-smoke] battery (${lang}): pill, low and critical strip, charging, Home chip, Start with Windows, Show battery and crowded pill ok`);
 }
 
+// launcher: the grid with icons (also in Large), the empty state and the + menu (it flips up in
+// Compact); then, not pictured, the real in-memory store: three seeded entries, a real click on a
+// remove button, a move, and a pick that never opens a dialog.
+function smokeLauncherItems(lang) {
+  const tr = lang === 'tr';
+  const base = tr ? 'C:\\Users\\Batu' : 'C:\\Users\\Alex';
+  const item = (id, name, p, kind, missing = false) => ({ id, name, path: p, kind, missing });
+  return [
+    item('a1b2c3d4e5f6', 'Discord', `${base}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Discord Inc\\Discord.lnk`, 'shortcut'),
+    item('b2c3d4e5f6a1', 'Visual Studio Code', `${base}\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe`, 'app'),
+    item('c3d4e5f6a1b2', 'Spotify', `${base}\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Spotify.lnk`, 'shortcut'),
+    item('d4e5f6a1b2c3', tr ? 'Projeler' : 'Projects', `${base}\\Documents\\${tr ? 'Projeler' : 'Projects'}`, 'folder'),
+    item('e5f6a1b2c3d4', tr ? 'Ders programı.pdf' : 'Timetable.pdf', `${base}\\Documents\\${tr ? 'Ders programı.pdf' : 'Timetable.pdf'}`, 'file'),
+    item('f6a1b2c3d4e5', 'OBS Studio', 'C:\\Program Files\\obs-studio\\bin\\64bit\\obs64.exe', 'app'),
+    item('a6b5c4d3e2f1', tr ? 'Eski oyun' : 'Old game', 'D:\\Games\\Old\\game.exe', 'app', true)
+  ];
+}
+
+async function smokeLauncher(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.launcher = { available: true, max: 24, items: smokeLauncherItems(lang) };
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('expanded');
+  await smokeTab('launcher');
+  const grid = () => testHook(`JSON.stringify((() => {
+    const g = document.getElementById('launcherGrid');
+    return {
+      tiles: g.querySelectorAll('.ltile:not(.ltile--add)').length,
+      imgs: g.querySelectorAll('.ltile__img').length,
+      add: Boolean(document.getElementById('launcherAdd')),
+      missing: g.querySelectorAll('.ltile.is-missing').length,
+      names: [...g.querySelectorAll('.ltile:not(.ltile--add) .ltile__name')].map((n) => n.textContent),
+      emptyShown: !document.getElementById('launcherEmpty').hidden,
+      raw: /launcher\\.|head\\.launcher|tab\\.launcher/.test(document.getElementById('viewLauncher').innerText + document.getElementById('tabBar').innerText)
+    };
+  })())`).then((r) => JSON.parse(r));
+  await waitFor('the launcher icons', async () => (await grid()).imgs === 5, 4000);
+  const g = await grid();
+  if (g.tiles !== 7 || !g.add || g.missing !== 1 || g.emptyShown || g.raw) throw new Error(`launcher-tab: ${JSON.stringify(g)}`);
+  // 1. The grid in Compact and Large; the ten-tab dock fits in both.
+  await smokeDockCheck(lang, EXPECTED_TABS);
+  await capture('launcher-tab', lang, written);
+  setSettings({ islandSize: 'large' });
+  await delay(120);
+  await smokeDockCheck(lang, EXPECTED_TABS, 'large');
+  await capture('launcher-tab-large', lang, written);
+  setSettings({ islandSize: 'classic' });
+  await delay(120);
+
+  // 3. The + menu: both items visible and inside the view (it opens upward in Compact).
+  const menuCheck = async (label) => {
+    const r = JSON.parse(await testHook(`JSON.stringify((() => {
+      const state = window.__vortexTest.launcherMenu(true);
+      const m = document.getElementById('launcherMenu').getBoundingClientRect();
+      const v = document.getElementById('viewLauncher').getBoundingClientRect();
+      const items = [...document.querySelectorAll('#launcherMenu [data-launcher-pick]')].map((b) => { const q = b.getBoundingClientRect(); return q.width > 40 && q.height > 14 && q.top >= m.top - 1 && q.bottom <= m.bottom + 1; });
+      return { ...state, inside: m.top >= v.top - 1 && m.bottom <= v.bottom + 1 && m.left >= v.left - 1 && m.right <= v.right + 1, items };
+    })())`));
+    if (!r.open || !r.inside || r.items.length !== 2 || r.items.includes(false)) throw new Error(`${label}: ${JSON.stringify(r)}`);
+    return r;
+  };
+  const compactMenu = await menuCheck('launcher-menu');
+  await capture('launcher-menu', lang, written);
+  await smokeTestHook('launcherMenu', false);
+  setSettings({ islandSize: 'large' });
+  await delay(150);
+  await menuCheck('launcher-menu (Large)');
+  await smokeTestHook('launcherMenu', false);
+  setSettings({ islandSize: 'classic' });
+  await delay(120);
+
+  // 2. The empty state.
+  ctx.fake.launcher = { available: true, max: 24, items: [] };
+  sendStateNow();
+  await delay(120);
+  const empty = await grid();
+  if (!empty.emptyShown || empty.tiles !== 0) throw new Error(`launcher-empty: ${JSON.stringify(empty)}`);
+  await capture('launcher-empty', lang, written);
+
+  // Not pictured: the real in-memory store with real temp files.
+  delete ctx.fake.launcher;
+  if (!ctx.launcher) throw new Error('the launcher store did not start');
+  const dir = path.join(app.getPath('userData'), 'smoke-launcher', lang);
+  fs.mkdirSync(path.join(dir, 'folder'), { recursive: true });
+  const fileA = path.join(dir, 'tool.exe');
+  const fileB = path.join(dir, 'readme.txt');
+  fs.writeFileSync(fileA, 'x');
+  fs.writeFileSync(fileB, 'x');
+  for (const it of ctx.launcher.list()) ctx.launcher.remove(it.id);
+  const seeded = ctx.launcher.add([fileA, fileB, path.join(dir, 'folder')]);
+  if (seeded.added.length !== 3) throw new Error(`launcher store: ${JSON.stringify(seeded)}`);
+  sendStateNow();
+  await waitFor('three launcher tiles', async () => (await grid()).tiles === 3, 3000);
+  const removed = await testHook(`(() => { const x = document.querySelectorAll('#launcherGrid .ltile:not(.ltile--add) [data-role="remove"]')[1]; if (!x) return false; x.click(); return true; })()`);
+  if (!removed) throw new Error('launcher store: no remove button on the second tile');
+  await waitFor('two launcher entries', () => buildState().launcher.items.length === 2, 3000);
+  const left = buildState().launcher.items;
+  if (left.some((it) => it.path === fileB)) throw new Error('launcher store: the wrong entry was removed');
+  ctx.launcher.move(left[1].id, 0);
+  sendStateNow();
+  await waitFor('the moved tile first', async () => (await grid()).names[0] === left[1].name, 3000);
+  const pick = await testHook(`window.vortex.launcherPick('file').then((r) => JSON.stringify(r))`);
+  if (!JSON.parse(pick).smoke) throw new Error(`launcher pick opened something in smoke: ${pick}`);
+  for (const it of ctx.launcher.list()) ctx.launcher.remove(it.id);
+  delete ctx.fake.launcher;
+  console.log(`[vortex-smoke] launcher (${lang}): 7 tiles with 5 icons, ten-tab dock in Compact and Large, menu ${compactMenu.up ? 'above' : 'below'} the + tile, empty state; store remove/move/pick ok`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -5582,6 +5826,7 @@ async function runSmoke() {
     await smokeScreenshot(lang, written);
     await smokePhone(lang, written);
     await smokeBattery(lang, written);
+    await smokeLauncher(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -5599,8 +5844,9 @@ async function runSmoke() {
   // Settings › General › Screenshot key) and the 5 phone scenes (the share panel, also in Large, an
   // upload in progress, no network, and the closed pill with the phone glyph) and the 5 battery /
   // start with Windows scenes (the pill glyph, the low-battery strip, the Home chip, also in Large,
-  // and Settings › General › Start with Windows).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5) * SMOKE_LANGS.length;
+  // and Settings › General › Start with Windows) and the 4 launcher scenes (the grid, also in Large,
+  // the + menu and the empty state).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

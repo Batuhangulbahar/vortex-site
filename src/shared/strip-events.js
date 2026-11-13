@@ -27,7 +27,7 @@
 
   // Maps a renderer signal to a strip event { color, source }, or null when the signal does not
   // colour the strip.
-  //   done → green; error → red; message → blue;
+  //   done → green; error → red; message → blue; update (phase 'available') → blue;
   //   permission → null (the live pending state paints amber; storing it would outlive the request)
   //   notification → null (the peek is suppressed in focus mode; main sends an explicit `strip`
   //                        signal for every PC notification instead)
@@ -52,6 +52,8 @@
         return { color: 'blue', source: 'screenshot' };
       case 'phone':
         return signal.phase === 'upload-done' ? { color: 'blue', source: 'phone' } : null;
+      case 'update':
+        return signal.phase === 'available' ? { color: 'blue', source: 'update' } : null;
       default:
         return null;
     }

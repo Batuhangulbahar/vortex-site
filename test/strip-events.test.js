@@ -153,3 +153,9 @@ test('UMD: exposes the api on a global when there is no module', () => {
   assert.equal(ev.source, 'agent-done');
   assert.equal(api.expireStrip(api.reduceStrip(null, ev, 0), api.STRIP_HOLD_MS), null);
 });
+
+test('stripEventFor: update available is blue, other update phases are null', () => {
+  assert.deepEqual(stripEventFor({ type: 'update', phase: 'available', version: '0.6.1' }), { color: 'blue', source: 'update' });
+  assert.equal(stripEventFor({ type: 'update', phase: 'checking' }), null);
+  assert.equal(stripEventFor({ type: 'update' }), null);
+});

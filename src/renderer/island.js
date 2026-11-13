@@ -13,6 +13,7 @@
   const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
   const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
+  const NotesFormat = window.VortexNotesFormat; // notes: checkbox lines and the display order
   const api = window.vortex || createStubApi();
   const SMOKE = /smoke/i.test(location.search);
   const DEMO = /demo/i.test(location.search); // --demo: test hooks, but animations stay on
@@ -51,7 +52,7 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
@@ -72,6 +73,12 @@
   const CLIP_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
   const CLIP_COPIED_MS = 1800; // the "Copied" line under the list
   const CLIP_CONFIRM_MS = 4000; // Clear all waits this long for its second click
+  // notes: quick notes (normalizeState runs before the notes section, so these live up here)
+  const NOTES_MAX = 200;
+  const NOTES_MAX_TEXT = 4096;
+  const NOTES_SEARCH_FROM = 8; // the search box shows when there are more notes than this
+  const NOTES_UNDO_MS = 5000; // the "Note deleted · Undo" line
+  const NOTE_NEW_MAX_PX = 64; // the new-note box grows to about three lines
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
     home: ['head.homeA', 'head.homeB'],
@@ -81,6 +88,7 @@
     usage: ['head.usageA', 'head.usageB'],
     focus: ['head.focusA', 'head.focusB'], // timer:
     clipboard: ['head.clipboardA', 'head.clipboardB'], // clipboard:
+    notes: ['head.notesA', 'head.notesB'], // notes:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
   };
@@ -188,6 +196,21 @@
     btnClipClear: $('btnClipClear'),
     clipAutoSeg: $('clipAutoSeg'),
     tabClipboard: $('tabClipboard'),
+    // notes
+    viewNotes: $('viewNotes'),
+    noteNew: $('noteNew'),
+    noteSearch: $('noteSearch'),
+    noteSearchInput: $('noteSearchInput'),
+    noteList: $('noteList'),
+    noteEmpty: $('noteEmpty'),
+    noteEmptyTitle: $('noteEmptyTitle'),
+    noteEmptyHint: $('noteEmptyHint'),
+    noteStatus: $('noteStatus'),
+    noteUndo: $('noteUndo'),
+    tabNotes: $('tabNotes'),
+    // tabs
+    dockSettings: $('dockSettings'),
+    hideTabs: $('hideTabs'),
     drawerTitle: $('drawerTitle'),
     drawerList: $('drawerList'),
     drawerCount: $('drawerCount'),
@@ -332,6 +355,7 @@
     usage: dom.viewUsage,
     focus: dom.viewFocus, // timer:
     clipboard: dom.viewClipboard, // clipboard:
+    notes: dom.viewNotes, // notes:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
@@ -540,9 +564,12 @@
       limitRenewDays: [2, 1], limitRenewHourAlert: false,
       launchSummary: true, // launch:
       timerFocus: false, // timer:
-      clipboardPaused: false, clipboardAutoClear: 'never' // clipboard:
+      clipboardPaused: false, clipboardAutoClear: 'never', // clipboard:
+      hiddenTabs: [] // tabs:
     }, src.settings || {});
     if (!CLIP_AUTO_CLEAR.includes(settings.clipboardAutoClear)) settings.clipboardAutoClear = 'never';
+    // tabs: only real tab ids, never Home
+    settings.hiddenTabs = TABS.filter((id) => id !== 'home' && arr(settings.hiddenTabs).includes(id));
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
     if (!validRenewDays(settings.limitRenewDays)) settings.limitRenewDays = [2, 1];
     if (!Number.isInteger(settings.lumoSleepAt) || settings.lumoSleepAt < 50 || settings.lumoSleepAt > 100) settings.lumoSleepAt = 90;
@@ -568,8 +595,25 @@
       drawer: normDrawer(src.drawer),
       limits: normLimits(src.limits, settings),
       timer: normTimer(src.timer), // timer:
-      clipboard: normClipboard(src.clipboard) // clipboard:
+      clipboard: normClipboard(src.clipboard), // clipboard:
+      notes: normNotes(src.notes) // notes:
     };
+  }
+
+  // notes: the notes (§1.2) with every field checked; at most 200, each text at most 4 KB.
+  function normNotes(x) {
+    const n = isObj(x) ? x : {};
+    const items = arr(n.items)
+      .filter((it) => isObj(it) && typeof it.id === 'string' && /^[0-9a-f]{6,32}$/.test(it.id) && typeof it.text === 'string' && it.text)
+      .slice(0, NOTES_MAX)
+      .map((it) => ({
+        id: it.id,
+        text: it.text.slice(0, NOTES_MAX_TEXT),
+        pinned: it.pinned === true,
+        createdAt: Number.isFinite(it.createdAt) ? it.createdAt : 0,
+        updatedAt: Number.isFinite(it.updatedAt) ? it.updatedAt : 0
+      }));
+    return { items };
   }
 
   // clipboard: the history rows (§1.2) with every field checked; no text or image bytes ever arrive here.
@@ -1176,6 +1220,10 @@
     dom.cityInput.placeholder = t('settings.cityPlaceholder');
     dom.spIdInput.placeholder = t('settings.spotifyClientIdPlaceholder');
     dom.clipSearchInput.placeholder = t('clip.search'); // clipboard:
+    // notes: the new-note box says how it works (Enter saves, Shift+Enter adds a line)
+    dom.noteNew.placeholder = t('notes.placeholder');
+    dom.noteNew.setAttribute('aria-label', t('notes.placeholder'));
+    dom.noteSearchInput.placeholder = t('notes.search');
   }
 
   async function loadDictionaries() {
@@ -2389,6 +2437,428 @@
     });
   }
 
+  // ---------- notes: quick notes ----------
+
+  let notesSig = '';
+  let notesQuery = '';
+  let noteEdit = null; // { id, cancelling, done } while one note is edited in place
+  let noteUndo = null; // the note the undo line offers back (main's copy once remove answers)
+  let noteUndoTimer = null;
+
+  const NOTE_ICON_CHECK = ['M4.6 8.2l2.2 2.2 4.6-4.8'];
+  const NOTE_EDIT_MAX_PX = 120; // the inline edit box grows to about six lines, then scrolls
+
+  function notesVisible() {
+    return expanded && panelView === 'notes';
+  }
+
+  function noteById(id) {
+    return state.notes.items.find((it) => it.id === id) || null;
+  }
+
+  function noteRow(id) {
+    return dom.noteList.querySelector('li[data-id="' + id + '"]'); // ids are hex (normNotes)
+  }
+
+  // A textarea grows with its text up to `max` pixels, then scrolls.
+  function growArea(area, max) {
+    area.style.height = 'auto';
+    if (!area.value) {
+      area.style.removeProperty('height'); // empty: back to the CSS height
+      return;
+    }
+    area.style.height = Math.min(max, area.scrollHeight) + 'px';
+  }
+
+  function renderNotes() {
+    const items = state.notes.items;
+    const loc = intlLocale();
+    const q = notesQuery.trim().toLocaleLowerCase(loc);
+    // The search box only once the list is long (and while a search is typed).
+    dom.noteSearch.hidden = items.length <= NOTES_SEARCH_FROM && !notesQuery;
+    const shown = NotesFormat.sortNotes(items).filter((it) => !q || it.text.toLocaleLowerCase(loc).includes(q));
+    const noMatch = shown.length === 0 && items.length > 0;
+    dom.noteEmpty.hidden = shown.length > 0;
+    setText(dom.noteEmptyTitle, noMatch ? t('notes.noResults', { q: oneLine(notesQuery, 40) }) : t('notes.empty'));
+    dom.noteEmptyHint.hidden = noMatch;
+    dom.noteStatus.hidden = !noteUndo;
+    // An open inline edit is never rebuilt away (the panel re-renders every second).
+    if (noteEdit) {
+      if (noteById(noteEdit.id) && dom.noteList.querySelector('.note__edit')) {
+        refreshNoteTimes();
+        return;
+      }
+      noteEdit.done = true;
+      noteEdit = null;
+    }
+    const sig = lang + '|' + q + '|' + shown.map((it) => [it.id, it.pinned ? 1 : 0, it.updatedAt, it.text].join(':')).join('/');
+    if (sig === notesSig) {
+      refreshNoteTimes();
+      return;
+    }
+    notesSig = sig;
+    const saved = captureListFocus(dom.noteList);
+    clear(dom.noteList);
+    for (const item of shown) dom.noteList.append(buildNoteItem(item));
+    restoreListFocus(dom.noteList, saved);
+  }
+
+  function refreshNoteTimes() {
+    for (const el of dom.noteList.querySelectorAll('.note__time[data-ts]')) {
+      setText(el, t('notes.updated', { time: relTime(Number(el.dataset.ts)) }));
+    }
+  }
+
+  function buildNoteItem(item) {
+    const li = make('li', 'nitem note');
+    li.dataset.id = item.id;
+    li.classList.toggle('is-pinned', item.pinned);
+    const main = make('div', 'note__main');
+    // The body: one line per text line; "[ ]" / "[x]" lines are checkboxes. A click anywhere else
+    // (or Enter while it has focus) edits the note in place.
+    const body = make('div', 'note__body is-collapsed');
+    body.dataset.role = 'hit';
+    body.tabIndex = 0;
+    body.title = item.text;
+    NotesFormat.parseLines(item.text).forEach((line, index) => {
+      const row = make('div', 'note__line');
+      if (line.check === null) {
+        row.append(make('span', 'note__text', line.text || ' '));
+      } else {
+        row.classList.add('is-check');
+        row.classList.toggle('is-done', line.check);
+        const box = make('button', 'note__check');
+        box.type = 'button';
+        box.dataset.role = 'check' + index; // focus comes back to the same line after a rebuild
+        box.setAttribute('role', 'checkbox');
+        box.setAttribute('aria-checked', String(line.check));
+        const label = t(line.check ? 'notes.uncheck' : 'notes.check');
+        box.title = label;
+        box.setAttribute('aria-label', label + ': ' + oneLine(line.body, 60));
+        box.append(svgIcon(NOTE_ICON_CHECK));
+        box.addEventListener('click', (e) => {
+          e.stopPropagation();
+          toggleNoteLine(item.id, index);
+        });
+        row.append(box, make('span', 'note__text', line.body || ' '));
+      }
+      body.append(row);
+    });
+    body.addEventListener('click', (e) => {
+      if (e.target.closest('.note__check')) return;
+      startNoteEdit(item.id);
+    });
+    body.addEventListener('keydown', (e) => {
+      if (e.target !== body || (e.key !== 'Enter' && e.key !== 'F2')) return;
+      e.preventDefault();
+      startNoteEdit(item.id);
+    });
+    const meta = make('div', 'note__meta');
+    const time = make('span', 'note__time', t('notes.updated', { time: relTime(item.updatedAt) }));
+    time.dataset.ts = String(item.updatedAt);
+    meta.append(time);
+    main.append(body, meta);
+
+    const tools = make('span', 'nitem__tools note__tools');
+    const pin = make('button', 'icon-btn icon-btn--xs note__pinbtn');
+    pin.type = 'button';
+    pin.dataset.role = 'pin';
+    pin.setAttribute('aria-pressed', String(item.pinned));
+    const pinLabel = t(item.pinned ? 'notes.unpin' : 'notes.pin');
+    pin.setAttribute('aria-label', pinLabel);
+    pin.title = pinLabel;
+    pin.append(svgIcon(CLIP_ICON_PIN));
+    pin.addEventListener('click', () => pinNote(item.id, !item.pinned));
+    const del = make('button', 'icon-btn icon-btn--xs');
+    del.type = 'button';
+    del.dataset.role = 'dismiss';
+    del.setAttribute('aria-label', t('notes.delete'));
+    del.title = t('notes.delete');
+    del.append(svgIcon(['M4.5 4.5l7 7M11.5 4.5l-7 7']));
+    del.addEventListener('click', () => removeNote(item.id));
+    tools.append(pin, del);
+    li.append(main, tools);
+    return li;
+  }
+
+  // The state main sent last (after a refused or stale call the optimistic change is dropped).
+  function notesFromState() {
+    state.notes = normNotes(lastRaw.notes);
+    notesSig = '';
+    if (notesVisible()) renderNotes();
+  }
+
+  // Inline edit: the body becomes a textarea. Esc cancels (the blur that follows is skipped),
+  // Ctrl+Enter or leaving the box saves; an unchanged or emptied text saves nothing.
+  function startNoteEdit(id) {
+    const item = noteById(id);
+    const li = noteRow(id);
+    if (!item || !li || noteEdit) return;
+    const session = { id, cancelling: false, done: false };
+    noteEdit = session;
+    const body = li.querySelector('.note__body');
+    const area = make('textarea', 'input note__edit');
+    area.value = item.text;
+    area.maxLength = NOTES_MAX_TEXT;
+    area.spellcheck = false;
+    area.rows = 1;
+    area.setAttribute('aria-label', t('notes.edit'));
+    body.replaceWith(area);
+    li.classList.add('is-editing');
+    const time = li.querySelector('.note__time');
+    if (time) {
+      delete time.dataset.ts;
+      setText(time, t('notes.editHint'));
+    }
+    area.addEventListener('input', () => growArea(area, NOTE_EDIT_MAX_PX));
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        // Never reaches the document handler (that would collapse the island and the blur would save).
+        e.preventDefault();
+        e.stopPropagation();
+        cancelNoteEdit(session);
+      } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        e.stopPropagation();
+        saveNoteEdit(session, area.value, true);
+      }
+    });
+    area.addEventListener('blur', () => {
+      if (session.done || session.cancelling) return;
+      saveNoteEdit(session, area.value, false);
+    });
+    area.focus({ preventScroll: true });
+    area.setSelectionRange(area.value.length, area.value.length);
+    growArea(area, NOTE_EDIT_MAX_PX);
+  }
+
+  function endNoteEdit(session, keepFocus) {
+    session.done = true;
+    if (noteEdit === session) noteEdit = null;
+    notesSig = '';
+    renderNotes();
+    if (keepFocus) {
+      const li = noteRow(session.id);
+      const body = li && li.querySelector('.note__body');
+      if (body) body.focus({ preventScroll: true });
+    }
+  }
+
+  function cancelNoteEdit(session) {
+    session.cancelling = true;
+    endNoteEdit(session, true);
+  }
+
+  function saveNoteEdit(session, value, keepFocus) {
+    if (session.done) return;
+    const item = noteById(session.id);
+    const text = str(value).replace(/\r\n?/g, '\n').trim();
+    const changed = Boolean(item && text && text !== item.text);
+    if (changed) item.text = text; // shown at once; main's copy (same rules) replaces it
+    endNoteEdit(session, keepFocus);
+    if (!changed) return;
+    call('notesUpdate', session.id, value)
+      .then((r) => {
+        if (!r || r.error) notesFromState();
+      })
+      .catch(notesFromState);
+  }
+
+  // A checkbox line flips at once; main checks the note has not changed since this render.
+  function toggleNoteLine(id, index) {
+    const item = noteById(id);
+    if (!item) return;
+    const expected = item.updatedAt;
+    const next = NotesFormat.toggleLine(item.text, index);
+    if (next === item.text) return;
+    item.text = next;
+    notesSig = '';
+    renderNotes();
+    call('notesToggle', id, index, expected)
+      .then((r) => {
+        if (!r || r.error || r.id !== id) {
+          notesFromState(); // 'stale': the note changed meanwhile, draw what main has
+          return;
+        }
+        const cur = noteById(id);
+        if (cur && Number.isFinite(r.updatedAt)) {
+          cur.text = r.text;
+          cur.updatedAt = r.updatedAt; // the next click sends the new token
+        }
+      })
+      .catch(notesFromState);
+  }
+
+  function pinNote(id, on) {
+    const item = noteById(id);
+    if (!item) return;
+    item.pinned = on;
+    renderNotes(); // pinned notes sort first at once
+    call('notesPin', id, on)
+      .then((r) => {
+        if (!r || r.error) notesFromState();
+      })
+      .catch(notesFromState);
+  }
+
+  function removeNote(id) {
+    const item = noteById(id);
+    if (!item) return;
+    state.notes.items = state.notes.items.filter((it) => it.id !== id);
+    clearTimeout(noteUndoTimer);
+    noteUndo = Object.assign({}, item);
+    noteUndoTimer = setTimeout(() => {
+      noteUndo = null;
+      if (notesVisible()) renderNotes();
+    }, NOTES_UNDO_MS);
+    renderNotes();
+    if (!dom.noteList.contains(document.activeElement)) {
+      const first = dom.noteList.querySelector('[data-role="hit"]');
+      if (first) first.focus({ preventScroll: true });
+      else dom.noteNew.focus({ preventScroll: true });
+    }
+    call('notesRemove', id)
+      .then((r) => {
+        // Undo restores main's own copy (same id, times and pin) when it has arrived.
+        if (r && r.id === id && noteUndo && noteUndo.id === id) noteUndo = r;
+      })
+      .catch(() => {});
+  }
+
+  function undoNoteRemove() {
+    const item = noteUndo;
+    if (!item) return;
+    noteUndo = null;
+    clearTimeout(noteUndoTimer);
+    if (!noteById(item.id)) state.notes.items = [item].concat(state.notes.items);
+    notesSig = '';
+    renderNotes();
+    const li = noteRow(item.id);
+    const body = li && li.querySelector('.note__body');
+    if (body) body.focus({ preventScroll: true });
+    call('notesRestore', item)
+      .then((r) => {
+        if (!r || r.error) notesFromState();
+      })
+      .catch(notesFromState);
+  }
+
+  function addNote() {
+    const value = dom.noteNew.value;
+    if (!value.trim()) return;
+    dom.noteNew.value = '';
+    growArea(dom.noteNew, NOTE_NEW_MAX_PX);
+    call('notesAdd', value)
+      .then((r) => {
+        if (r && r.id) return;
+        // Refused (200 notes, or too long): the draft comes back unless something new was typed.
+        if (!dom.noteNew.value) {
+          dom.noteNew.value = value;
+          growArea(dom.noteNew, NOTE_NEW_MAX_PX);
+        }
+      })
+      .catch(() => {});
+  }
+
+  // Smoke: forget the search, the undo line and any open edit.
+  function notesReset() {
+    notesQuery = '';
+    dom.noteSearchInput.value = '';
+    noteUndo = null;
+    clearTimeout(noteUndoTimer);
+    if (noteEdit) noteEdit.done = true;
+    noteEdit = null;
+    dom.noteNew.value = '';
+    dom.noteNew.style.removeProperty('height');
+    notesSig = '';
+  }
+
+  function bindNotesEvents() {
+    // Enter saves, Shift+Enter adds a line. An IME or dead-key composition (Turkish dead keys,
+    // Japanese / Korean input, the emoji picker) commits with Enter and must not save a half word.
+    dom.noteNew.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        // Esc leaves the box and keeps the draft; it never reaches the document handler.
+        e.preventDefault();
+        e.stopPropagation();
+        dom.noteNew.blur();
+        dom.panel.focus({ preventScroll: true });
+        return;
+      }
+      if (e.key !== 'Enter' || e.shiftKey) return;
+      if (e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      addNote();
+    });
+    dom.noteNew.addEventListener('input', () => growArea(dom.noteNew, NOTE_NEW_MAX_PX));
+    dom.noteSearch.addEventListener('submit', (e) => e.preventDefault());
+    dom.noteSearchInput.addEventListener('input', () => {
+      notesQuery = dom.noteSearchInput.value;
+      renderNotes();
+    });
+    dom.noteUndo.addEventListener('click', undoNoteRemove);
+  }
+
+  // ---------- tabs: hidden tabs and the dock gear ----------
+
+  let hideTabsSig = '';
+
+  function tabHidden(tab) {
+    return state.settings.hiddenTabs.includes(tab);
+  }
+
+  // The tabs the dock shows: every tab that is not hidden, plus the open one (a signal or the pill
+  // may open a hidden tab; its button shows while it is the active view).
+  function dockTabs() {
+    return TABS.filter((tab) => !tabHidden(tab) || tab === panelView);
+  }
+
+  // Settings › General › Hide tabs: one checkbox chip per tab except Home (checked = hidden), with
+  // the tab's own icon and name.
+  function renderHideTabs() {
+    const hidden = state.settings.hiddenTabs;
+    const sig = lang + '|' + hidden.join(',');
+    if (sig === hideTabsSig) return;
+    hideTabsSig = sig;
+    const focused = dom.hideTabs.contains(document.activeElement) ? document.activeElement.dataset.hideTab : null;
+    clear(dom.hideTabs);
+    for (const tab of TABS) {
+      if (tab === 'home') continue;
+      const on = hidden.includes(tab);
+      // The name and icon come from the tab's own dock button (its data-i18n key and svg).
+      const btn = dom.tabBar.querySelector('[data-tab="' + tab + '"]');
+      const label = btn && btn.querySelector('[data-i18n]');
+      const name = label ? t(label.dataset.i18n) : tab;
+      const chip = make('button', 'pchip hide-tabs__chip');
+      chip.type = 'button';
+      chip.dataset.hideTab = tab;
+      chip.setAttribute('role', 'checkbox');
+      chip.setAttribute('aria-checked', String(on));
+      chip.title = t(on ? 'settings.tabHidden' : 'settings.tabShown', { tab: name });
+      const svg = btn && btn.querySelector('svg');
+      if (svg) chip.append(svg.cloneNode(true));
+      chip.append(make('span', 'hide-tabs__name', name));
+      dom.hideTabs.append(chip);
+    }
+    if (focused) {
+      const chip = dom.hideTabs.querySelector('[data-hide-tab="' + focused + '"]');
+      if (chip) chip.focus({ preventScroll: true });
+    }
+  }
+
+  function bindTabsEvents() {
+    dom.hideTabs.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-hide-tab]');
+      if (!chip) return;
+      const tab = chip.dataset.hideTab;
+      const hidden = state.settings.hiddenTabs;
+      const next = hidden.includes(tab) ? hidden.filter((x) => x !== tab) : hidden.concat(tab);
+      changeSetting({ hiddenTabs: TABS.filter((x) => x !== 'home' && next.includes(x)) });
+    });
+    // The gear opens Settings; in Settings it goes back to the last tab.
+    dom.dockSettings.addEventListener('click', () => showView(panelView === 'settings' ? lastTab : 'settings'));
+  }
+
   // ---------- limits: pill ----------
 
   // The clock limits are judged by (smoke scenes pin it, like the pill clock).
@@ -2921,11 +3391,19 @@
 
   function renderTabs() {
     const active = panelView === 'settings' ? null : panelView;
+    // tabs: hidden tabs leave the dock, except the open one; in Settings the last tab (or Home,
+    // when that one is hidden) keeps the dock's tab stop.
+    const shown = dockTabs();
+    const stop = active || (shown.includes(lastTab) ? lastTab : 'home');
     for (const b of dom.tabBar.querySelectorAll('[data-tab]')) {
       const on = b.dataset.tab === active;
+      b.hidden = !shown.includes(b.dataset.tab);
       b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on || (!active && b.dataset.tab === lastTab) ? 0 : -1;
+      b.tabIndex = b.dataset.tab === stop ? 0 : -1;
     }
+    const inSettings = panelView === 'settings';
+    dom.dockSettings.setAttribute('aria-pressed', String(inSettings));
+    dom.dockSettings.classList.toggle('is-active', inSettings);
     const onTab = expanded && panelView === 'notifications';
     const unread = onTab ? 0 : state.notifications.unread;
     dom.tabBadge.hidden = unread <= 0;
@@ -2959,6 +3437,7 @@
     else if (panelView === 'usage') renderUsage();
     else if (panelView === 'focus') renderTimerTab(); // timer:
     else if (panelView === 'clipboard') renderClipboard(); // clipboard:
+    else if (panelView === 'notes') renderNotes(); // notes:
     else if (panelView === 'drawer') renderDrawer();
   }
 
@@ -4884,6 +5363,7 @@
     }
     renderPillDateChoices();
     renderSwitches();
+    renderHideTabs(); // tabs:
     // clipboard: the auto-clear choice
     const clipAuto = state.settings.clipboardAutoClear;
     for (const b of dom.clipAutoSeg.querySelectorAll('button[data-clip-auto]')) {
@@ -5596,6 +6076,8 @@
     bindPointer(dom.panel, 'panel');
     bindTimerEvents(); // timer:
     bindClipboardEvents(); // clipboard:
+    bindNotesEvents(); // notes:
+    bindTabsEvents(); // tabs:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.
     dom.setNav.addEventListener('click', (e) => {
@@ -5768,10 +6250,12 @@
       const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
       if (!step && e.key !== 'Home' && e.key !== 'End') return;
       e.preventDefault();
-      const at = Math.max(0, TABS.indexOf(panelView));
-      const next = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (at + step + TABS.length) % TABS.length;
-      showView(TABS[next]);
-      const b = dom.tabBar.querySelector('[data-tab="' + TABS[next] + '"]');
+      // tabs: hidden tabs are skipped (the list is taken before the move, so the tab being left stays in it)
+      const list = dockTabs();
+      const at = Math.max(0, list.indexOf(panelView));
+      const next = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : (at + step + list.length) % list.length;
+      showView(list[next]);
+      const b = dom.tabBar.querySelector('[data-tab="' + list[next] + '"]');
       if (b) b.focus();
     });
 
@@ -5782,6 +6266,12 @@
       const el = document.activeElement;
       if (el && el.tagName === 'INPUT' && el.type !== 'range' && el.value) {
         el.value = '';
+        return;
+      }
+      // notes: a text box with text loses focus (the draft is kept) instead of the island closing.
+      if (el && el.tagName === 'TEXTAREA' && el.value) {
+        el.blur();
+        dom.panel.focus({ preventScroll: true });
         return;
       }
       if (searchOpen && panelView === 'music') {
@@ -6319,6 +6809,7 @@
     closeSrcMenu();
     dom.searchInput.value = '';
     clipReset(); // clipboard:
+    notesReset(); // notes:
   }
 
   function forceView(view) {
@@ -6496,6 +6987,20 @@
         dom.clipSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
         return dom.clipList.children.length;
       },
+      // notes: what the notes tab shows, for smoke checks.
+      getNotes: () => ({
+        rows: dom.noteList.children.length,
+        first: dom.noteList.firstElementChild ? dom.noteList.firstElementChild.dataset.id : null,
+        pinnedFirst: Boolean(dom.noteList.firstElementChild && dom.noteList.firstElementChild.classList.contains('is-pinned')),
+        checks: dom.noteList.querySelectorAll('.note__check').length,
+        checked: dom.noteList.querySelectorAll('.note__check[aria-checked="true"]').length,
+        emptyShown: !dom.noteEmpty.hidden,
+        searchShown: !dom.noteSearch.hidden,
+        undoShown: !dom.noteStatus.hidden,
+        editing: Boolean(dom.noteList.querySelector('.note__edit'))
+      }),
+      // tabs: the dock buttons that show, in order.
+      getDock: () => [...dom.tabBar.querySelectorAll('[data-tab]')].filter((b) => !b.hidden).map((b) => b.dataset.tab),
       // Music tab search with canned results (no network): musicSearch(query, results[, source]).
       musicSearch(query, list, source) {
         searchSource = source === 'spotify' ? 'spotify' : 'ytm';
@@ -6540,6 +7045,7 @@
           : which === 'renew' ? rowOf('#renewDaysSeg')
           : which === 'claudeLimits' ? rowOf('#btnSl')
           : which === 'clipboard' ? $('setClipboard')
+          : which === 'tabs' ? rowOf('#hideTabs') // tabs:
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;

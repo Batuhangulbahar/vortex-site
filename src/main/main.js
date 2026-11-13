@@ -15,6 +15,8 @@ const { DEFAULT_THEME } = require('./config');
 const { createTimer, MAX_MS } = require('./timer');
 // clipboard: the history store and poller (Electron-free); main supplies the clipboard reads.
 const { createClipboardHistory, createClipboardPoller, htmlToText, sha1, SENSITIVE_FORMATS, THUMB_MAX_CHARS } = require('./clipboard');
+// notes: the quick notes store (Electron-free); MAX_TEXT bounds every note text from the page.
+const { createNotes, MAX_TEXT: NOTES_MAX_TEXT } = require('./notes');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -128,6 +130,7 @@ const ctx = {
   timer: null, // timer: the focus timer store (userData/timer.json; in memory only in smoke)
   clipboardHistory: null, // clipboard: the history store (userData/clipboard.json; in memory only in smoke)
   clipboardPoller: null, // clipboard: reads the system clipboard every ~700 ms (never in smoke)
+  notes: null, // notes: the quick notes store (userData/notes.json; in memory only in smoke)
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -309,6 +312,7 @@ function buildState() {
     limits: limitsState(),
     timer: ctx.fake && ctx.fake.timer ? ctx.fake.timer : (ctx.timer ? ctx.timer.getState() : null), // timer:
     clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
+    notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -1746,7 +1750,9 @@ const SETTABLE = {
   timerFocus: isBool,
   // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
   clipboardPaused: isBool,
-  clipboardAutoClear: (v) => require('./config').isClipboardAutoClear(v)
+  clipboardAutoClear: (v) => require('./config').isClipboardAutoClear(v),
+  // tabs: the dock tabs the user hid (config.js drops Home, unknown ids and duplicates)
+  hiddenTabs: (v) => require('./config').isHiddenTabs(v)
 };
 
 function validCity(v) {
@@ -1902,6 +1908,7 @@ function registerIpc() {
   handleIsland('vortex:usage-refresh', () => usageRefresh());
   registerIpcTimer();
   registerIpcClipboard();
+  registerIpcNotes();
 }
 
 // ---------- timer: the focus timer ----------
@@ -2093,6 +2100,59 @@ function registerIpcClipboard() {
     }
     if (!ctx.clipboardHistory) return { thumb: null };
     return { thumb: ctx.clipboardHistory.thumb(id) };
+  });
+}
+
+// ---------- notes: quick notes ----------
+
+function notesState() {
+  if (!ctx.notes) return { items: [] };
+  return safeCall(() => ctx.notes.getState(), { items: [] });
+}
+
+function startNotes() {
+  try {
+    ctx.notes = createNotes({ dir: SMOKE ? null : app.getPath('userData'), onChange: scheduleBroadcast });
+  } catch (err) {
+    console.warn('[vortex] notes unavailable:', errMessage(err));
+  }
+}
+
+// notes: ids are hex (DRAWER_ID), texts at most NOTES_MAX_TEXT characters, a checkbox line 0..999 and
+// its "rendered as" updatedAt a finite integer. Each call answers the changed note, { ok } for a
+// restore, or { error } ('stale': the note changed since the page drew it).
+function registerIpcNotes() {
+  const validId = (id) => typeof id === 'string' && DRAWER_ID.test(id);
+  const validText = (s) => typeof s === 'string' && s.length > 0 && s.length <= NOTES_MAX_TEXT;
+  const result = (item) => afterChange(item || { error: 'invalid' });
+  handleIsland('vortex:notes-add', (text) => {
+    if (!validText(text) || !ctx.notes) return INVALID;
+    return result(ctx.notes.add(text));
+  });
+  handleIsland('vortex:notes-update', (id, text) => {
+    if (!validId(id) || !validText(text) || !ctx.notes) return INVALID;
+    return result(ctx.notes.update(id, text));
+  });
+  handleIsland('vortex:notes-remove', (id) => {
+    if (!validId(id) || !ctx.notes) return INVALID;
+    return result(ctx.notes.remove(id));
+  });
+  handleIsland('vortex:notes-restore', (item) => {
+    if (!isObj(item) || !validId(item.id) || !validText(item.text) || !ctx.notes) return INVALID;
+    if (ctx.notes.get(item.id)) return INVALID; // an id that exists is never overwritten
+    // notes.js sanitises the extras (pinned, times) and refuses an id that is not 12 hex.
+    const restored = ctx.notes.add(item.text, { id: item.id, pinned: item.pinned, createdAt: item.createdAt, updatedAt: item.updatedAt });
+    return restored ? afterChange({ ok: true }) : INVALID;
+  });
+  handleIsland('vortex:notes-pin', (id, on) => {
+    if (!validId(id) || typeof on !== 'boolean' || !ctx.notes) return INVALID;
+    return result(ctx.notes.pin(id, on));
+  });
+  handleIsland('vortex:notes-toggle', (id, line, expectedUpdatedAt) => {
+    if (!validId(id) || !Number.isInteger(line) || line < 0 || line > 999 || !Number.isInteger(expectedUpdatedAt) || !ctx.notes) return INVALID;
+    const out = ctx.notes.toggleLine(id, line, expectedUpdatedAt);
+    if (out && out.error) return out;
+    return result(out);
   });
 }
 
@@ -2483,6 +2543,8 @@ async function start() {
   ctx.timer = createTimer({ dir: SMOKE ? null : app.getPath('userData'), onChange: scheduleBroadcast, onFinish: onTimerFinish });
   // clipboard: the history (userData/clipboard.json; memory only in smoke) and its poller.
   startClipboard();
+  // notes: userData/notes.json (memory only in smoke).
+  startNotes();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2542,6 +2604,7 @@ function shutdown() {
       ctx.clipboardHistory.onExit();
       ctx.clipboardHistory.flush();
     }
+    if (ctx.notes) ctx.notes.flush(); // notes:
     if (ctx.summary) {
       ctx.summary.tick();
       ctx.summary.flush();
@@ -3674,7 +3737,41 @@ const LIMITS_SCENE = {
 // Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
 // renewed card with a happy Lumo after a renewal signal.
 // tabs: the number of tabs in the dock (7 with the timer; 8 with the clipboard, 9 with notes).
-const EXPECTED_TABS = 8;
+const EXPECTED_TABS = 9;
+
+// tabs: the Compact dock holds its tabs: none cut or overflowing, clear of the speaker (right) and
+// the gear (left), and no active label cut. Every shown tab is made active once, so each label is
+// measured in the capsule; then the tab that was open comes back. `shown` = the visible tab count.
+async function smokeDockCheck(lang, shown) {
+  const dock = await testHook(`(() => {
+    const t = window.__vortexTest;
+    const bar = document.getElementById('tabBar');
+    const all = [...bar.querySelectorAll('[data-tab]')];
+    const tabs = all.filter((b) => !b.hidden);
+    const open = (bar.querySelector('[aria-selected="true"]') || tabs[0]).dataset.tab;
+    const vol = document.getElementById('btnVolume').getBoundingClientRect();
+    const gear = document.getElementById('dockSettings').getBoundingClientRect();
+    const out = { tabs: all.length, shown: tabs.length, cut: 0, overflow: false, overlap: false, overlapLeft: false, labelCut: [], gearW: Math.round(gear.width), size: document.getElementById('island').dataset.size };
+    for (const b of tabs) {
+      t.setTab(b.dataset.tab);
+      const r = bar.getBoundingClientRect(); // the strip is as wide as its tabs: measured per active tab
+      const live = all.filter((x) => !x.hidden);
+      out.cut += live.filter((x) => { const q = x.getBoundingClientRect(); return q.width < 20 || q.left < r.left - 1 || q.right > r.right + 1; }).length;
+      out.overflow = out.overflow || bar.scrollWidth > bar.clientWidth + 1;
+      out.overlap = out.overlap || live[live.length - 1].getBoundingClientRect().right > vol.left;
+      out.overlapLeft = out.overlapLeft || live[0].getBoundingClientRect().left < gear.right;
+      const label = b.querySelector('span:not(.tabs__badge)');
+      if (!label || label.scrollWidth > label.clientWidth || label.getBoundingClientRect().width < 8) out.labelCut.push(b.dataset.tab);
+    }
+    t.setTab(open);
+    return JSON.stringify(out);
+  })()`);
+  console.log(`[vortex-smoke] dock (${lang}): ${dock}`);
+  const d = JSON.parse(dock);
+  if (d.tabs !== EXPECTED_TABS || d.shown !== shown || d.cut || d.overflow || d.overlap || d.overlapLeft || d.labelCut.length || d.gearW < 20 || d.size !== 'classic') {
+    throw new Error(`the Compact dock does not fit ${shown} of ${EXPECTED_TABS} tabs: ${dock}`);
+  }
+}
 
 async function smokeLimitsUi(lang, written) {
   await resetPipeline();
@@ -3687,20 +3784,7 @@ async function smokeLimitsUi(lang, written) {
   // The dock must hold every tab in the Compact size (internal id 'classic').
   await setView('expanded');
   await smokeTab('usage');
-  const dock = await testHook(`(() => {
-    const bar = document.getElementById('tabBar');
-    const tabs = [...bar.querySelectorAll('[data-tab]')];
-    const r = bar.getBoundingClientRect();
-    const cut = tabs.filter((b) => { const x = b.getBoundingClientRect(); return x.width < 20 || x.left < r.left - 1 || x.right > r.right + 1; }).length;
-    const vol = document.getElementById('btnVolume').getBoundingClientRect();
-    const last = tabs[tabs.length - 1].getBoundingClientRect();
-    return JSON.stringify({ tabs: tabs.length, cut, overflow: bar.scrollWidth > bar.clientWidth + 1, overlap: last.right > vol.left, size: document.getElementById('island').dataset.size });
-  })()`);
-  console.log(`[vortex-smoke] dock (${lang}): ${dock}`);
-  const d = JSON.parse(dock);
-  if (d.tabs !== EXPECTED_TABS || d.cut || d.overflow || d.overlap || d.size !== 'classic') {
-    throw new Error(`the Compact dock does not fit ${EXPECTED_TABS} tabs: ${dock}`);
-  }
+  await smokeDockCheck(lang, EXPECTED_TABS);
   await capture('usage-limits', lang, written);
   // theme: the Limits page in Vivid too.
   await captureVivid('vivid-limits', lang, written);
@@ -4433,6 +4517,189 @@ async function smokeClipboard(lang, written) {
   await setView('compact');
 }
 
+// notes: fake notes in the scene language: a pinned shopping list with two checkbox lines (one
+// checked), a plain two-line note and a long note. Times are relative to the real clock (relTime).
+function smokeNoteItems(lang) {
+  const tr = lang === 'tr';
+  const now = Date.now();
+  return [
+    {
+      id: 'b0a7e5000001', pinned: true, createdAt: now - 26 * 3600000, updatedAt: now - 40 * 60000,
+      text: tr ? 'Market listesi\n[x] Süt\n[ ] Ekmek ve beyaz peynir' : 'Groceries\n[x] Milk\n[ ] Bread and cheese'
+    },
+    {
+      id: 'b0a7e5000002', pinned: false, createdAt: now - 3 * 3600000, updatedAt: now - 12 * 60000,
+      text: tr ? 'Perşembe toplantısı için Ayşe\'yi ara\nSunum dosyasını da gönder' : 'Call Ayşe about Thursday\'s meeting\nSend her the slides too'
+    },
+    {
+      id: 'b0a7e5000003', pinned: false, createdAt: now - 3 * 86400000, updatedAt: now - 2 * 86400000,
+      text: tr
+        ? 'Hafta sonu fikirleri: sahilde kahvaltı, uzun bir yürüyüş ve akşam film. Pazar sabahı kitapçıya uğra, sonra annemlere geç.\nPazartesi için çantayı cumartesi hazırla.\nBisikletin lastiğine bak.\nFaturaları ödemeyi unutma.\nKütüphane kitaplarını iade et.'
+        : 'Weekend ideas: breakfast by the sea, a long walk and a film in the evening. Drop by the bookshop on Sunday morning, then visit Mum.\nPack the bag for Monday on Saturday.\nCheck the bike tyre.\nDon\'t forget to pay the bills.\nReturn the library books.'
+    }
+  ];
+}
+
+// notes: the tab in both sizes and its empty state; not pictured: a real checkbox click, Enter in the
+// new-note box, Esc in an inline edit (cancels, the island stays open) and delete + undo, all against
+// the in-memory store.
+async function smokeNotes(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.notes = { items: smokeNoteItems(lang) };
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  const getNotes = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getNotes())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+
+  // 1. The tab: the pinned list first with its two checkboxes, then the newest note.
+  await setView('expanded');
+  await smokeTab('notes');
+  sendStateNow();
+  await waitFor('three notes', async () => (await getNotes()).rows === 3);
+  const layout = await testHook(`(() => {
+    const view = document.getElementById('viewNotes').getBoundingClientRect();
+    const rows = [...document.querySelectorAll('#noteList .note')];
+    const out = rows.filter((li) => { const r = li.getBoundingClientRect(); return r.width < 40 || r.left < view.left - 1 || r.right > view.right + 1; }).length;
+    const tools = rows.filter((li) => { const t = li.querySelector('.note__tools').getBoundingClientRect(); const r = li.getBoundingClientRect(); return t.right > r.right + 1 || t.width < 20; }).length;
+    const box = document.getElementById('noteNew').getBoundingClientRect();
+    return JSON.stringify({ rows: rows.length, out, tools, boxW: Math.round(box.width), boxH: Math.round(box.height), placeholder: document.getElementById('noteNew').placeholder });
+  })()`);
+  console.log(`[vortex-smoke] notes layout (${lang}): ${layout}`);
+  const lay = JSON.parse(layout);
+  const n = await getNotes();
+  if (lay.rows !== 3 || lay.out || lay.tools || lay.boxW < 200 || lay.boxH < 24 || lay.placeholder !== t('notes.placeholder') ||
+    !n.pinnedFirst || n.first !== 'b0a7e5000001' || n.checks !== 2 || n.checked !== 1 || n.searchShown || n.emptyShown) {
+    throw new Error(`notes-tab: the layout does not fit: ${layout} ${JSON.stringify(n)}`);
+  }
+  await captureSizes('notes-tab', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await captureVivid('extra-notes-tab-vivid', lang, []);
+    await captureCalm('extra-notes-tab-calm', lang, []);
+    await testHook(`(() => { const l = document.getElementById('noteList'); l.scrollTop = l.scrollHeight; return l.scrollTop; })()`);
+    await capture('extra-notes-long', lang, []);
+    await testHook(`(() => { document.getElementById('noteList').scrollTop = 0; return true; })()`);
+  }
+
+  // 2. The empty state with its checkbox hint.
+  ctx.fake.notes = { items: [] };
+  sendStateNow();
+  await waitFor('notes empty', async () => { const e = await getNotes(); return e.rows === 0 && e.emptyShown; });
+  await capture('notes-empty', lang, written);
+
+  // The real in-memory store (smoke keeps it in memory only).
+  delete ctx.fake.notes;
+  if (!ctx.notes) throw new Error('the notes store did not start');
+  for (const item of smokeNoteItems(lang).reverse()) {
+    if (!ctx.notes.add(item.text, { id: item.id, pinned: item.pinned, createdAt: item.createdAt, updatedAt: item.updatedAt })) {
+      throw new Error(`the notes store refused ${item.id}`);
+    }
+  }
+  sendStateNow();
+  await waitFor('the store notes', async () => (await getNotes()).rows === 3);
+  // A real click on the unchecked box rewrites that line in the store.
+  if (!(await click('#noteList .note__check[aria-checked="false"]'))) throw new Error('no unchecked note box to click');
+  await waitFor('the line is checked', () => ctx.notes.get('b0a7e5000001').text.split('\n')[2].startsWith('[x]'));
+  sendStateNow();
+  await waitFor('both boxes checked', async () => (await getNotes()).checked === 2);
+  // Enter in the new-note box saves it (pressKey sends only a keydown; nothing is typed).
+  await testHook("document.getElementById('noteNew').value = 'smoke note'");
+  await smokeTestHook('pressKey', 'Enter', '#noteNew');
+  await waitFor('the new note', () => ctx.notes.list().some((x) => x.text === 'smoke note'));
+  if ((await testHook("document.getElementById('noteNew').value")) !== '') throw new Error('the new-note box was not cleared');
+  sendStateNow();
+  await waitFor('four notes', async () => (await getNotes()).rows === 4);
+  // Esc in an inline edit cancels it: no save, and the island stays open.
+  const before = ctx.notes.get('b0a7e5000002').text;
+  if (!(await click('#noteList li[data-id="b0a7e5000002"] .note__body'))) throw new Error('no note body to click');
+  if (!(await getNotes()).editing) throw new Error('a click on the note body did not open the inline edit');
+  await testHook("(() => { const a = document.querySelector('#noteList .note__edit'); a.value = 'changed'; return true; })()");
+  await smokeTestHook('pressKey', 'Escape', '#noteList .note__edit');
+  await delay(200);
+  const esc = await testHook(`JSON.stringify({ editing: Boolean(document.querySelector('#noteList .note__edit')), open: document.getElementById('island').classList.contains('is-expanded') })`);
+  if (esc !== JSON.stringify({ editing: false, open: true }) || ctx.notes.get('b0a7e5000002').text !== before) {
+    throw new Error(`Esc in the note edit: ${esc}, text ${JSON.stringify(ctx.notes.get('b0a7e5000002').text)}`);
+  }
+  // Delete offers Undo for 5 s; Undo brings the same note back.
+  const smokeId = ctx.notes.list().find((x) => x.text === 'smoke note').id;
+  if (!(await click(`#noteList li[data-id="${smokeId}"] [data-role="dismiss"]`))) throw new Error('no delete button on the smoke note');
+  await waitFor('the note removed', () => !ctx.notes.get(smokeId));
+  if (!(await getNotes()).undoShown) throw new Error('no undo line after a delete');
+  await delay(100); // main's copy of the removed note reaches the undo line
+  if (!(await click('#noteUndo'))) throw new Error('no Undo button');
+  await waitFor('the note restored', () => Boolean(ctx.notes.get(smokeId)));
+  console.log(`[vortex-smoke] notes (${lang}): tab and empty shown; checkbox, Enter, Esc in edit and undo ok`);
+  for (const item of ctx.notes.list()) ctx.notes.remove(item.id);
+  sendStateNow();
+  await setView('compact');
+}
+
+// tabs: Settings › General › Hide tabs after real clicks on Music and Limits, then the dock without
+// them (the check still passes) and a hidden tab that opens anyway shows its button while active.
+async function smokeTabs(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  const dockTabs = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getDock())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+
+  // 1. Settings scrolled to Hide tabs, after real clicks on two chips.
+  if (JSON.stringify(ctx.config.get().hiddenTabs) !== '[]') throw new Error('hiddenTabs does not start empty');
+  await setView('settings');
+  await smokeScrollSettings('tabs');
+  const chips = await testHook(`JSON.stringify([...document.querySelectorAll('#hideTabs [data-hide-tab]')].map((b) => b.dataset.hideTab))`);
+  if (chips !== JSON.stringify(['music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'])) throw new Error(`the Hide tabs chips: ${chips}`);
+  await click('#hideTabs [data-hide-tab="music"]');
+  await waitFor('music hidden', () => (ctx.config.get().hiddenTabs || []).includes('music'));
+  await click('#hideTabs [data-hide-tab="usage"]');
+  await waitFor('music and limits hidden', () => JSON.stringify(ctx.config.get().hiddenTabs) === JSON.stringify(['music', 'usage']));
+  sendStateNow();
+  await waitFor('the chips checked', async () => (await testHook(`document.querySelectorAll('#hideTabs [aria-checked="true"]').length`)) === 2);
+  const row = await testHook(`(() => {
+    const box = document.getElementById('hideTabs');
+    const view = document.getElementById('viewSettings').getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    const cut = [...box.children].filter((c) => { const q = c.getBoundingClientRect(); return q.right > r.right + 1 || c.scrollWidth > c.clientWidth + 1; }).length;
+    return JSON.stringify({ inView: r.top >= view.top - 1 && r.top < view.bottom - 20, cut, gearOn: document.getElementById('dockSettings').getAttribute('aria-pressed') });
+  })()`);
+  const rowLay = JSON.parse(row);
+  if (!rowLay.inView || rowLay.cut || rowLay.gearOn !== 'true') throw new Error(`settings-tabs: ${row}`);
+  await capture('settings-tabs', lang, written);
+
+  // 2. The dock without Music and Limits: Compact → expanded Home; the dock check still passes.
+  await setView('compact');
+  await setView('expanded');
+  await smokeTab('home');
+  const shown = await dockTabs();
+  if (shown.includes('music') || shown.includes('usage') || shown.length !== EXPECTED_TABS - 2) throw new Error(`tabs-hidden: the dock shows ${JSON.stringify(shown)}`);
+  await smokeDockCheck(lang, EXPECTED_TABS - 2);
+  await smokeTab('home');
+  await capture('tabs-hidden', lang, written);
+  // A hidden tab that opens anyway (a signal, the pill) shows its button while it is the active view.
+  await smokeTab('music');
+  if (!(await dockTabs()).includes('music')) throw new Error('an open hidden tab has no button in the dock');
+  await smokeTab('home');
+  if ((await dockTabs()).includes('music')) throw new Error('the hidden tab stayed in the dock after leaving it');
+  // The gear opens Settings, and goes back from there.
+  await click('#dockSettings');
+  await waitFor('the gear opens Settings', async () => (await testHook(`document.getElementById('island').dataset.tab`)) === 'settings');
+  await click('#dockSettings');
+  await waitFor('the gear goes back', async () => (await testHook(`document.getElementById('island').dataset.tab`)) === 'home');
+  setSettings({ hiddenTabs: [] });
+  sendStateNow();
+  console.log(`[vortex-smoke] tabs (${lang}): Hide tabs, the dock without two tabs and the gear ok`);
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -4458,6 +4725,8 @@ async function runSmoke() {
     await smokeStrip(lang, written);
     await smokeTimer(lang, written);
     await smokeClipboard(lang, written);
+    await smokeNotes(lang, written);
+    await smokeTabs(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -4469,8 +4738,10 @@ async function runSmoke() {
   // the 4 strip scenes (the blue line after a PC notification, the dashed red line in focus mode,
   // green and red in Vivid) and the 5 timer scenes (the idle tab, also in Large, the countdown on
   // the pill, after a working agent's line, and the "Time's up" card) and the 4 clipboard scenes
-  // (the history tab, also in Large, its empty state and Settings › Clipboard).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4) * SMOKE_LANGS.length;
+  // (the history tab, also in Large, its empty state and Settings › Clipboard) and the 3 notes scenes
+  // (the tab, also in Large, and its empty state) and the 2 tab scenes (Settings › Hide tabs and the
+  // dock without two hidden tabs).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

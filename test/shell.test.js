@@ -130,6 +130,7 @@ const CODEX_BRIDGE = ['codexConnect', 'codexDisconnect'];
 const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefresh'];
 const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', 'timerAck'];
 const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'clipboardClear', 'clipboardThumb'];
+const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 'notesPin', 'notesToggle'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -171,7 +172,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -277,7 +278,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 42);
+  assert.equal(new Set(invokes).size, 48);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -361,7 +362,8 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
     }
   }
   const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer']);
+  // tabs: the nine-tab dock order
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer']);
   assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
@@ -456,7 +458,7 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
     }
   }
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
-  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer'\]/);
+  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'\]/);
   assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
   assert.match(js, /sig\.late === true/, 'the late end path');
   assert.match(js, /if \(timerActive\(\)\) return 'idle';/, 'the running timer outranks the music');
@@ -520,4 +522,80 @@ test('clipboard: the tab markup, the dock order, the header chips and the main w
   assert.match(main, /clipboardAutoClear: \(v\) => require\('\.\/config'\)\.isClipboardAutoClear\(v\)/);
   assert.match(main, /clipboard: ctx\.fake && ctx\.fake\.clipboard \? ctx\.fake\.clipboard : clipboardState\(\)/);
   assert.match(main, /if \(!SMOKE\) ctx\.clipboardPoller\.start\(\);/, 'the poller never runs in smoke');
+});
+
+// notes: the notes tab, its keyboard rules, the IPC wiring; tabs: the dock gear and Hide tabs
+test('notes: the tab markup, the keyboard rules and the main wiring are in place', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['viewNotes', 'noteNew', 'noteSearch', 'noteSearchInput', 'noteList', 'noteEmpty', 'noteEmptyTitle', 'noteEmptyHint',
+    'noteStatus', 'noteUndo', 'tabNotes']) {
+    assert.ok(html.includes(`id="${id}"`), `#${id} exists`);
+  }
+  assert.match(html, /<button id="tabNotes"[^>]*data-tab="notes"[^>]*aria-controls="viewNotes"/);
+  assert.match(html, /id="viewNotes" class="view view--notes" role="tabpanel" aria-labelledby="tabNotes"/);
+  assert.match(html, /<textarea id="noteNew" class="input note__new" rows="1" maxlength="4096"/);
+  assert.match(html, /id="noteList" class="nlist notelist"/);
+  assert.ok(html.indexOf('id="tabClipboard"') < html.indexOf('id="tabNotes"') && html.indexOf('id="tabNotes"') < html.indexOf('id="tabDrawer"'), 'Notes sits between Clipboard and Drawer');
+  const scripts = [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  assert.ok(scripts.indexOf('../shared/notes-format.js') >= 0, 'notes-format.js is loaded');
+  assert.ok(scripts.indexOf('../shared/notes-format.js') < scripts.indexOf('island.js'), 'notes-format.js loads before island.js');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['tab.notes', 'head.notesA', 'head.notesB', 'notes.placeholder', 'notes.search', 'notes.empty', 'notes.emptyHint',
+      'notes.edit', 'notes.editHint', 'notes.pin', 'notes.unpin', 'notes.delete', 'notes.deleted', 'notes.undo', 'notes.check',
+      'notes.uncheck', 'notes.updated', 'notes.noResults']) {
+      assert.equal(typeof dict[key], 'string', `${lang}.json missing ${key}`);
+      assert.ok(dict[key].trim(), `${lang}.json empty ${key}`);
+    }
+  }
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /notes: \['head\.notesA', 'head\.notesB'\]/);
+  assert.match(js, /notes: dom\.viewNotes/);
+  assert.match(js, /else if \(panelView === 'notes'\) renderNotes\(\);/);
+  const start = js.indexOf('// ---------- notes: quick notes ----------');
+  const end = js.indexOf('// ---------- tabs: hidden tabs and the dock gear ----------');
+  assert.ok(start > 0 && end > start, 'the notes section exists');
+  const notes = js.slice(start, end);
+  assert.match(notes, /e\.isComposing \|\| e\.keyCode === 229/, 'Enter never saves while an IME composes');
+  assert.match(notes, /e\.stopPropagation\(\)/, 'Esc in a note box never reaches the document handler');
+  assert.match(notes, /call\('notesToggle', id, index, expected\)/, 'the toggle sends the rendered updatedAt');
+  assert.match(js, /el\.tagName === 'TEXTAREA' && el\.value/, 'the global Esc treats a textarea like an input');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Notes ===== */');
+  assert.ok(title > css.indexOf('/* ===== Clipboard ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Notes section sits after the clipboard, before the themes');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  for (const ch of ['notes-add', 'notes-update', 'notes-remove', 'notes-restore', 'notes-pin', 'notes-toggle']) {
+    assert.ok(main.includes(`handleIsland('vortex:${ch}'`), `main handles vortex:${ch} through handleIsland`);
+  }
+  assert.match(main, /notes: ctx\.fake && ctx\.fake\.notes \? ctx\.fake\.notes : notesState\(\)/);
+  assert.match(main, /createNotes\(\{ dir: SMOKE \? null : app\.getPath\('userData'\)/, 'smoke keeps notes in memory only');
+  assert.match(main, /if \(ctx\.notes\) ctx\.notes\.flush\(\);/, 'notes are flushed at shutdown');
+});
+
+test('tabs: the dock gear, Hide tabs and the hidden-tab rules are in place', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  assert.match(html, /<button id="dockSettings" class="icon-btn dock__gear"[^>]*data-i18n-label="header\.settings"/);
+  assert.ok(html.indexOf('id="dockSettings"') < html.indexOf('id="tabBar"'), 'the gear sits at the left end of the dock');
+  assert.match(html, /<div id="hideTabs" class="chips hide-tabs" role="group" aria-labelledby="hideTabsLabel">/);
+  assert.ok(html.indexOf('id="sizeSeg"') < html.indexOf('id="hideTabs"') && html.indexOf('id="hideTabs"') < html.indexOf('id="pillDateSeg"'), 'Hide tabs follows the island size row');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['settings.hideTabs', 'settings.hideTabsHint', 'settings.tabHidden', 'settings.tabShown']) {
+      assert.ok(typeof dict[key] === 'string' && dict[key].trim(), `${lang}.json ${key}`);
+    }
+    assert.match(dict['settings.tabHidden'], /\{tab\}/);
+    assert.match(dict['settings.tabShown'], /\{tab\}/);
+  }
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /chip\.className|make\('button', 'pchip hide-tabs__chip'\)/, 'the Hide tabs chips are .pchip buttons');
+  assert.match(js, /chip\.setAttribute\('role', 'checkbox'\)/);
+  assert.match(js, /b\.hidden = !shown\.includes\(b\.dataset\.tab\)/, 'hidden tabs leave the dock');
+  assert.match(js, /which === 'tabs' \? rowOf\('#hideTabs'\)/);
+  assert.match(js, /const list = dockTabs\(\);/, 'the arrow keys skip hidden tabs');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Nine tabs ===== */');
+  assert.ok(title > css.indexOf('/* ===== Notes ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Nine tabs section sits after Notes, before the themes');
+  assert.match(css, /\.dock__gear \{ position: absolute; left: -2px;/);
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  assert.match(main, /hiddenTabs: \(v\) => require\('\.\/config'\)\.isHiddenTabs\(v\)/);
 });

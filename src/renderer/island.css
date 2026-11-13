@@ -4856,6 +4856,148 @@ button.pchip {
 .island[data-size="classic"]:not([data-tab="settings"]) .clip__empty p { margin-top: 3px; font-size: 12px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .clip__empty .clip__hint { font-size: 11px; line-height: 1.35; }
 
+/* ===== Notes ===== */
+/* notes: a flex column like the clipboard view (renderPanel puts the permission card first): the
+   new-note box, the search (more than 8 notes), the scrolling list, the empty state and the undo line. */
+.view--notes {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: hidden;
+  -webkit-mask-image: none; /* the list scrolls inside; the undo line must not fade */
+  mask-image: none;
+}
+.view--notes > .section--perm { flex: none; }
+/* The new-note box grows with its text to about three lines (island.js sets the height). */
+.note__new {
+  flex: none;
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  max-height: 64px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 12.5px;
+  line-height: 17px;
+  resize: none;
+  overflow-y: auto;
+  transition: box-shadow 160ms ease;
+}
+.note__new:focus {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 60%, transparent), 0 0 0 3px color-mix(in srgb, var(--c-accent) 14%, transparent);
+}
+.note__search { flex: none; height: 30px; padding-left: 9px; border-radius: 10px; }
+.note__search .search__icon { width: 14px; height: 14px; }
+.note__search .input { font-size: 12.5px; }
+.notelist { flex: 1; min-height: 0; overflow: auto; gap: 4px; padding-bottom: 4px; }
+.notelist::-webkit-scrollbar { width: 4px; }
+.notelist::-webkit-scrollbar-thumb { border-radius: 2px; background-color: transparent; }
+.notelist:hover::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, 0.18); }
+.note { flex: none; border-radius: 12px; }
+.note__main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; padding: 7px 2px 6px 10px; }
+/* The body: one line per text line, at most four visible (the full text is the tooltip). */
+.note__body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 17px;
+  word-break: break-word;
+  cursor: text;
+  outline: none;
+}
+.note__body.is-collapsed { max-height: calc(4 * 17px + 3 * 2px); overflow: hidden; }
+.note__body:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--c-accent) 65%, transparent); }
+.note__line { display: flex; align-items: flex-start; gap: 7px; min-width: 0; }
+.note__text { min-width: 0; white-space: pre-wrap; }
+.note__line.is-done .note__text { color: var(--faint); text-decoration: line-through; }
+/* A checkbox line: a 14 px rounded square, filled with the accent and a check when done. */
+.note__check {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-top: 1.5px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.4px color-mix(in srgb, var(--dim) 55%, transparent);
+  color: transparent;
+  cursor: pointer;
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+.note__check svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.note__check:hover { box-shadow: inset 0 0 0 1.4px var(--dim); }
+.note__check:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 1px; }
+.note__check[aria-checked="true"] { background: var(--c-accent); box-shadow: none; color: var(--bg); }
+.note__meta { display: flex; align-items: center; min-width: 0; color: var(--faint); font-size: 11px; white-space: nowrap; }
+.note__time { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.note__tools { align-self: flex-start; padding: 5px 4px 0 0; }
+.note.is-pinned { box-shadow: inset 2px 0 0 var(--c-accent), var(--glass-edge); }
+.note.is-pinned .note__pinbtn { color: var(--text); }
+.note.is-pinned .note__tools, .note.is-editing .note__tools { opacity: 1; }
+.note.is-pinned .note__tools [data-role="dismiss"] { opacity: 0.5; }
+.note:hover .note__tools [data-role="dismiss"], .note__tools:focus-within [data-role="dismiss"] { opacity: 1; }
+/* The inline edit box replaces the body while a note is edited. */
+.note__edit {
+  flex: none;
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding: 4px 7px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 55%, transparent);
+  font-size: 12.5px;
+  line-height: 17px;
+  resize: none;
+  overflow-y: auto;
+}
+.note__empty { flex: 1; min-height: 0; justify-content: center; padding: 4px 18px; text-align: center; }
+.note__empty svg { width: 26px; height: 26px; }
+.note__empty p { margin-top: 6px; }
+.note__empty .note__hint { max-width: 380px; margin-top: 3px; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
+.note__status { flex: none; display: flex; align-items: center; gap: 4px; margin: 0 2px; color: var(--dim); font-size: 11.5px; }
+.note__status .link-btn { padding: 0 6px; font-size: 11.5px; font-weight: 600; }
+
+/* Compact size (data-size="classic"): a smaller box, 12 px text and tighter rows. */
+.island[data-size="classic"]:not([data-tab="settings"]) .view--notes { gap: 5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__new { height: 28px; min-height: 28px; padding: 5px 9px; font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__search { height: 28px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__main { gap: 2px; padding: 5px 2px 5px 9px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__body { font-size: 12px; line-height: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__body.is-collapsed { max-height: calc(4 * 16px + 3 * 2px); }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__check { margin-top: 1px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__meta { font-size: 10.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__tools { padding-top: 3px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__edit { font-size: 12px; line-height: 16px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__empty { padding: 0 14px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__empty svg { width: 22px; height: 22px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__empty p { margin-top: 3px; font-size: 12px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .note__empty .note__hint { font-size: 11px; line-height: 1.35; }
+
+/* ===== Nine tabs ===== */
+/* tabs: the Settings gear at the left end of the dock, the mirror of the speaker at the right end. */
+.dock__gear { position: absolute; left: -2px; top: 2px; width: 28px; height: 28px; }
+.dock__gear svg { width: 16px; height: 16px; }
+.dock__gear.is-active { background: var(--hover); color: var(--text); }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock__gear { top: 1px; width: 26px; height: 26px; }
+/* A guard only: the active tab's label never pushes the dock wider (today's labels all fit). */
+.dock .tabs__tab[aria-selected="true"] > span:not(.tabs__badge) { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab[aria-selected="true"] > span:not(.tabs__badge) { max-width: 84px; }
+/* Settings › General › Hide tabs: a chip per tab with its own icon; a hidden tab's chip is an
+   outline with the name struck through. */
+.hide-tabs__chip svg { flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.hide-tabs__chip[aria-checked="true"] { background: transparent; box-shadow: inset 0 0 0 1px var(--line-2); color: var(--faint); }
+.hide-tabs__chip[aria-checked="true"]:hover { background: var(--hover); color: var(--dim); }
+.hide-tabs__chip[aria-checked="true"] .hide-tabs__name { text-decoration: line-through; }
+
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
    stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour
@@ -5147,6 +5289,10 @@ html[data-theme="vivid"], .island[data-theme="vivid"] {
 .island[data-theme="vivid"] .citem.is-pinned { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 1px var(--line-2), 0 6px 22px var(--glow); }
 .island[data-theme="vivid"] .citem__icon { background: rgba(140, 160, 255, 0.1); }
 
+/* notes: a pinned note keeps the Vivid glass edge and glow, plus the accent line. */
+.island[data-theme="vivid"] .note.is-pinned { box-shadow: inset 2px 0 0 var(--accent), 0 0 0 1px var(--line-2), 0 6px 22px var(--glow); }
+.island[data-theme="vivid"] .note__check[aria-checked="true"] { background: var(--accent); }
+
 /* ===== Theme: Formal ===== */
 /* The default theme: a pure black base, graphite surfaces, white and grey text and one monochrome
    accent. State colours (running, waiting, done, error and the 60 / 80 / 90 limit levels) appear
@@ -5401,3 +5547,11 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 .island[data-theme="formal"] .citem__flag { background: #0f0f0f; }
 .island[data-theme="formal"] .citem.is-pinned { box-shadow: inset 2px 0 0 var(--c-accent), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .island[data-theme="formal"] .clip__status:not(.is-warn):not(.is-danger) { color: #e6e6e6; }
+
+/* notes: graphite text boxes with a hairline, the accent line on pinned notes, a black check. */
+.island[data-theme="formal"] .note__new,
+.island[data-theme="formal"] .note__edit { background: #0f0f0f; }
+.island[data-theme="formal"] .note.is-pinned { box-shadow: inset 2px 0 0 var(--c-accent), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.island[data-theme="formal"] .note__check[aria-checked="true"] { background: #e6e6e6; color: #000000; }
+/* tabs: the dock gear lit like a hovered tab while Settings is open. */
+.island[data-theme="formal"] .dock__gear.is-active { background: #1c1c1c; color: #ffffff; }

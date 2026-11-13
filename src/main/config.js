@@ -32,6 +32,10 @@ const DEFAULT_THEME_ACCENT = 'azure';
 // clipboard: when unpinned clipboard history items are cleared on their own.
 const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
 
+// tabs: the dock tabs in order (island.js TABS); every one except Home can be hidden.
+const TAB_IDS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer'];
+const HIDEABLE_TABS = TAB_IDS.filter((id) => id !== 'home');
+
 // renew: the reminder days validator lives next to the engine that reads them.
 const { isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT } = require('./limit-renew');
 
@@ -61,6 +65,8 @@ function defaultConfig() {
     // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
     clipboardPaused: false,
     clipboardAutoClear: 'never',
+    // tabs: dock tabs the user hid (Settings › General › Hide tabs); Home can never be hidden
+    hiddenTabs: [],
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
@@ -121,6 +127,17 @@ function isClipboardAutoClear(value) {
   return CLIPBOARD_AUTO_CLEAR.includes(value);
 }
 
+// tabs: any short list of strings is accepted; normalizeHiddenTabs keeps only the hideable tab ids,
+// once each, in dock order (so ['home'] becomes []).
+function isHiddenTabs(value) {
+  return Array.isArray(value) && value.length <= 32 && value.every((v) => typeof v === 'string' && v.length <= 32);
+}
+
+function normalizeHiddenTabs(value) {
+  const list = Array.isArray(value) ? value : [];
+  return HIDEABLE_TABS.filter((id) => list.includes(id));
+}
+
 function isLumoSleepAt(value) {
   return Number.isInteger(value) && value >= 50 && value <= 100;
 }
@@ -136,7 +153,8 @@ const CHOICES = {
   limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
   theme: { valid: isTheme, fallback: DEFAULT_THEME },
   themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
-  clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' } // clipboard:
+  clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' }, // clipboard:
+  hiddenTabs: { valid: isHiddenTabs, fallback: [], normalize: normalizeHiddenTabs } // tabs:
 };
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -306,5 +324,6 @@ module.exports = {
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
   isTheme, isThemeAccent, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
   DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,
-  CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear
+  CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear,
+  TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs
 };

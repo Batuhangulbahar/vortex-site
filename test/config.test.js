@@ -130,6 +130,31 @@ test('clipboard: clipboardPaused and clipboardAutoClear defaults, and a bad auto
   assert.deepEqual(CLIPBOARD_AUTO_CLEAR, ['never', '1h', '24h', 'exit']);
 });
 
+test('tabs: hiddenTabs defaults to [], drops Home, unknown ids and duplicates, and keeps the dock order', () => {
+  const { TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs } = require('../src/main/config');
+  assert.deepEqual(TAB_IDS, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'drawer']);
+  assert.deepEqual(HIDEABLE_TABS, TAB_IDS.slice(1));
+  assert.deepEqual(defaultConfig().hiddenTabs, []);
+  assert.deepEqual(createConfig(tempDir()).get().hiddenTabs, []);
+  assert.deepEqual(normalizeHiddenTabs(['home']), []);
+  assert.deepEqual(normalizeHiddenTabs(['drawer', 'nope', 'music', 'music', 'settings']), ['music', 'drawer']);
+  assert.deepEqual(normalizeHiddenTabs(null), []);
+  for (const v of [[], ['music'], ['home', 'x']]) assert.ok(isHiddenTabs(v), JSON.stringify(v));
+  for (const v of [null, 'music', [1], new Array(40).fill('music')]) assert.ok(!isHiddenTabs(v), JSON.stringify(v));
+  // set() normalises; a bad value is refused and the old one kept
+  const cfg = createConfig(tempDir());
+  assert.deepEqual(cfg.set({ hiddenTabs: ['usage', 'home', 'music', 'usage'] }).hiddenTabs, ['music', 'usage']);
+  assert.deepEqual(cfg.set({ hiddenTabs: 'music' }).hiddenTabs, ['music', 'usage']);
+  // a hand-edited file is cleaned and rewritten on load
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ token: TOKEN, themeMigratedClassic: true, hiddenTabs: ['home', 'notes', 'zzz', 'notes'] }));
+  assert.deepEqual(createConfig(dir).get().hiddenTabs, ['notes']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).hiddenTabs, ['notes']);
+  const bad = tempDir();
+  fs.writeFileSync(path.join(bad, 'config.json'), JSON.stringify({ token: TOKEN, themeMigratedClassic: true, hiddenTabs: 'music' }));
+  assert.deepEqual(createConfig(bad).get().hiddenTabs, []);
+});
+
 test('v0.1 files gain the v0.2 defaults on load', () => {
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));

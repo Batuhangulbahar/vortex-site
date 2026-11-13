@@ -99,6 +99,19 @@ contextBridge.exposeInMainWorld('vortex', {
   clipboardClear: () => ipcRenderer.invoke('vortex:clipboard-clear'),
   clipboardThumb: (id) => ipcRenderer.invoke('vortex:clipboard-thumb', str(id)),
 
+  // notes: quick notes (main checks ids, text length, the line index and the updatedAt token)
+  notesAdd: (text) => ipcRenderer.invoke('vortex:notes-add', str(text)),
+  notesUpdate: (id, text) => ipcRenderer.invoke('vortex:notes-update', str(id), str(text)),
+  notesRemove: (id) => ipcRenderer.invoke('vortex:notes-remove', str(id)),
+  notesRestore: (item) => {
+    const it = item && typeof item === 'object' ? item : {};
+    return ipcRenderer.invoke('vortex:notes-restore', {
+      id: str(it.id), text: str(it.text), pinned: it.pinned === true, createdAt: num(it.createdAt), updatedAt: num(it.updatedAt)
+    });
+  },
+  notesPin: (id, on) => ipcRenderer.invoke('vortex:notes-pin', str(id), on === true),
+  notesToggle: (id, line, expectedUpdatedAt) => ipcRenderer.invoke('vortex:notes-toggle', str(id), num(line), num(expectedUpdatedAt)),
+
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
   codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),

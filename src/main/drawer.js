@@ -237,7 +237,8 @@ function createDrawer(dir, opts = {}) {
   function add(paths) {
     const added = [];
     const skipped = [];
-    if (!Array.isArray(paths)) return { added, skipped: [{ path: null, reason: 'invalid' }] };
+    if (!Array.isArray(paths)) return { added, skipped: [{ path: null, reason: 'invalid' }], evicted: 0 };
+    const before = new Set(items.map((it) => it.id)); // what was there before this call
     const batch = paths.slice(0, MAX_ADD);
     for (const p of paths.slice(MAX_ADD)) skipped.push({ path: typeof p === 'string' ? p : null, reason: 'too-many' });
     const at = now();
@@ -270,10 +271,16 @@ function createDrawer(dir, opts = {}) {
       items.unshift(item);
       added.unshift(item.id);
     }
-    while (items.length > MAX_ITEMS) missing.delete(items.pop().id);
+    // evicted: older references dropped by the cap (a new path that did not fit is not one).
+    let evicted = 0;
+    while (items.length > MAX_ITEMS) {
+      const gone = items.pop();
+      missing.delete(gone.id);
+      if (before.has(gone.id)) evicted += 1;
+    }
     const kept = new Set(items.map((it) => it.id));
     if (added.length) save();
-    return { added: added.filter((id) => kept.has(id)), skipped };
+    return { added: added.filter((id) => kept.has(id)), skipped, evicted };
   }
 
   function remove(id) {

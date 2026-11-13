@@ -819,3 +819,31 @@ test('launcher: markup, dock, renderer hooks, main wiring, bridge channels and s
     ['vortex:launcher-icon', 'ab12cd']
   ]);
 });
+
+test('drawer drop: launcher routing, success lines and the Classic pill highlight', () => {
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+
+  const drop = js.slice(js.indexOf('  function onDrop(e) {'), js.indexOf('  function islandSize() {'));
+  assert.ok(drop.includes("call('launcherAdd', files)"), 'a drop on the open Launcher tab adds to the launcher');
+  assert.ok(drop.includes("target === 'launcher'"), 'the drop is routed by target');
+  assert.ok(drop.includes("call('drawerAdd', files)"), 'everything else goes to the drawer');
+  assert.ok(js.includes("return expanded && panelView === 'launcher' ? 'launcher' : 'drawer';"), 'collapsed pill always means the drawer');
+  for (const key of ["'drawer.addedOne'", "'drawer.added'", "'drawer.partial'", "'drawer.evicted'"]) {
+    assert.ok(js.includes(key), key);
+  }
+  assert.ok(js.includes("dom.drawerStatus.classList.toggle('is-warn', Boolean(drawerMessage && !drawerMessage.ok));"), 'success lines are not warnings');
+  assert.ok(main.includes('evicted: evicted || 0'), 'main returns the eviction count');
+
+  const formal = css.slice(css.indexOf('[data-theme="formal"]'));
+  assert.ok(formal.includes('.island[data-theme="formal"].is-dragover:not(.is-expanded) .pill { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.6); }'), 'Classic pill drop ring');
+
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'en.json'), 'utf8'));
+  const tr = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'tr.json'), 'utf8'));
+  for (const key of ['drawer.addedOne', 'drawer.added', 'drawer.partial', 'drawer.evicted', 'drawer.addFailed', 'launcher.dropActive']) {
+    assert.ok(en[key] && tr[key], key);
+  }
+  assert.equal(tr['drawer.added'], '{n} öğe Çekmece\'ye eklendi');
+  assert.equal(tr['drawer.partial'], '{added} eklendi, {skipped} atlandı');
+});

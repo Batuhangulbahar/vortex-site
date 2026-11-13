@@ -374,6 +374,9 @@
   "drawer.revealed": "Programs and scripts aren't run from here, so its folder opened",
   "drawer.addFailed": "Couldn't add those files",
   "drawer.evicted": "{n} older entries left the Drawer to make room",
+  "drawer.addedOne": "Added to the Drawer",
+  "drawer.added": "{n} items added to the Drawer",
+  "drawer.partial": "{added} added, {skipped} skipped",
 
   "home.notifications": "Latest notifications",
   "home.seeAll": "See all",

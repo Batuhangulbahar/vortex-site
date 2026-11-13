@@ -5706,6 +5706,8 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 .island[data-theme="formal"] .drawer__drop svg { stroke: #e6e6e6; }
 .island[data-theme="formal"].is-dragover .drawer__drop { background: #1c1c1c; box-shadow: inset 0 0 0 1.5px #ffffff; }
 .island[data-theme="formal"].is-dragover .drawer__drop svg { stroke: #ffffff; }
+/* drop: the collapsed pill shows a quiet white ring instead of the yellow glow */
+.island[data-theme="formal"].is-dragover:not(.is-expanded) .pill { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.6); }
 .island[data-theme="formal"] .drawer__phone {
   background: #0f0f0f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);

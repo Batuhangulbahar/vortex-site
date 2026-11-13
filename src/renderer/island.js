@@ -5968,10 +5968,10 @@
     return fileSize(item.size);
   }
 
-  // A short line under the tiles for a moment (an error, or what a drop did).
-  function flashDrawer(key, params) {
+  // A short line under the tiles for a moment (an error, or what a drop did; opts.ok = not a warning).
+  function flashDrawer(key, params, opts) {
     clearTimeout(drawerMessageTimer);
-    drawerMessage = { key, params };
+    drawerMessage = { key, params, ok: Boolean(opts && opts.ok) };
     drawerMessageTimer = setTimeout(() => {
       drawerMessage = null;
       if (expanded && panelView === 'drawer') renderDrawer();
@@ -5989,7 +5989,7 @@
     if (drawerMessage) line = t(drawerMessage.key, drawerMessage.params);
     else if (dragActive) line = t('drawer.dropActive');
     setText(dom.drawerStatus, line);
-    dom.drawerStatus.classList.toggle('is-warn', Boolean(drawerMessage));
+    dom.drawerStatus.classList.toggle('is-warn', Boolean(drawerMessage && !drawerMessage.ok));
 
     const sig = lang + '|' + items.map((it) => [it.id, it.name, it.size, it.missing ? 1 : 0, it.kind, drawerIcons.get(it.id) ? 1 : 0].join(':')).join('/');
     if (sig !== drawerSig) {
@@ -6119,9 +6119,40 @@
     if (on === dragActive) return;
     dragActive = on;
     dom.island.classList.toggle('is-dragover', on);
+    if (!on && dom.viewLauncher.classList.contains('is-drop')) {
+      dom.viewLauncher.classList.remove('is-drop');
+      if (expanded && panelView === 'launcher') renderLauncher();
+    }
     syncInteractive();
     if (!on) recheckHover();
     if (expanded && panelView === 'drawer') renderDrawer();
+  }
+
+  // Where a drop goes: the open Launcher tab keeps it; everything else (the collapsed pill too) is the Drawer.
+  function dropTarget() {
+    return expanded && panelView === 'launcher' ? 'launcher' : 'drawer';
+  }
+
+  // Launcher drop highlight and its "drop to add" line.
+  function setLauncherDrop(on) {
+    dom.viewLauncher.classList.toggle('is-drop', Boolean(on));
+    if (expanded && panelView === 'launcher') renderLauncher();
+  }
+
+  // What a drawer drop did, as one short line under the tiles.
+  function drawerAddResult(r) {
+    if (!r || r.error || (!r.added && r.skipped)) {
+      flashDrawer('drawer.addFailed');
+      return;
+    }
+    const added = Math.max(0, Math.round(num(r.added, 0)));
+    const skipped = Math.max(0, Math.round(num(r.skipped, 0)));
+    const evicted = Math.max(0, Math.round(num(r.evicted, 0)));
+    if (!added) return;
+    if (evicted > 0) flashDrawer('drawer.evicted', { n: evicted }, { ok: true });
+    else if (skipped > 0) flashDrawer('drawer.partial', { added, skipped }, { ok: true });
+    else if (added === 1) flashDrawer('drawer.addedOne', null, { ok: true });
+    else flashDrawer('drawer.added', { n: added }, { ok: true });
   }
 
   // dragover repeats while files are over the island; when it stops, the drag has left.
@@ -6141,9 +6172,11 @@
     // Copy: the file stays where it is (a "move" would make Explorer delete the original).
     e.dataTransfer.dropEffect = 'copy';
     if (!dragActive) {
+      const target = dropTarget();
       setDragActive(true);
       autoExpanded = false;
-      if (!expanded) setExpanded(true, { view: 'drawer' });
+      if (target === 'launcher') setLauncherDrop(true); // the launcher keeps its tab
+      else if (!expanded) setExpanded(true, { view: 'drawer' });
       else if (panelView !== 'drawer') showView('drawer');
     }
     armDragEnd(400);
@@ -6152,6 +6185,7 @@
   function onDrop(e) {
     if (!draggingFiles(e)) return;
     e.preventDefault();
+    const target = dropTarget(); // read before the highlight goes
     setDragActive(false);
     if (dragOutId) {
       dragOutId = null; // a tile dropped back on the island: nothing to do
@@ -6160,12 +6194,16 @@
     if (!overIsland(e)) return;
     const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
     if (!files.length) return;
+    if (target === 'launcher') {
+      call('launcherAdd', files)
+        .then(launcherAddResult)
+        .catch(() => flashLauncher('launcher.addFailed'));
+      return;
+    }
     if (!expanded) setExpanded(true, { view: 'drawer' });
     else if (panelView !== 'drawer') showView('drawer');
     call('drawerAdd', files)
-      .then((r) => {
-        if (!r || r.error || (!r.added && r.skipped)) flashDrawer('drawer.addFailed');
-      })
+      .then(drawerAddResult)
       .catch(() => flashDrawer('drawer.addFailed'));
   }
 
@@ -8057,6 +8095,19 @@
       drawerDragOver(on) {
         setDragActive(Boolean(on));
         return dragActive;
+      },
+      // A file drag held over the island (or let go): the drop highlight, the launcher one on the Launcher tab.
+      dragOver(on) {
+        if (on) {
+          setDragActive(true);
+          if (dropTarget() === 'launcher') setLauncherDrop(true);
+        } else setDragActive(false);
+        return { active: dragActive, launcher: dom.viewLauncher.classList.contains('is-drop'), view: expanded ? panelView : 'compact' };
+      },
+      // The drawer's short line, as a drop would show it.
+      flashDrawer(key, params, opts) {
+        flashDrawer(String(key), params || null, opts || null);
+        return { text: dom.drawerStatus.textContent, warn: dom.drawerStatus.classList.contains('is-warn') };
       },
       // launcher: opens or closes the + menu (placed as a click would place it); true when open.
       launcherMenu(open) {

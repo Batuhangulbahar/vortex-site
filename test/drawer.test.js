@@ -269,3 +269,35 @@ test('a drawer.json that cannot be read is never overwritten until it can be', (
   const saved = JSON.parse(fs.readFileSync(file, 'utf8')).items.map((it) => path.basename(it.path)).sort();
   assert.deepEqual(saved, ['a.txt', 'b.txt']);
 });
+
+test('add counts only older references that the cap pushed out as evicted', () => {
+  const files = tmpDir();
+  const mk = (prefix, n) => Array.from({ length: n }, (_, i) => touch(files, `${prefix}${i}.txt`));
+
+  // Below the cap nothing leaves.
+  const small = createDrawer(tmpDir());
+  assert.equal(small.add(mk('s', 3)).evicted, 0);
+
+  // A full drawer plus three new paths: the three oldest leave.
+  const full = createDrawer(tmpDir());
+  const first = mk('a', MAX_ITEMS);
+  assert.equal(full.add(first).evicted, 0);
+  assert.equal(full.list().length, MAX_ITEMS);
+  const res = full.add(mk('b', 3));
+  assert.equal(res.added.length, 3);
+  assert.equal(res.evicted, 3);
+  assert.equal(full.list().length, MAX_ITEMS);
+
+  // Re-adding a path that is already there at the cap moves it; nothing leaves.
+  assert.equal(full.add([first[0]]).evicted, 0);
+  assert.equal(full.list().length, MAX_ITEMS);
+
+  // 35 new paths into an empty drawer: the overflow was new, so it is not an eviction.
+  const empty = createDrawer(tmpDir());
+  const over = empty.add(mk('c', MAX_ITEMS + 5));
+  assert.equal(over.evicted, 0);
+  assert.equal(empty.list().length, MAX_ITEMS);
+
+  // A non-array is refused with a zero count.
+  assert.equal(createDrawer(tmpDir()).add('nope').evicted, 0);
+});

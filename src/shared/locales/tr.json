@@ -374,6 +374,9 @@
   "drawer.revealed": "Programlar ve betikler buradan çalıştırılmaz; klasörü açıldı",
   "drawer.addFailed": "Bu dosyalar eklenemedi",
   "drawer.evicted": "Yer açmak için {n} eski kayıt Çekmece'den çıktı",
+  "drawer.addedOne": "Çekmece'ye eklendi",
+  "drawer.added": "{n} öğe Çekmece'ye eklendi",
+  "drawer.partial": "{added} eklendi, {skipped} atlandı",
 
   "home.notifications": "Son bildirimler",
   "home.seeAll": "Tümünü gör",

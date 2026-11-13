@@ -2738,8 +2738,8 @@ function registerIpcDrawer() {
     if (!ctx.drawer) return { error: 'unavailable' };
     if (!Array.isArray(paths) || paths.length === 0 || paths.length > 200) return INVALID;
     if (!paths.every((p) => typeof p === 'string')) return INVALID;
-    const { added, skipped } = ctx.drawer.add(paths);
-    return afterChange({ added: added.length, skipped: skipped.length });
+    const { added, skipped, evicted } = ctx.drawer.add(paths);
+    return afterChange({ added: added.length, skipped: skipped.length, evicted: evicted || 0 });
   });
   handleIsland('vortex:drawer-remove', (id) => {
     if (!ctx.drawer || typeof id !== 'string' || !DRAWER_ID.test(id)) return INVALID;
@@ -5796,6 +5796,58 @@ async function smokeLauncher(lang, written) {
   console.log(`[vortex-smoke] launcher (${lang}): 7 tiles with 5 icons, ten-tab dock in Compact and Large, menu ${compactMenu.up ? 'above' : 'below'} the + tile, empty state; store remove/move/pick ok`);
 }
 
+// Drawer drag-and-drop: the drop highlight over a full Drawer, the "added" line and the launcher routing.
+// Real drags cannot carry real paths in smoke, so the visuals use the renderer hooks and the data the store.
+async function smokeDrop(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  if (!ctx.drawer) throw new Error('the drawer store did not start');
+  ctx.drawer.clear();
+  smokeDrawerFiles(lang);
+  await setView('expanded');
+  await smokeTab('drawer');
+  await delay(300); // the tiles ask main for their Windows file icons
+  const dragOver = async (on) => JSON.parse(await testHook(`JSON.stringify(window.__vortexTest.dragOver(${on ? 'true' : 'false'}))`));
+  const islandDrag = () => testHook("document.getElementById('island').classList.contains('is-dragover')");
+
+  // 1. Files held over the open Drawer, in Compact and Large.
+  const over = await dragOver(true);
+  if (!over.active || over.launcher || over.view !== 'drawer' || !(await islandDrag())) throw new Error(`drawer-dropping: ${JSON.stringify(over)}`);
+  await capture('drawer-dropping', lang, written);
+  setSettings({ islandSize: 'large' });
+  await capture('drawer-dropping-large', lang, written);
+  setSettings({ islandSize: 'classic' });
+  await dragOver(false);
+  if (await islandDrag()) throw new Error('drawer-dropping: the highlight stayed after the drag left');
+
+  // 2. What a drop of three files says (the store adds them, the line is not a warning).
+  ctx.drawer.clear();
+  const dir = path.join(app.getPath('userData'), 'smoke-drop', lang);
+  fs.mkdirSync(dir, { recursive: true });
+  const names = lang === 'tr' ? ['not.txt', 'tablo.xlsx', 'foto.jpg'] : ['note.txt', 'sheet.xlsx', 'photo.jpg'];
+  const res = ctx.drawer.add(names.map((n) => { const p = path.join(dir, n); fs.writeFileSync(p, Buffer.alloc(4096, 32)); return p; }));
+  if (res.added.length !== 3 || res.evicted !== 0) throw new Error(`drawer-added store: ${JSON.stringify(res)}`);
+  sendStateNow();
+  await delay(300);
+  const line = JSON.parse(await testHook(`JSON.stringify(window.__vortexTest.flashDrawer('drawer.added', { n: 3 }, { ok: true }))`));
+  const want = ctx.i18n.t(lang, 'drawer.added', { n: 3 });
+  if (line.text !== want || line.warn) throw new Error(`drawer-added: ${JSON.stringify(line)} (want ${JSON.stringify(want)})`);
+  await capture('drawer-added', lang, written);
+
+  // Not pictured: on the open Launcher tab a drag keeps the tab and lights the launcher instead.
+  await smokeTab('launcher');
+  const onLauncher = await dragOver(true);
+  if (!onLauncher.active || !onLauncher.launcher || onLauncher.view !== 'launcher') throw new Error(`launcher drop routing: ${JSON.stringify(onLauncher)}`);
+  const cleared = await dragOver(false);
+  if (cleared.active || cleared.launcher) throw new Error(`launcher drop cleared: ${JSON.stringify(cleared)}`);
+  ctx.drawer.clear();
+  sendStateNow();
+  console.log(`[vortex-smoke] drop (${lang}): drawer highlight in Compact and Large, "${want}" line, launcher tab keeps the drop`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -5827,6 +5879,7 @@ async function runSmoke() {
     await smokePhone(lang, written);
     await smokeBattery(lang, written);
     await smokeLauncher(lang, written);
+    await smokeDrop(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -5845,8 +5898,9 @@ async function runSmoke() {
   // upload in progress, no network, and the closed pill with the phone glyph) and the 5 battery /
   // start with Windows scenes (the pill glyph, the low-battery strip, the Home chip, also in Large,
   // and Settings › General › Start with Windows) and the 4 launcher scenes (the grid, also in Large,
-  // the + menu and the empty state).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4) * SMOKE_LANGS.length;
+  // the + menu and the empty state) and the 3 drop scenes (files held over the Drawer, also in Large,
+  // and the "added" line).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

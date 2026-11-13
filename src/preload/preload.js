@@ -94,6 +94,12 @@ contextBridge.exposeInMainWorld('vortex', {
   launcherRemove: (id) => ipcRenderer.invoke('vortex:launcher-remove', str(id)),
   launcherMove: (id, index) => ipcRenderer.invoke('vortex:launcher-move', str(id), num(index)),
   launcherIcon: (id) => ipcRenderer.invoke('vortex:launcher-icon', str(id)),
+  // update: check, download, install, open the release page / the downloaded file, hide the Home card
+  updateCheckNow: () => ipcRenderer.invoke('vortex:update-check'),
+  updateDownload: () => ipcRenderer.invoke('vortex:update-download'),
+  updateInstall: () => ipcRenderer.invoke('vortex:update-install'),
+  updateOpenPage: (target) => ipcRenderer.invoke('vortex:update-open', target === 'file' ? 'file' : 'page'),
+  updateDismiss: (version) => ipcRenderer.invoke('vortex:update-dismiss', str(version)),
 
   // timer: the focus timer (main validates the duration: an integer, 5 s .. 12:59)
   timerStart: (ms) => ipcRenderer.invoke('vortex:timer-start', num(ms)),

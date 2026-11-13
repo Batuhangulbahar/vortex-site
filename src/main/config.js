@@ -73,6 +73,8 @@ function defaultConfig() {
     phoneAdapter: null,
     // battery: the battery glyph on the closed pill and the Home chip (low-battery strip warnings stay on)
     batteryIndicator: true,
+    // update: ask GitHub for a newer release 30 s after start and every 6 h (nothing is downloaded unasked)
+    autoUpdateCheck: true,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")

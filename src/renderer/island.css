@@ -5194,6 +5194,20 @@ button.pchip {
 .island[data-size="classic"]:not([data-tab="settings"]) .ltile__icon svg { width: 24px; height: 24px; }
 .island[data-size="classic"]:not([data-tab="settings"]) .ltile__ext { width: 19px; height: 24px; font-size: 7px; letter-spacing: 0; }
 
+/* ===== Update ===== */
+.update__bar { display: block; height: 3px; margin-top: 6px; border-radius: 2px; background: var(--ring-track); overflow: hidden; }
+.update__bar[hidden] { display: none; }
+.update__bar i { display: block; height: 100%; width: var(--update-pct, 0%); background: var(--c-accent); border-radius: inherit; transition: width 200ms linear; }
+.setting--update .setting__actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.snav__dot { width: 6px; height: 6px; flex: none; border-radius: 3px; background: var(--c-sky); margin-left: auto; }
+.snav__dot[hidden] { display: none; }
+.update-card { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.update-card[hidden] { display: none; }
+.update-card__text { flex: 1; min-width: 0; font-size: 12px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.update-card .btn { flex: none; }
+.update-card .link-btn { flex: none; }
+.no-anim .update__bar i { transition: none; }
+
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
    stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour
@@ -5718,6 +5732,8 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 /* ---------- Settings ---------- */
 .island[data-theme="formal"] .snav__item[aria-current="true"] { background: #1a1a1a; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
 .island[data-theme="formal"] .snav__item[aria-current="true"] svg { color: #ffffff; }
+/* update: the About dot in the Classic working blue */
+.island[data-theme="formal"] .snav__dot { background: var(--c-working); }
 .island[data-theme="formal"] .segmented--size button[aria-checked="true"] .seg__frame { border-color: #e6e6e6; background: #1a1a1a; }
 
 /* ---------- Popovers ---------- */

@@ -192,6 +192,12 @@
           </div>
 
           <div class="home__side">
+            <!-- update: a calm card while a newer release is available ("Later" hides it for that version) -->
+            <div id="homeUpdate" class="mini card update-card" hidden>
+              <span id="homeUpdateText" class="update-card__text"></span>
+              <button id="homeUpdateAction" type="button" class="btn btn--small"></button>
+              <button id="homeUpdateLater" type="button" class="link-btn" data-i18n="update.later">Later</button>
+            </div>
             <div id="homeNow" class="mini card" hidden>
               <span class="mini__art"><img id="homeNowArt" alt="" hidden><span class="mini__ph" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg></span></span>
               <button id="homeNowOpen" class="mini__info" type="button">
@@ -522,6 +528,12 @@
             <button type="button" class="snav__item" data-group="music">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 11.5V4l6-1.5V10"/><circle cx="4.6" cy="11.6" r="1.6"/><circle cx="10.6" cy="10.1" r="1.6"/></svg>
               <span data-i18n="settings.music">Music</span>
+            </button>
+            <!-- update: About is last; the dot shows while a newer release is available -->
+            <button type="button" class="snav__item" data-group="about">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2"/><path d="M10 9v5M10 6.2v.1"/></svg>
+              <span data-i18n="settings.about">About</span>
+              <span id="aboutDot" class="snav__dot" hidden></span>
             </button>
           </nav>
 
@@ -941,6 +953,33 @@
                   <span id="spIdHint" class="setting__hint"></span>
                   <ol id="setSpGuide" class="svc__steps"></ol>
                   <p id="setSpError" class="setting__error svc__error" hidden></p>
+                </div>
+              </div>
+            </section>
+
+            <!-- update: the running version, the GitHub release check and the automatic-check switch -->
+            <section class="sgroup" data-group="about">
+              <h2 id="setAbout" class="settings__group" data-i18n="settings.about">About</h2>
+              <div class="sgroup__card">
+                <div class="setting setting--column setting--update">
+                  <div class="setting__text">
+                    <span id="aboutVersion" class="setting__label"></span>
+                    <span id="aboutDev" class="setting__hint" data-i18n="update.devCopy" hidden></span>
+                    <span id="updateStatus" class="setting__hint" role="status"></span>
+                    <span id="updateBar" class="update__bar" hidden><i></i></span>
+                  </div>
+                  <div class="setting__actions">
+                    <button id="btnUpdateCheck" type="button" class="btn btn--small" data-i18n="update.checkNow">Check now</button>
+                    <button id="btnUpdateAction" type="button" class="btn btn--small btn--primary" hidden></button>
+                    <button id="btnUpdateNotes" type="button" class="link-btn" data-i18n="update.whatsNew" hidden>What's new</button>
+                  </div>
+                </div>
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.updateCheck">Check for updates automatically</span>
+                    <span class="setting__hint" data-i18n="settings.updateCheckHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="autoUpdateCheck" data-i18n-label="settings.updateCheck"><span class="switch__knob"></span></button>
                 </div>
               </div>
             </section>

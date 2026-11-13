@@ -23,6 +23,8 @@ const { createScreenshotService, createCapture } = require('./screenshot');
 const Accel = require('../shared/accel');
 // phone: the LAN share (Electron-free), the PC's Wi-Fi / Ethernet addresses and the QR modules.
 const { createPhoneServer, lanAddresses, qrModules } = require('./phone-share');
+const { createUpdater, isReleasePageUrl, INTERVAL_MS: UPDATE_INTERVAL_MS, RELEASE_DOWNLOAD_PREFIX } = require('./updater'); // update:
+const { spawn } = require('node:child_process'); // update: the verified installer
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -340,6 +342,7 @@ function buildState() {
     notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
     phone: ctx.fake && ctx.fake.phone ? ctx.fake.phone : phoneState(), // phone:
     launcher: ctx.fake && ctx.fake.launcher ? ctx.fake.launcher : launcherState(), // launcher:
+    update: ctx.fake && ctx.fake.update ? ctx.fake.update : updateState(), // update:
     loginItem: ctx.loginItem || readLoginItem(), // startup: what Windows really does at sign-in
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
@@ -1000,9 +1003,12 @@ function watchPower() {
   const checkTimer = () => {
     if (ctx.timer) safeCall(() => ctx.timer.check(), false);
   };
-  on('unlock-screen', () => { power.locked = false; applyPause(); wakeWeather(); checkTimer(); });
+  const wakeUpdater = () => {
+    if (ctx.updater) safeCall(() => ctx.updater.wake(), null); // update: checks when the last one is 6 h old
+  };
+  on('unlock-screen', () => { power.locked = false; applyPause(); wakeWeather(); checkTimer(); wakeUpdater(); });
   on('suspend', () => { power.suspended = true; applyPause(); });
-  on('resume', () => { power.suspended = false; applyPause(); wakeWeather(); checkTimer(); });
+  on('resume', () => { power.suspended = false; applyPause(); wakeWeather(); checkTimer(); wakeUpdater(); });
 }
 
 function stopServices() {
@@ -1789,7 +1795,9 @@ const SETTABLE = {
   // phone: the remembered LAN address (main checks it against the PC's own addresses before use)
   phoneAdapter: (v) => v === null || (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(v)),
   // battery: Settings › General › Show battery
-  batteryIndicator: isBool
+  batteryIndicator: isBool,
+  // update: Settings › About › Check for updates automatically
+  autoUpdateCheck: isBool
 };
 
 function validCity(v) {
@@ -1926,6 +1934,11 @@ function setSettings(partial, opts) {
     // timer: a manual focus toggle (either way) cancels the timer's restore.
     if ('focusMode' in patch && !(opts && opts.fromTimer === true) && ctx.timer) ctx.timer.setFocusRestore(null);
     if ('launchAtLogin' in patch) applyLoginItem(patch.launchAtLogin);
+    // update: turning the automatic check back on checks now when the last check is 6 h old
+    if (patch.autoUpdateCheck === true && ctx.updater) {
+      const last = ctx.updater.getState().lastCheckAt;
+      if (last === null || Date.now() - last >= UPDATE_INTERVAL_MS) ctx.updater.check({ manual: false }).then(() => scheduleBroadcast(), () => {});
+    }
     if ('shortcut' in patch || 'screenshotShortcut' in patch) registerShortcuts(); // shot: both keys
     if ('language' in patch || 'focusMode' in patch) updateTray();
     if (('weatherCity' in patch || 'weatherAutoLocation' in patch) && ctx.weather) {
@@ -1991,6 +2004,7 @@ function registerIpc() {
   registerIpcV2();
   registerIpcDrawer();
   registerIpcLauncher();
+  registerIpcUpdate();
   handleIsland('vortex:codex-connect', () => connectCodex());
   handleIsland('vortex:codex-disconnect', () => disconnectCodex());
   // limits
@@ -2566,6 +2580,110 @@ function afterChange(result) {
   return result;
 }
 
+// ---------- Update ----------
+// update: asks GitHub for the latest release (updater.js); in a packaged build the verified
+// installer can be downloaded and run. Unpackaged (npm start) only opens the release page.
+const INSTALL_WATCH_MS = 2000;
+
+function startUpdater() {
+  ctx.updater = createUpdater({
+    currentVersion: app.getVersion(),
+    fetch: (...a) => net.fetch(...a),
+    dir: app.getPath('userData'),
+    tmpDir: path.join(app.getPath('temp'), 'vortex-update'),
+    packaged: app.isPackaged,
+    isEnabled: () => ctx.config.get().autoUpdateCheck !== false,
+    onChange: scheduleBroadcast,
+    onAvailable: (latest) => signalRenderer({ type: 'update', phase: 'available', version: latest.version }),
+    log: (code) => console.warn(`[vortex] update check: ${code}`)
+  });
+  ctx.updater.start();
+}
+
+function updateState() {
+  const enabled = ctx.config.get().autoUpdateCheck !== false;
+  const base = ctx.updater
+    ? ctx.updater.getState()
+    : { current: app.getVersion(), packaged: app.isPackaged, phase: 'idle', lastCheckAt: null, latest: null, available: false, dismissed: false, progress: null, error: null };
+  return { ...base, enabled, installing: Boolean(ctx.updateInstalling) };
+}
+
+// update: save everything first, run the verified installer detached (silent install, Vortex
+// starts again), and quit only once the installer is clearly still running. Smart App Control
+// can let the process start and kill it at once (exit status 0xC0E90002, seen on this PC with
+// an unsigned compiler); 'spawn' alone would then quit Vortex with nothing installed.
+function installUpdate() {
+  const plan = app.isPackaged && ctx.updater ? ctx.updater.installable() : null;
+  if (!plan) return INVALID;
+  flushStores(); // the installer may close Vortex.exe before shutdown() runs
+  ctx.updateInstalling = true;
+  scheduleBroadcast();
+  return new Promise((resolve) => {
+    let child = null;
+    let watch = null;
+    let settled = false;
+    const blocked = (why) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(watch);
+      ctx.updateInstalling = false;
+      ctx.updater.markBlocked();
+      console.warn('[vortex] update install blocked:', why);
+      resolve(afterChange({ error: 'blocked' }));
+    };
+    const quitForInstall = () => {
+      settled = true;
+      clearTimeout(watch);
+      resolve({ ok: true });
+      ctx.quitting = true;
+      app.quit();
+    };
+    try {
+      child = spawn(plan.file, ['/S', '--force-run'], { detached: true, stdio: 'ignore' });
+    } catch (err) {
+      blocked(errMessage(err));
+      return;
+    }
+    child.once('error', (err) => blocked(errMessage(err)));
+    child.once('exit', (code, signal) => {
+      if (settled) return;
+      if (code === 0) { quitForInstall(); return; }
+      blocked(`exit ${code === null ? signal : code}`);
+    });
+    child.once('spawn', () => {
+      watch = setTimeout(() => {
+        if (settled) return;
+        child.unref();
+        quitForInstall();
+      }, INSTALL_WATCH_MS);
+    });
+  });
+}
+
+function registerIpcUpdate() {
+  handleIsland('vortex:update-check', () => (ctx.updater ? ctx.updater.check({ manual: true }).then(afterChange) : INVALID));
+  handleIsland('vortex:update-download', () => (app.isPackaged && ctx.updater ? ctx.updater.download().then(afterChange) : INVALID));
+  handleIsland('vortex:update-install', () => installUpdate());
+  handleIsland('vortex:update-open', (target) => {
+    if (!ctx.updater) return INVALID;
+    if (target === 'file') {
+      const plan = ctx.updater.installable();
+      if (!plan) return INVALID;
+      shell.showItemInFolder(plan.file);
+      return { ok: true };
+    }
+    const page = ctx.updater.pageUrl();
+    if (!page || !isReleasePageUrl(page)) return INVALID;
+    return shell.openExternal(page).then(() => ({ ok: true }), () => ({ error: 'failed' }));
+  });
+  handleIsland('vortex:update-dismiss', (version) => {
+    const st = ctx.updater ? ctx.updater.getState() : null;
+    if (!st || !st.latest || typeof version !== 'string' || version !== st.latest.version) return INVALID;
+    ctx.updater.dismiss(version);
+    return afterChange({ ok: true });
+  });
+}
+
 function normalizePlaces(result) {
   if (!Array.isArray(result)) return isObj(result) && result.error ? { error: String(result.error) } : [];
   return result.filter(isObj).slice(0, 10).map((p) => ({
@@ -3071,6 +3189,7 @@ async function start() {
   startServices(); // after the server: Spotify's redirect URI needs its port
   // launch: the usage card once the store has data (smoke and demo drive it themselves)
   if (!SMOKE && !DEMO) startLaunchSummary();
+  if (!SMOKE && !DEMO) startUpdater(); // update: never in smoke or demo runs
 
   ctx.timers.push(
     setInterval(() => {
@@ -3091,6 +3210,26 @@ async function start() {
   else if (SMOKE) runSmoke().catch(failSmoke);
 }
 
+// update: every store with a debounced saver, each guarded on its own. shutdown() and
+// installUpdate() (the installer may close Vortex.exe before shutdown() runs) both call it.
+function flushStores() {
+  const flush = (fn) => safeCall(fn, null);
+  flush(() => ctx.usage && ctx.usage.flush());
+  flush(() => ctx.history && ctx.history.flush());
+  flush(() => ctx.alertSaver && ctx.alertSaver.flush());
+  flush(() => ctx.timer && ctx.timer.flush()); // timer:
+  flush(() => ctx.clipboardHistory && ctx.clipboardHistory.flush()); // clipboard:
+  flush(() => ctx.notes && ctx.notes.flush()); // notes:
+  flush(() => ctx.launcher && ctx.launcher.flush()); // launcher:
+  flush(() => ctx.updater && ctx.updater.flush()); // update:
+  flush(() => {
+    if (ctx.summary) {
+      ctx.summary.tick();
+      ctx.summary.flush();
+    }
+  });
+}
+
 function shutdown() {
   ctx.quitting = true;
   for (const timer of ctx.timers) clearInterval(timer);
@@ -3104,24 +3243,10 @@ function shutdown() {
   // phone: quitting ends the share (an upload in flight finishes first while the process lives)
   clearInterval(ctx.phoneWatch);
   if (ctx.phone && ctx.phone.running) safeCall(() => ctx.phone.stop('quit'), null);
-  try {
-    if (ctx.usage) ctx.usage.flush();
-    if (ctx.history) ctx.history.flush();
-    if (ctx.alertSaver) ctx.alertSaver.flush();
-    if (ctx.timer) ctx.timer.flush(); // timer:
-    if (ctx.clipboardPoller) ctx.clipboardPoller.stop(); // clipboard: the 'exit' policy, then the file
-    if (ctx.clipboardHistory) {
-      ctx.clipboardHistory.onExit();
-      ctx.clipboardHistory.flush();
-    }
-    if (ctx.notes) ctx.notes.flush(); // notes:
-    if (ctx.summary) {
-      ctx.summary.tick();
-      ctx.summary.flush();
-    }
-  } catch {
-    // ignore
-  }
+  if (ctx.updater) ctx.updater.stop(); // update: aborts a running download (its .part is removed)
+  if (ctx.clipboardPoller) safeCall(() => ctx.clipboardPoller.stop(), null); // clipboard: the 'exit' policy, then the file
+  if (ctx.clipboardHistory) safeCall(() => ctx.clipboardHistory.onExit(), null);
+  flushStores();
   try {
     globalShortcut.unregisterAll();
   } catch {
@@ -5848,6 +5973,108 @@ async function smokeDrop(lang, written) {
   console.log(`[vortex-smoke] drop (${lang}): drawer highlight in Compact and Large, "${want}" line, launcher tab keeps the drop`);
 }
 
+// update: the real updater driven once with a fake GitHub answer (not pictured), then the Home
+// card, Settings > About while downloading and when ready (pictures use ctx.fake.update).
+async function smokeUpdate(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('compact');
+  await smokeTestHook('setStrip', 'idle');
+  const tt = (key, vars) => ctx.i18n.t(lang, key, vars);
+  const SIZE = 2 * 1024 * 1024;
+  const fixture = {
+    tag_name: 'v0.6.1', draft: false, prerelease: false, published_at: '2026-11-13T09:00:00Z',
+    html_url: 'https://github.com/batuhangulbahar2011-cpu/vortex-site/releases/tag/v0.6.1',
+    assets: [{ name: 'Vortex-Setup-0.6.1.exe', size: SIZE, browser_download_url: RELEASE_DOWNLOAD_PREFIX + 'v0.6.1/Vortex-Setup-0.6.1.exe' }]
+  };
+  const fakeFetch = async () => {
+    const bytes = new TextEncoder().encode(JSON.stringify(fixture));
+    let done = false;
+    return {
+      status: 200,
+      headers: { get: (k) => (String(k).toLowerCase() === 'etag' ? '"smoke"' : null) },
+      body: { getReader: () => ({ read: async () => { if (done) return { done: true }; done = true; return { done: false, value: bytes }; }, cancel: async () => {} }) }
+    };
+  };
+  if (ctx.updater) ctx.updater.stop();
+  ctx.updater = createUpdater({
+    currentVersion: '0.6.0', fetch: fakeFetch, dir: null, tmpDir: path.join(app.getPath('userData'), 'smoke-update'), packaged: false,
+    isEnabled: () => true, onChange: scheduleBroadcast,
+    onAvailable: (latest) => signalRenderer({ type: 'update', phase: 'available', version: latest.version })
+  });
+  await ctx.updater.check({ manual: true });
+  sendStateNow();
+  const real = buildState().update;
+  if (!real.available || real.latest.version !== '0.6.1') throw new Error(`update check: ${JSON.stringify(real)}`);
+  await waitFor('the blue update strip', async () => (await testHook('window.__vortexTest.getStrip()')) === 'blue');
+  const label = String(await testHook(`document.getElementById('pill').getAttribute('aria-label')`));
+  if (!label.includes(tt('strip.update'))) throw new Error(`update strip: the label does not name the update: ${label}`);
+  const download = await ctx.updater.download();
+  if (!download || download.error !== 'invalid') throw new Error(`update download unpackaged: ${JSON.stringify(download)}`);
+  await smokeTestHook('setStrip', 'idle');
+
+  const base = {
+    enabled: true, current: '0.6.0', packaged: true, phase: 'available',
+    latest: { version: '0.6.1', pageUrl: fixture.html_url, publishedAt: fixture.published_at },
+    available: true, dismissed: false, lastCheckAt: SMOKE_NOW - 120000, progress: null, installing: false, error: null
+  };
+  const show = async (update) => {
+    ctx.fake.update = { ...base, ...update };
+    sendStateNow();
+    await delay(120);
+  };
+  const read = (id) => testHook(`(() => { const n = document.getElementById(${JSON.stringify(id)}); return n ? JSON.stringify({ hidden: n.hidden || n.offsetParent === null, text: n.textContent, disabled: Boolean(n.disabled) }) : 'null'; })()`).then((r) => JSON.parse(r));
+
+  // 1. Home: the calm card with Download and Later (also in Large).
+  await setView('expanded');
+  await smokeTab('home');
+  await show({});
+  const card = await read('homeUpdate');
+  const homeBtn = await read('homeUpdateAction');
+  if (card.hidden || !card.text.includes(tt('update.available', { version: '0.6.1' })) || homeBtn.hidden || homeBtn.text !== tt('update.download')) {
+    throw new Error(`update-home: ${JSON.stringify({ card, homeBtn })}`);
+  }
+  await captureSizes('update-home', lang, written);
+
+  // 2. Settings > About while downloading: the bar and the percent.
+  await setView('settings');
+  await show({ phase: 'downloading', progress: { received: 52000000, total: 121565657 } });
+  await smokeScrollSettings('about');
+  const bar = await read('updateBar');
+  const status = await read('updateStatus');
+  const pct = lang === 'tr' ? '%43' : '43%';
+  if (bar.hidden || !status.text.includes(pct)) throw new Error(`settings-about: ${JSON.stringify({ bar, status })}`);
+  await capture('settings-about', lang, written);
+
+  // 3. Ready: Restart and install, with the unsigned hint.
+  await show({ phase: 'ready' });
+  const ready = await read('btnUpdateAction');
+  const readyStatus = await read('updateStatus');
+  if (ready.text !== tt('update.install') || !readyStatus.text.includes(tt('update.unsignedHint'))) throw new Error(`settings-about-ready: ${JSON.stringify({ ready, readyStatus })}`);
+  await capture('settings-about-ready', lang, written);
+
+  // Not pictured: unpackaged, blocked, installing and up to date.
+  await show({ packaged: false });
+  if ((await read('btnUpdateAction')).text !== tt('update.openPage')) throw new Error('update: unpackaged does not offer the release page');
+  await show({ phase: 'ready', error: 'blocked' });
+  if ((await read('btnUpdateAction')).text !== tt('update.showFile') || (await read('updateStatus')).text !== tt('update.errorBlocked')) throw new Error('update: blocked state');
+  await show({ phase: 'ready', installing: true });
+  if (!(await read('btnUpdateAction')).disabled) throw new Error('update: the install button is not disabled while installing');
+  await show({ phase: 'idle', available: false, lastCheckAt: SMOKE_NOW });
+  const upPrefix = tt('update.upToDate', { time: '|' }).split('|')[0];
+  if (!(await read('updateStatus')).text.startsWith(upPrefix)) throw new Error('update: up-to-date text');
+
+  delete ctx.fake.update;
+  ctx.updater.stop();
+  ctx.updater = null;
+  sendStateNow();
+  await setView('compact');
+  console.log(`[vortex-smoke] update (${lang}): check found 0.6.1, blue strip, Home card, About downloading and ready`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -5880,6 +6107,7 @@ async function runSmoke() {
     await smokeBattery(lang, written);
     await smokeLauncher(lang, written);
     await smokeDrop(lang, written);
+    await smokeUpdate(lang, written); // update:
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -5899,8 +6127,9 @@ async function runSmoke() {
   // start with Windows scenes (the pill glyph, the low-battery strip, the Home chip, also in Large,
   // and Settings › General › Start with Windows) and the 4 launcher scenes (the grid, also in Large,
   // the + menu and the empty state) and the 3 drop scenes (files held over the Drawer, also in Large,
-  // and the "added" line).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3) * SMOKE_LANGS.length;
+  // and the "added" line) and the 4 update scenes (the Home card, also in Large, Settings › About
+  // while downloading and when ready).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

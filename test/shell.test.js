@@ -134,6 +134,7 @@ const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 
 const SHOT_BRIDGE = ['screenshot'];
 const PHONE_BRIDGE = ['phoneStart', 'phoneStop', 'phoneAdapters'];
 const LAUNCHER_BRIDGE = ['launcherAdd', 'launcherPick', 'launcherOpen', 'launcherRemove', 'launcherMove', 'launcherIcon'];
+const UPDATE_BRIDGE = ['updateCheckNow', 'updateDownload', 'updateInstall', 'updateOpenPage', 'updateDismiss'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -175,7 +176,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE, ...LAUNCHER_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE, ...LAUNCHER_BRIDGE, ...UPDATE_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -281,7 +282,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 58);
+  assert.equal(new Set(invokes).size, 63);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -572,7 +573,7 @@ test('notes: the tab markup, the keyboard rules and the main wiring are in place
   }
   assert.match(main, /notes: ctx\.fake && ctx\.fake\.notes \? ctx\.fake\.notes : notesState\(\)/);
   assert.match(main, /createNotes\(\{ dir: SMOKE \? null : app\.getPath\('userData'\)/, 'smoke keeps notes in memory only');
-  assert.match(main, /if \(ctx\.notes\) ctx\.notes\.flush\(\);/, 'notes are flushed at shutdown');
+  assert.match(main, /flush\(\(\) => ctx\.notes && ctx\.notes\.flush\(\)\);/, 'notes are flushed at shutdown (flushStores)');
 });
 
 test('tabs: the dock gear, Hide tabs and the hidden-tab rules are in place', () => {
@@ -729,7 +730,7 @@ test('battery and Start with Windows: markup, renderer hooks, main login item an
   assert.ok(init.includes('if (SMOKE || DEMO) return;'), 'initBattery returns early in smoke and demo');
   const setStrip = js.slice(js.indexOf('function setStrip(ev) {'), js.indexOf('function clearStrip() {'));
   assert.ok(setStrip.includes('if (expanded) return false;') && setStrip.includes('return true;'), 'setStrip says whether it applied the event');
-  assert.ok(js.includes("const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical' };"));
+  assert.ok(js.includes("const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical', update: 'strip.update' };"));
   assert.ok(js.includes("key === 'launchAtLogin' ? !(state.loginItem"), 'the switch flips what it shows');
   assert.ok(!/CPU|RAM|cpuUsage|memoryUsage/.test(js.slice(js.indexOf('// ---------- battery:'), js.indexOf('// ---------- timer:'))), 'battery only, no CPU or RAM');
 
@@ -846,4 +847,35 @@ test('drawer drop: launcher routing, success lines and the Classic pill highligh
   }
   assert.equal(tr['drawer.added'], '{n} öğe Çekmece\'ye eklendi');
   assert.equal(tr['drawer.partial'], '{added} eklendi, {skipped} atlandı');
+});
+
+test('update: About markup, Home card, main wiring and the preload channel', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const upd = fs.readFileSync(path.join(ROOT, 'src', 'main', 'updater.js'), 'utf8');
+  for (const id of ['setAbout', 'updateStatus', 'btnUpdateCheck', 'btnUpdateAction', 'homeUpdate']) {
+    assert.ok(html.includes(`id="${id}"`), id);
+  }
+  assert.ok(html.includes('class="snav__item" data-group="about"'));
+  assert.ok(html.includes('data-setting="autoUpdateCheck"'));
+  assert.ok(!main.includes('releases/latest'), 'the release URL lives only in updater.js');
+  assert.ok(upd.includes('releases/latest'));
+  assert.ok(main.includes("spawn(plan.file, ['/S', '--force-run']"));
+  assert.ok(main.includes('INSTALL_WATCH_MS'));
+  assert.ok(main.includes("child.once('exit'"));
+  assert.ok(main.includes('isReleasePageUrl('));
+  const install = main.slice(main.indexOf('function installUpdate()'), main.indexOf('function registerIpcUpdate()'));
+  assert.ok(install.includes('flushStores()'), 'installUpdate saves first');
+  const shut = main.slice(main.indexOf('function shutdown()'), main.indexOf('function shutdown()') + 2500);
+  assert.ok(shut.includes('flushStores()'), 'shutdown saves through flushStores');
+
+  const { api, invoked } = loadPreload({ webUtils: { getPathForFile: () => '' } });
+  await api.updateOpenPage('x');
+  await api.updateOpenPage('file');
+  await api.updateDismiss('0.6.1');
+  assert.deepEqual(invoked, [
+    ['vortex:update-open', 'page'],
+    ['vortex:update-open', 'file'],
+    ['vortex:update-dismiss', '0.6.1']
+  ]);
 });

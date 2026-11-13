@@ -624,7 +624,8 @@
       timerFocus: false, // timer:
       clipboardPaused: false, clipboardAutoClear: 'never', // clipboard:
       hiddenTabs: [], // tabs:
-      batteryIndicator: true // battery:
+      batteryIndicator: true, // battery:
+      autoUpdateCheck: true // update:
     }, src.settings || {});
     if (!CLIP_AUTO_CLEAR.includes(settings.clipboardAutoClear)) settings.clipboardAutoClear = 'never';
     if (typeof settings.screenshotShortcut !== 'string') settings.screenshotShortcut = ''; // shot:
@@ -661,6 +662,7 @@
       notes: normNotes(src.notes), // notes:
       phone: normPhone(src.phone), // phone:
       launcher: normLauncher(src.launcher), // launcher:
+      update: normUpdate(src.update), // update:
       loginItem: normLoginItem(src.loginItem) // startup:
     };
   }
@@ -673,6 +675,41 @@
       on: l.on === true,
       blocked: l.blocked === true,
       error: l.error === 'failed' ? 'failed' : null
+    };
+  }
+
+  // update: the release check from main (§U.4) with every field whitelisted.
+  function updateVersion(v) {
+    return typeof v === 'string' && v.length <= 32 && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(v) ? v : null;
+  }
+  function normUpdate(x) {
+    const phases = ['idle', 'checking', 'available', 'downloading', 'ready', 'error'];
+    const errors = ['offline', 'rate-limited', 'no-release', 'bad-release', 'download', 'verify', 'blocked'];
+    const u = isObj(x) ? x : {};
+    const fin = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+    let latest = null;
+    if (isObj(u.latest) && updateVersion(u.latest.version)) {
+      latest = {
+        version: u.latest.version,
+        pageUrl: typeof u.latest.pageUrl === 'string' && u.latest.pageUrl.startsWith('https://github.com/') ? u.latest.pageUrl : null,
+        publishedAt: typeof u.latest.publishedAt === 'string' ? u.latest.publishedAt.slice(0, 40) : null
+      };
+    }
+    const p = isObj(u.progress) ? u.progress : null;
+    const received = p ? fin(p.received) : null;
+    const total = p ? fin(p.total) : null;
+    return {
+      enabled: u.enabled !== false,
+      current: updateVersion(u.current) || '',
+      packaged: u.packaged === true,
+      phase: phases.includes(u.phase) ? u.phase : 'idle',
+      lastCheckAt: fin(u.lastCheckAt),
+      latest,
+      available: u.available === true && Boolean(latest),
+      dismissed: u.dismissed === true,
+      progress: received !== null && total > 0 ? { received: Math.max(0, received), total } : null,
+      installing: u.installing === true,
+      error: errors.includes(u.error) ? u.error : null
     };
   }
 
@@ -1906,7 +1943,7 @@
 
   // battery: a stored event from one of these sources names itself instead of the colour's default
   // text (a pending permission's amber still reads strip.amber). Written out for the i18n test.
-  const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical' };
+  const STRIP_SOURCE_KEYS = { 'battery-low': 'strip.batteryLow', 'battery-critical': 'strip.batteryCritical', update: 'strip.update' };
 
   function stripLabel(tone) {
     const color = stripColor(tone);
@@ -4475,6 +4512,7 @@
 
   function renderHome() {
     const now = clockNow();
+    renderUpdate(); // update: the Home card
     renderHomeWeather(now);
     renderNowMini();
     renderHomeNotifications();
@@ -6311,7 +6349,103 @@
     }
   }
 
+  // ---------- update ----------
+  // update: the action for an available release, in this order (first match wins): unpackaged ->
+  // open the release page; blocked -> show the file (a blocked install keeps phase 'ready');
+  // ready -> restart and install; otherwise download.
+  function updateAction(u) {
+    if (!u.packaged) return { key: 'update.openPage', run: () => call('updateOpenPage', 'page'), disabled: false };
+    if (u.error === 'blocked') return { key: 'update.showFile', run: () => call('updateOpenPage', 'file'), disabled: false };
+    if (u.phase === 'ready') return { key: 'update.install', run: () => call('updateInstall'), disabled: u.installing };
+    return { key: 'update.download', run: () => call('updateDownload'), disabled: u.phase === 'downloading' };
+  }
+
+  function updateStatusText(u) {
+    if (u.error === 'blocked') return { text: t('update.errorBlocked'), warn: true };
+    const v = u.latest ? u.latest.version : '';
+    switch (u.phase) {
+      case 'checking': return { text: t('update.checking'), warn: false };
+      case 'available': return { text: `${t('update.available', { version: v })} · ${t('update.availableSub', { current: u.current })}`, warn: false };
+      case 'downloading': {
+        const pct = u.progress ? Math.min(100, Math.round((u.progress.received / u.progress.total) * 100)) : 0;
+        return { text: t('update.downloading', { pct }), warn: false };
+      }
+      case 'ready': return { text: `${t('update.ready')} · ${t('update.installHint')} ${t('update.unsignedHint')}`, warn: false };
+      case 'error':
+        if (u.error === 'rate-limited') return { text: t('update.errorRate'), warn: true };
+        if (u.error === 'download') return { text: t('update.errorDownload'), warn: true };
+        if (u.error === 'verify') return { text: t('update.errorVerify'), warn: true };
+        return { text: t('update.error'), warn: false };
+      default: break;
+    }
+    if (u.lastCheckAt === null) return { text: t('update.never'), warn: false };
+    const when = new Date(u.lastCheckAt);
+    const time = localDateStr(when) === localDateStr(clockNow())
+      ? hhmm(when)
+      : when.toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' });
+    return { text: t('update.upToDate', { time }), warn: false };
+  }
+
+  function renderUpdate() {
+    const u = state.update;
+    const action = u.available ? updateAction(u) : null;
+    const status = updateStatusText(u);
+    const version = $('aboutVersion');
+    if (version) setText(version, t('update.version', { version: u.current }));
+    const dev = $('aboutDev');
+    if (dev) dev.hidden = u.packaged;
+    const st = $('updateStatus');
+    if (st) {
+      setText(st, status.text);
+      st.classList.toggle('is-warn', status.warn);
+    }
+    const bar = $('updateBar');
+    if (bar) {
+      const show = u.phase === 'downloading' && Boolean(u.progress);
+      bar.hidden = !show;
+      if (show) bar.style.setProperty('--update-pct', `${Math.min(100, (u.progress.received / u.progress.total) * 100).toFixed(1)}%`);
+    }
+    const checkBtn = $('btnUpdateCheck');
+    if (checkBtn) checkBtn.disabled = u.phase === 'checking';
+    for (const id of ['btnUpdateAction', 'homeUpdateAction']) {
+      const b = $(id);
+      if (!b) continue;
+      b.hidden = !action;
+      if (action) {
+        setText(b, t(action.key));
+        b.disabled = Boolean(action.disabled);
+      }
+    }
+    const notes = $('btnUpdateNotes');
+    if (notes) {
+      notes.hidden = !u.latest || !u.available;
+      setText(notes, t(u.error === 'blocked' ? 'update.openPage' : 'update.whatsNew'));
+    }
+    const dot = $('aboutDot');
+    if (dot) dot.hidden = !u.available;
+    const card = $('homeUpdate');
+    if (card) {
+      card.hidden = !(u.available && !u.dismissed);
+      if (!card.hidden) setText($('homeUpdateText'), t('update.available', { version: u.latest.version }));
+    }
+  }
+
+  function bindUpdateEvents() {
+    const runAction = () => {
+      const u = state.update;
+      if (u.available) updateAction(u).run();
+    };
+    $('btnUpdateCheck')?.addEventListener('click', () => call('updateCheckNow'));
+    $('btnUpdateAction')?.addEventListener('click', runAction);
+    $('homeUpdateAction')?.addEventListener('click', runAction);
+    $('btnUpdateNotes')?.addEventListener('click', () => call('updateOpenPage', 'page'));
+    $('homeUpdateLater')?.addEventListener('click', () => {
+      if (state.update.latest) call('updateDismiss', state.update.latest.version);
+    });
+  }
+
   function renderSettings() {
+    renderUpdate(); // update: Settings > About
     const s = state.settings;
     const current = s.language === 'en' || s.language === 'tr' ? s.language : 'auto';
     for (const b of dom.langSeg.querySelectorAll('button')) {
@@ -7271,6 +7405,7 @@
     window.addEventListener('blur', syncKeysLive);
     dom.chipFocus.addEventListener('click', () => changeSetting({ focusMode: state.settings.focusMode !== true }));
     bindLauncher(); // launcher:
+    bindUpdateEvents(); // update:
     document.addEventListener('pointerdown', () => Sound.unlock(), { once: true });
     document.addEventListener('pointerdown', (e) => {
       if (openMenu && !e.target.closest('.menu')) {
@@ -8147,6 +8282,7 @@
           : which === 'tabs' ? rowOf('#hideTabs') // tabs:
           : which === 'capture' ? rowOf('#captureKey') // shot:
           : which === 'startup' ? rowOf('[data-setting="launchAtLogin"]') // startup:
+          : which === 'about' ? $('setAbout') // update:
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;

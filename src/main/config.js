@@ -29,6 +29,9 @@ const DEFAULT_THEME = 'formal';
 const THEME_ACCENTS = ['azure', 'violet', 'teal', 'rose'];
 const DEFAULT_THEME_ACCENT = 'azure';
 
+// clipboard: when unpinned clipboard history items are cleared on their own.
+const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
+
 // renew: the reminder days validator lives next to the engine that reads them.
 const { isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT } = require('./limit-renew');
 
@@ -55,6 +58,9 @@ function defaultConfig() {
     focusMode: false,
     // timer: turn focus mode on while the focus timer runs (and off again when it ends or is reset)
     timerFocus: false,
+    // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
+    clipboardPaused: false,
+    clipboardAutoClear: 'never',
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
@@ -111,6 +117,10 @@ function isThemeAccent(value) {
   return THEME_ACCENTS.includes(value);
 }
 
+function isClipboardAutoClear(value) {
+  return CLIPBOARD_AUTO_CLEAR.includes(value);
+}
+
 function isLumoSleepAt(value) {
   return Number.isInteger(value) && value >= 50 && value <= 100;
 }
@@ -125,7 +135,8 @@ const CHOICES = {
   // renew: stored descending ([2, 1]); `normalize` fixes the order of a valid value.
   limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
   theme: { valid: isTheme, fallback: DEFAULT_THEME },
-  themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT }
+  themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
+  clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' } // clipboard:
 };
 
 // Config keys that hold secrets. They never reach the renderer.
@@ -294,5 +305,6 @@ module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
   isTheme, isThemeAccent, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
-  DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT
+  DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,
+  CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear
 };

@@ -51,7 +51,7 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
@@ -66,6 +66,12 @@
   const ALARM_MAX = 3;
   const TIMER_MAX_MIN = 12 * 60 + 59; // 12:59, the store's MAX_MS
   const TIMER_WHEEL_PX = 40; // wheel pixels per step on the picker columns
+  // clipboard: the history tab (normalizeState runs before the clipboard section, so these live up here)
+  const CLIP_KINDS = ['text', 'image'];
+  const CLIP_MAX_ITEMS = 200;
+  const CLIP_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
+  const CLIP_COPIED_MS = 1800; // the "Copied" line under the list
+  const CLIP_CONFIRM_MS = 4000; // Clear all waits this long for its second click
   // Top strip title per view: two words, the second one in the tab colour.
   const HEAD_NAMES = {
     home: ['head.homeA', 'head.homeB'],
@@ -74,6 +80,7 @@
     claude: ['head.claudeA', 'head.claudeB'],
     usage: ['head.usageA', 'head.usageB'],
     focus: ['head.focusA', 'head.focusB'], // timer:
+    clipboard: ['head.clipboardA', 'head.clipboardB'], // clipboard:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
   };
@@ -165,6 +172,22 @@
     timerPresets: $('timerPresets'),
     timerEnd: $('timerEnd'),
     tabFocus: $('tabFocus'),
+    // clipboard
+    viewClipboard: $('viewClipboard'),
+    clipSearch: $('clipSearch'),
+    clipSearchInput: $('clipSearchInput'),
+    clipPaused: $('clipPaused'),
+    clipList: $('clipList'),
+    clipEmpty: $('clipEmpty'),
+    clipEmptyTitle: $('clipEmptyTitle'),
+    clipEmptyHint: $('clipEmptyHint'),
+    clipEmptyPrivacy: $('clipEmptyPrivacy'),
+    clipStatus: $('clipStatus'),
+    chipClipPause: $('chipClipPause'),
+    chipClipPauseText: $('chipClipPauseText'),
+    btnClipClear: $('btnClipClear'),
+    clipAutoSeg: $('clipAutoSeg'),
+    tabClipboard: $('tabClipboard'),
     drawerTitle: $('drawerTitle'),
     drawerList: $('drawerList'),
     drawerCount: $('drawerCount'),
@@ -308,6 +331,7 @@
     claude: dom.viewMain,
     usage: dom.viewUsage,
     focus: dom.viewFocus, // timer:
+    clipboard: dom.viewClipboard, // clipboard:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
   };
@@ -515,8 +539,10 @@
       // renew
       limitRenewDays: [2, 1], limitRenewHourAlert: false,
       launchSummary: true, // launch:
-      timerFocus: false // timer:
+      timerFocus: false, // timer:
+      clipboardPaused: false, clipboardAutoClear: 'never' // clipboard:
     }, src.settings || {});
+    if (!CLIP_AUTO_CLEAR.includes(settings.clipboardAutoClear)) settings.clipboardAutoClear = 'never';
     if (!validThresholds(settings.limitThresholds)) settings.limitThresholds = [60, 80, 90];
     if (!validRenewDays(settings.limitRenewDays)) settings.limitRenewDays = [2, 1];
     if (!Number.isInteger(settings.lumoSleepAt) || settings.lumoSleepAt < 50 || settings.lumoSleepAt > 100) settings.lumoSleepAt = 90;
@@ -541,8 +567,28 @@
       spotify: normSpotify(src.spotify),
       drawer: normDrawer(src.drawer),
       limits: normLimits(src.limits, settings),
-      timer: normTimer(src.timer) // timer:
+      timer: normTimer(src.timer), // timer:
+      clipboard: normClipboard(src.clipboard) // clipboard:
     };
+  }
+
+  // clipboard: the history rows (§1.2) with every field checked; no text or image bytes ever arrive here.
+  function normClipboard(x) {
+    const c = isObj(x) ? x : {};
+    const items = arr(c.items)
+      .filter((it) => isObj(it) && typeof it.id === 'string' && /^[0-9a-f]{6,32}$/.test(it.id) && CLIP_KINDS.includes(it.kind))
+      .slice(0, CLIP_MAX_ITEMS)
+      .map((it) => ({
+        id: it.id,
+        kind: it.kind,
+        preview: str(it.preview).slice(0, 400),
+        size: Number.isFinite(it.size) && it.size >= 0 ? it.size : 0,
+        pinned: it.pinned === true,
+        createdAt: Number.isFinite(it.createdAt) ? it.createdAt : 0,
+        hasThumb: it.hasThumb === true,
+        source: it.source === 'screenshot' ? 'screenshot' : 'clipboard'
+      }));
+    return { available: c.available === true, paused: c.paused === true, items };
   }
 
   // timer: the store's state (§1.2) with every field checked; a running entry without an end is idle.
@@ -1129,6 +1175,7 @@
     dom.searchInput.placeholder = t('music.searchPlaceholder');
     dom.cityInput.placeholder = t('settings.cityPlaceholder');
     dom.spIdInput.placeholder = t('settings.spotifyClientIdPlaceholder');
+    dom.clipSearchInput.placeholder = t('clip.search'); // clipboard:
   }
 
   async function loadDictionaries() {
@@ -2073,6 +2120,275 @@
     document.addEventListener('keydown', silence);
   }
 
+  // ---------- clipboard: the clipboard history tab ----------
+
+  const clipThumbCache = new Map(); // item id -> validated data URL, or null while asked / when there is none
+  let clipSig = '';
+  let clipQuery = '';
+  let clipMessage = null; // { key, warn } for the status line under the list
+  let clipMessageTimer = null;
+  let clipConfirmUntil = 0;
+  let clipConfirmTimer = null;
+
+  const CLIP_ICON_TEXT = ['M3.5 4.5h9M3.5 7.5h9M3.5 10.5h5.5'];
+  const CLIP_ICON_IMAGE = ['M3 3.6h10v8.8H3z', 'M3 10.4l3-3 2.4 2.4 1.9-1.8 2.7 2.6', 'M10.4 5.8h.01'];
+  const CLIP_ICON_CAMERA = ['M2.6 5.4h2.2l1-1.5h4.4l1 1.5h2.2v6.8H2.6z', 'M8 6.6a1.9 1.9 0 1 1 0 3.8a1.9 1.9 0 1 1 0-3.8z'];
+  const CLIP_ICON_PIN = ['M6 2.8h4M6.8 2.8v3.6L5 8.6h6L9.2 6.4V2.8M8 8.6v4.6'];
+
+  // Paused follows the stored setting (the store reports it too).
+  function clipPaused() {
+    return state.settings.clipboardPaused === true || state.clipboard.paused === true;
+  }
+
+  function clipVisible() {
+    return expanded && panelView === 'clipboard';
+  }
+
+  // The row's first line: the text preview, or "Image · 1280×720" / "Screenshot · 1920×1080".
+  function clipLine(item) {
+    if (item.kind === 'text') return item.preview;
+    const label = t(item.source === 'screenshot' ? 'clip.screenshot' : 'clip.image');
+    return item.preview ? label + ' · ' + item.preview : label;
+  }
+
+  function clipMatches(item, q) {
+    return !q || item.preview.toLocaleLowerCase(intlLocale()).includes(q);
+  }
+
+  function renderClipboard() {
+    const c = state.clipboard;
+    const paused = clipPaused();
+    // Header chips: Pause / Resume and the two-click Clear all.
+    dom.chipClipPause.setAttribute('aria-pressed', String(paused));
+    dom.chipClipPause.classList.toggle('is-paused', paused);
+    const pauseLabel = t(paused ? 'clip.resume' : 'clip.pause');
+    setText(dom.chipClipPauseText, pauseLabel);
+    dom.chipClipPause.title = pauseLabel;
+    // While it waits for the second click the trash chip turns red and the question is written on the
+    // status line under the list (the header has no room for it in Compact).
+    const confirming = clipConfirmUntil > Date.now();
+    const clearLabel = t(confirming ? 'clip.clearConfirm' : 'clip.clearAll');
+    dom.btnClipClear.classList.toggle('is-confirm', confirming);
+    dom.btnClipClear.setAttribute('aria-label', clearLabel);
+    dom.btnClipClear.title = clearLabel;
+    dom.btnClipClear.disabled = !confirming && !c.items.some((it) => !it.pinned);
+
+    dom.clipPaused.hidden = !paused;
+    const q = clipQuery.trim().toLocaleLowerCase(intlLocale());
+    const items = c.items.filter((it) => clipMatches(it, q));
+    // No search box over an empty history (nothing to search yet).
+    dom.clipSearch.hidden = c.items.length === 0 && !clipQuery;
+    dom.clipEmpty.hidden = items.length > 0;
+    const noMatch = items.length === 0 && c.items.length > 0;
+    setText(dom.clipEmptyTitle, noMatch ? t('clip.noResults', { q: oneLine(clipQuery, 40) }) : t('clip.empty'));
+    dom.clipEmptyHint.hidden = noMatch;
+    dom.clipEmptyPrivacy.hidden = noMatch;
+    const status = confirming ? { key: 'clip.clearConfirm', danger: true } : clipMessage;
+    dom.clipStatus.hidden = !status;
+    setText(dom.clipStatus, status ? t(status.key) : '');
+    dom.clipStatus.classList.toggle('is-warn', Boolean(status && status.warn));
+    dom.clipStatus.classList.toggle('is-danger', Boolean(status && status.danger));
+
+    const sig = lang + '|' + (paused ? 1 : 0) + '|' + q + '|' +
+      items.map((it) => [it.id, it.pinned ? 1 : 0, it.createdAt, it.preview, it.size, clipThumbCache.get(it.id) ? 1 : 0].join(':')).join('/');
+    if (sig === clipSig) {
+      for (const el of dom.clipList.querySelectorAll('.citem__time[data-ts]')) setText(el, relTime(Number(el.dataset.ts)));
+    } else {
+      clipSig = sig;
+      const saved = captureListFocus(dom.clipList);
+      clear(dom.clipList);
+      for (const item of items) dom.clipList.append(buildClipItem(item));
+      restoreListFocus(dom.clipList, saved);
+    }
+    requestClipThumbs(c.items);
+  }
+
+  function buildClipItem(item) {
+    const li = make('li', 'nitem citem');
+    li.dataset.id = item.id;
+    li.dataset.kind = item.kind;
+    li.classList.toggle('is-pinned', item.pinned);
+    const hit = make('button', 'nitem__hit citem__hit');
+    hit.type = 'button';
+    hit.dataset.role = 'hit';
+    hit.title = t('clip.copy');
+    const iconBox = make('span', 'citem__icon');
+    if (item.kind === 'image') {
+      const url = clipThumbCache.get(item.id);
+      if (url) {
+        const img = make('img', 'citem__thumb');
+        img.alt = '';
+        img.draggable = false;
+        img.src = url;
+        iconBox.append(img);
+      } else {
+        iconBox.append(svgIcon(CLIP_ICON_IMAGE));
+      }
+      if (item.source === 'screenshot') {
+        const flag = make('span', 'citem__flag');
+        flag.title = t('clip.screenshot');
+        flag.append(svgIcon(CLIP_ICON_CAMERA));
+        iconBox.append(flag);
+      }
+    } else {
+      iconBox.append(svgIcon(CLIP_ICON_TEXT));
+    }
+    const main = make('span', 'citem__main');
+    const line = clipLine(item);
+    main.append(make('span', 'citem__preview', line));
+    const meta = make('span', 'citem__meta');
+    if (item.pinned) {
+      meta.append(svgIcon(CLIP_ICON_PIN, 'citem__pin'), make('span', 'citem__pinned', t('clip.pinned')), document.createTextNode(' · '));
+    }
+    const time = make('span', 'citem__time', relTime(item.createdAt));
+    time.dataset.ts = String(item.createdAt);
+    meta.append(time);
+    const size = fileSize(item.size);
+    if (size) meta.append(document.createTextNode(' · ' + size));
+    main.append(meta);
+    hit.append(iconBox, main);
+    hit.setAttribute('aria-label', t('clip.copy') + ': ' + oneLine(line, 80));
+    hit.addEventListener('click', () => copyClip(item.id));
+
+    const tools = make('span', 'nitem__tools citem__tools');
+    const pin = make('button', 'icon-btn icon-btn--xs citem__pinbtn');
+    pin.type = 'button';
+    pin.dataset.role = 'pin';
+    pin.setAttribute('aria-pressed', String(item.pinned));
+    const pinLabel = t(item.pinned ? 'clip.unpin' : 'clip.pin');
+    pin.setAttribute('aria-label', pinLabel);
+    pin.title = pinLabel;
+    pin.append(svgIcon(CLIP_ICON_PIN));
+    pin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pinClip(item.id, !item.pinned);
+    });
+    const del = make('button', 'icon-btn icon-btn--xs');
+    del.type = 'button';
+    del.dataset.role = 'dismiss';
+    del.setAttribute('aria-label', t('clip.delete'));
+    del.title = t('clip.delete');
+    del.append(svgIcon(['M4.5 4.5l7 7M11.5 4.5l-7 7']));
+    del.addEventListener('click', (e) => {
+      e.stopPropagation();
+      removeClip(item.id);
+    });
+    tools.append(pin, del);
+    li.append(hit, tools);
+    return li;
+  }
+
+  // Thumbnails are not in the state: each image row asks main once (cached like the drawer icons).
+  function requestClipThumbs(items) {
+    const ids = new Set(items.map((it) => it.id));
+    for (const id of clipThumbCache.keys()) if (!ids.has(id)) clipThumbCache.delete(id);
+    for (const item of items) {
+      if (item.kind !== 'image' || !item.hasThumb || clipThumbCache.has(item.id)) continue;
+      clipThumbCache.set(item.id, null);
+      call('clipboardThumb', item.id)
+        .then((r) => {
+          if (!r || !validImage(r.thumb) || !clipThumbCache.has(item.id)) return;
+          clipThumbCache.set(item.id, r.thumb);
+          if (clipVisible()) renderClipboard();
+        })
+        .catch(() => {});
+    }
+  }
+
+  function flashClip(key, warn) {
+    clearTimeout(clipMessageTimer);
+    clipMessage = { key, warn: Boolean(warn) };
+    clipMessageTimer = setTimeout(() => {
+      clipMessage = null;
+      if (clipVisible()) renderClipboard();
+    }, CLIP_COPIED_MS);
+    if (clipVisible()) renderClipboard();
+  }
+
+  // Copy-back: main writes the full text / image to the system clipboard (the page never sees it).
+  function copyClip(id) {
+    flashClip('clip.copied');
+    call('clipboardCopy', id)
+      .then((r) => {
+        if (!r || r.error) flashClip('clip.copyFailed', true);
+      })
+      .catch(() => flashClip('clip.copyFailed', true));
+  }
+
+  function pinClip(id, on) {
+    const item = state.clipboard.items.find((it) => it.id === id);
+    if (item) item.pinned = on;
+    // Pinned rows float to the top at once; main's next state confirms the order.
+    state.clipboard.items = state.clipboard.items.filter((it) => it.pinned).concat(state.clipboard.items.filter((it) => !it.pinned));
+    renderClipboard();
+    call('clipboardPin', id, on).catch(() => {});
+  }
+
+  function removeClip(id) {
+    state.clipboard.items = state.clipboard.items.filter((it) => it.id !== id);
+    renderClipboard();
+    if (!dom.clipList.contains(document.activeElement)) {
+      const first = dom.clipList.querySelector('[data-role="hit"]');
+      if (first) first.focus({ preventScroll: true });
+      else dom.panel.focus({ preventScroll: true });
+    }
+    call('clipboardRemove', id).catch(() => {});
+  }
+
+  // Clear all: the first click only asks (4 s), the second clears every unpinned item.
+  function onClipClear() {
+    clearTimeout(clipConfirmTimer);
+    if (clipConfirmUntil > Date.now()) {
+      clipConfirmUntil = 0;
+      state.clipboard.items = state.clipboard.items.filter((it) => it.pinned);
+      renderClipboard();
+      call('clipboardClear').catch(() => {});
+      return;
+    }
+    clipConfirmUntil = Date.now() + CLIP_CONFIRM_MS;
+    clipConfirmTimer = setTimeout(() => {
+      clipConfirmUntil = 0;
+      if (clipVisible()) renderClipboard();
+    }, CLIP_CONFIRM_MS);
+    renderClipboard();
+  }
+
+  // Smoke: forget the search, the pending Clear all question and the status line.
+  function clipReset() {
+    clipQuery = '';
+    dom.clipSearchInput.value = '';
+    clipConfirmUntil = 0;
+    clearTimeout(clipConfirmTimer);
+    clipMessage = null;
+    clearTimeout(clipMessageTimer);
+    clipSig = '';
+  }
+
+  function bindClipboardEvents() {
+    dom.chipClipPause.addEventListener('click', () => changeSetting({ clipboardPaused: !clipPaused() }));
+    dom.btnClipClear.addEventListener('click', onClipClear);
+    dom.clipSearch.addEventListener('submit', (e) => e.preventDefault());
+    dom.clipSearchInput.addEventListener('input', () => {
+      clipQuery = dom.clipSearchInput.value;
+      renderClipboard(); // the input keeps focus: only the list is rebuilt
+    });
+    dom.clipAutoSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-clip-auto]');
+      if (b) changeSetting({ clipboardAutoClear: b.dataset.clipAuto });
+    });
+    // Roving tabindex + arrow keys, like the size choice.
+    dom.clipAutoSeg.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const buttons = [...dom.clipAutoSeg.querySelectorAll('button[data-clip-auto]')];
+      const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+      const next = buttons[(current + step + buttons.length) % buttons.length];
+      changeSetting({ clipboardAutoClear: next.dataset.clipAuto });
+      next.focus();
+    });
+  }
+
   // ---------- limits: pill ----------
 
   // The clock limits are judged by (smoke scenes pin it, like the pill clock).
@@ -2642,6 +2958,7 @@
     else if (panelView === 'claude') renderClaude();
     else if (panelView === 'usage') renderUsage();
     else if (panelView === 'focus') renderTimerTab(); // timer:
+    else if (panelView === 'clipboard') renderClipboard(); // clipboard:
     else if (panelView === 'drawer') renderDrawer();
   }
 
@@ -4567,6 +4884,13 @@
     }
     renderPillDateChoices();
     renderSwitches();
+    // clipboard: the auto-clear choice
+    const clipAuto = state.settings.clipboardAutoClear;
+    for (const b of dom.clipAutoSeg.querySelectorAll('button[data-clip-auto]')) {
+      const checked = b.dataset.clipAuto === clipAuto;
+      b.setAttribute('aria-checked', String(checked));
+      b.tabIndex = checked ? 0 : -1;
+    }
 
     const c = state.connection;
     dom.connStatus.classList.remove('is-ok', 'is-warn', 'is-off');
@@ -5271,6 +5595,7 @@
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
     bindTimerEvents(); // timer:
+    bindClipboardEvents(); // clipboard:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.
     dom.setNav.addEventListener('click', (e) => {
@@ -5993,6 +6318,7 @@
     searchOpen = false;
     closeSrcMenu();
     dom.searchInput.value = '';
+    clipReset(); // clipboard:
   }
 
   function forceView(view) {
@@ -6150,6 +6476,26 @@
         celebrating: dom.island.classList.contains('is-celebrating'),
         attr: dom.island.dataset.timer || null
       }),
+      // clipboard: what the history tab shows, for smoke checks; clipSearch types into the search box.
+      getClipboard: () => ({
+        rows: dom.clipList.children.length,
+        thumbs: dom.clipList.querySelectorAll('img.citem__thumb[src]').length,
+        paused: clipPaused(),
+        pausedNote: !dom.clipPaused.hidden,
+        emptyShown: !dom.clipEmpty.hidden,
+        empty: dom.clipEmptyTitle.textContent,
+        confirm: dom.btnClipClear.classList.contains('is-confirm'),
+        status: dom.clipStatus.hidden ? '' : dom.clipStatus.textContent
+      }),
+      clipReset() {
+        clipReset();
+        render();
+      },
+      clipSearch(q) {
+        dom.clipSearchInput.value = str(q);
+        dom.clipSearchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        return dom.clipList.children.length;
+      },
       // Music tab search with canned results (no network): musicSearch(query, results[, source]).
       musicSearch(query, list, source) {
         searchSource = source === 'spotify' ? 'spotify' : 'ytm';
@@ -6193,6 +6539,7 @@
           : which === 'limits' ? $('setLimits')
           : which === 'renew' ? rowOf('#renewDaysSeg')
           : which === 'claudeLimits' ? rowOf('#btnSl')
+          : which === 'clipboard' ? $('setClipboard')
             : $(which === 'music' ? 'setMusic' : which === 'notifications' ? 'setNotifications' : 'setWeather');
         if (!target) return false;
         const box = dom.viewSettings;

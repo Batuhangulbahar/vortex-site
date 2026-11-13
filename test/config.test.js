@@ -111,6 +111,25 @@ test('timer: timerFocus defaults to false, also for an older file', () => {
   assert.equal(createConfig(dir).get().timerFocus, false);
 });
 
+test('clipboard: clipboardPaused and clipboardAutoClear defaults, and a bad auto-clear value is rewritten', () => {
+  assert.equal(defaultConfig().clipboardPaused, false);
+  assert.equal(defaultConfig().clipboardAutoClear, 'never');
+  const fresh = createConfig(tempDir()).get();
+  assert.equal(fresh.clipboardPaused, false);
+  assert.equal(fresh.clipboardAutoClear, 'never');
+  const dir = tempDir();
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ token: 'e'.repeat(48), clipboardAutoClear: 'weekly', clipboardPaused: true }));
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().clipboardAutoClear, 'never');
+  assert.equal(cfg.get().clipboardPaused, true);
+  const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
+  assert.equal(onDisk.clipboardAutoClear, 'never', 'the bad value is rewritten on disk');
+  const { isClipboardAutoClear, CLIPBOARD_AUTO_CLEAR } = require('../src/main/config');
+  for (const v of ['never', '1h', '24h', 'exit']) assert.ok(isClipboardAutoClear(v), v);
+  for (const v of ['', 'weekly', null, 1]) assert.ok(!isClipboardAutoClear(v), String(v));
+  assert.deepEqual(CLIPBOARD_AUTO_CLEAR, ['never', '1h', '24h', 'exit']);
+});
+
 test('v0.1 files gain the v0.2 defaults on load', () => {
   const dir = tempDir();
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ sound: false, token: 'e'.repeat(48) }));

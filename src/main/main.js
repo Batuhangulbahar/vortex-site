@@ -8,11 +8,13 @@ const path = require('node:path');
 const http = require('node:http');
 const electron = require('electron');
 
-const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage } = electron;
+const { app, ipcMain, Notification, globalShortcut, screen, shell, net, safeStorage, nativeImage, clipboard, desktopCapturer } = electron;
 // theme: the default theme (Classic, formal); smoke scenes return to it after a Vivid or Calm capture.
 const { DEFAULT_THEME } = require('./config');
 // timer: the focus timer's store (Electron-free); MAX_MS bounds the start duration.
 const { createTimer, MAX_MS } = require('./timer');
+// clipboard: the history store and poller (Electron-free); main supplies the clipboard reads.
+const { createClipboardHistory, createClipboardPoller, htmlToText, sha1, SENSITIVE_FORMATS, THUMB_MAX_CHARS } = require('./clipboard');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -124,6 +126,8 @@ const ctx = {
   midnightTimer: null,
   settingsQueue: Promise.resolve(), // settings.json edits (hooks + status line) run one at a time
   timer: null, // timer: the focus timer store (userData/timer.json; in memory only in smoke)
+  clipboardHistory: null, // clipboard: the history store (userData/clipboard.json; in memory only in smoke)
+  clipboardPoller: null, // clipboard: reads the system clipboard every ~700 ms (never in smoke)
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -304,6 +308,7 @@ function buildState() {
     drawer: drawerState(),
     limits: limitsState(),
     timer: ctx.fake && ctx.fake.timer ? ctx.fake.timer : (ctx.timer ? ctx.timer.getState() : null), // timer:
+    clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -941,6 +946,9 @@ function watchPower() {
   const pm = electron.powerMonitor;
   const power = { locked: false, suspended: false };
   const applyPause = () => {
+    // clipboard: no clipboard reads while the screen is locked or the PC sleeps.
+    const poller = ctx.clipboardPoller;
+    if (poller && !SMOKE) safeCall(() => (power.locked || power.suspended ? poller.stop() : poller.start()), null);
     const svc = ctx.pcNotify;
     if (!svc) return;
     const name = power.locked || power.suspended ? 'pause' : 'resume';
@@ -1735,7 +1743,10 @@ const SETTABLE = {
   theme: (v) => require('./config').isTheme(v),
   themeAccent: (v) => require('./config').isThemeAccent(v),
   // timer: focus mode follows the focus timer
-  timerFocus: isBool
+  timerFocus: isBool,
+  // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
+  clipboardPaused: isBool,
+  clipboardAutoClear: (v) => require('./config').isClipboardAutoClear(v)
 };
 
 function validCity(v) {
@@ -1890,6 +1901,7 @@ function registerIpc() {
   handleIsland('vortex:statusline-disconnect', () => disconnectStatusline());
   handleIsland('vortex:usage-refresh', () => usageRefresh());
   registerIpcTimer();
+  registerIpcClipboard();
 }
 
 // ---------- timer: the focus timer ----------
@@ -1963,6 +1975,125 @@ function onTimerFinish({ durationMs, late, toast = true } = {}) {
   const cfg = ctx.config.get();
   if (!cfg.notifications || !Notification.isSupported()) return;
   showToast(t('notify.timerTitle'), t('notify.timerBody', { duration: durationText(durationMs) }));
+}
+
+// ---------- clipboard: the clipboard history ----------
+
+const CLIP_ID = /^[0-9a-f]{12}$/;
+const EMPTY_READ = Object.freeze({ text: null, image: null, sensitive: false });
+
+// clipboard: one look at the system clipboard for the poller. Nothing is logged; a copy flagged by a
+// password manager or a Windows credential field reads as sensitive and is never recorded. Images
+// get a cheap key (size + a 64 px bitmap); the full PNG and the thumbnail are encoded only on demand.
+function readClipboard() {
+  try {
+    const formats = clipboard.availableFormats(); // cheap; no read when nothing is there
+    if (!formats.length) return EMPTY_READ;
+    if (SENSITIVE_FORMATS.some((f) => formats.includes(f) || clipboard.has(f))) return { text: null, image: null, sensitive: true };
+    let text = clipboard.readText();
+    if (!text && formats.some((f) => f.startsWith('text/html'))) text = htmlToText(clipboard.readHTML());
+    if (text && text.trim()) return { text, image: null, sensitive: false };
+    if (!formats.some((f) => f.startsWith('image/'))) return EMPTY_READ;
+    const img = clipboard.readImage();
+    if (img.isEmpty()) return EMPTY_READ;
+    const { width, height } = img.getSize();
+    const key = sha1(`${width}x${height}`, img.resize({ width: 64 }).toBitmap());
+    return {
+      text: null,
+      sensitive: false,
+      image: {
+        key,
+        pixels: width * height,
+        bytes: width * height * 4,
+        png: () => img.toPNG(),
+        thumb: () => clipboardThumbOf(img)
+      }
+    };
+  } catch {
+    return EMPTY_READ; // another app holds the clipboard open
+  }
+}
+
+// clipboard: the 32 px tall JPEG data URL kept with an image item (null when it would be too big).
+function clipboardThumbOf(img) {
+  try {
+    const data = img.resize({ height: 32 }).toJPEG(70);
+    const url = 'data:image/jpeg;base64,' + data.toString('base64');
+    return url.length <= THUMB_MAX_CHARS ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function clipboardState() {
+  if (!ctx.clipboardHistory) return { available: false, paused: false, items: [] };
+  return safeCall(() => ctx.clipboardHistory.getState(), { available: false, paused: false, items: [] });
+}
+
+function startClipboard() {
+  try {
+    ctx.clipboardHistory = createClipboardHistory({
+      dir: SMOKE ? null : app.getPath('userData'),
+      getConfig: () => ctx.config.get(),
+      onChange: scheduleBroadcast
+    });
+    ctx.clipboardPoller = createClipboardPoller({
+      read: readClipboard,
+      history: ctx.clipboardHistory,
+      isPaused: () => ctx.config.get().clipboardPaused === true
+    });
+    // smoke shows fake rows instead and never reads the real clipboard
+    if (!SMOKE) ctx.clipboardPoller.start();
+    ctx.timers.push(setInterval(() => {
+      if (ctx.clipboardHistory) safeCall(() => ctx.clipboardHistory.autoClear(Date.now()), false);
+    }, LIMITS_TICK_MS));
+  } catch (err) {
+    console.warn('[vortex] clipboard history unavailable:', errMessage(err));
+  }
+}
+
+function registerIpcClipboard() {
+  const valid = (id) => typeof id === 'string' && CLIP_ID.test(id);
+  handleIsland('vortex:clipboard-copy', (id) => {
+    if (!valid(id) || !ctx.clipboardHistory) return INVALID;
+    const item = ctx.clipboardHistory.get(id);
+    if (!item) return INVALID;
+    if (item.kind === 'text') {
+      if (typeof item.text !== 'string') return INVALID;
+      ctx.clipboardHistory.markOwnWrite(item.hash);
+      clipboard.writeText(item.text);
+    } else {
+      if (!Buffer.isBuffer(item.png) || !item.png.length) return { error: 'missing' };
+      const image = nativeImage.createFromBuffer(item.png);
+      if (image.isEmpty()) return { error: 'missing' };
+      ctx.clipboardHistory.markOwnWrite(item.hash);
+      clipboard.writeImage(image);
+    }
+    return { ok: true };
+  });
+  handleIsland('vortex:clipboard-remove', (id) => {
+    if (!valid(id) || !ctx.clipboardHistory) return INVALID;
+    return afterChange({ ok: ctx.clipboardHistory.remove(id) });
+  });
+  handleIsland('vortex:clipboard-pin', (id, on) => {
+    if (!valid(id) || typeof on !== 'boolean' || !ctx.clipboardHistory) return INVALID;
+    return afterChange({ ok: ctx.clipboardHistory.pin(id, on) });
+  });
+  handleIsland('vortex:clipboard-clear', () => {
+    if (!ctx.clipboardHistory) return { error: 'unavailable' };
+    ctx.clipboardHistory.clear({ keepPinned: true });
+    return afterChange({ ok: true });
+  });
+  handleIsland('vortex:clipboard-thumb', (id) => {
+    if (!valid(id)) return INVALID;
+    // smoke: the fake rows get a small generated picture
+    if (ctx.fake && ctx.fake.clipboard) {
+      const known = Array.isArray(ctx.fake.clipboard.items) && ctx.fake.clipboard.items.some((x) => x && x.id === id);
+      return { thumb: known ? smokeClipThumb(id) : null };
+    }
+    if (!ctx.clipboardHistory) return { thumb: null };
+    return { thumb: ctx.clipboardHistory.thumb(id) };
+  });
 }
 
 // ---------- IPC v0.2 ----------
@@ -2350,6 +2481,8 @@ async function start() {
   startSummary();
   // timer: resumes a running countdown from userData/timer.json (smoke keeps it in memory only).
   ctx.timer = createTimer({ dir: SMOKE ? null : app.getPath('userData'), onChange: scheduleBroadcast, onFinish: onTimerFinish });
+  // clipboard: the history (userData/clipboard.json; memory only in smoke) and its poller.
+  startClipboard();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2404,6 +2537,11 @@ function shutdown() {
     if (ctx.history) ctx.history.flush();
     if (ctx.alertSaver) ctx.alertSaver.flush();
     if (ctx.timer) ctx.timer.flush(); // timer:
+    if (ctx.clipboardPoller) ctx.clipboardPoller.stop(); // clipboard: the 'exit' policy, then the file
+    if (ctx.clipboardHistory) {
+      ctx.clipboardHistory.onExit();
+      ctx.clipboardHistory.flush();
+    }
     if (ctx.summary) {
       ctx.summary.tick();
       ctx.summary.flush();
@@ -2910,6 +3048,20 @@ function smokeIcon([cr, cg, cb]) {
     const d = Math.hypot(x - 15.5, y - 15.5);
     const a = d <= 14 ? 255 : d <= 15 ? Math.round(255 * (15 - d)) : 0;
     return [cr, cg, cb, a];
+  });
+}
+
+// clipboard: a fake 32 px thumbnail for the smoke rows: a soft landscape (sky, hill) whose tint follows the id.
+function smokeClipThumb(id) {
+  const n = 32;
+  const warm = parseInt(String(id).slice(-2), 16) % 2 === 0;
+  return bitmapDataUrl(n, (x, y) => {
+    const hill = y > 20 - Math.round(4 * Math.sin((x / n) * Math.PI));
+    if (hill) return warm ? [86, 120, 92, 255] : [70, 96, 128, 255];
+    const t = y / n;
+    return warm
+      ? [Math.round(240 - 60 * t), Math.round(170 - 40 * t), Math.round(120 + 30 * t), 255]
+      : [Math.round(120 + 40 * t), Math.round(160 + 30 * t), Math.round(220 - 20 * t), 255];
   });
 }
 
@@ -3522,7 +3674,7 @@ const LIMITS_SCENE = {
 // Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
 // renewed card with a happy Lumo after a renewal signal.
 // tabs: the number of tabs in the dock (7 with the timer; 8 with the clipboard, 9 with notes).
-const EXPECTED_TABS = 7;
+const EXPECTED_TABS = 8;
 
 async function smokeLimitsUi(lang, written) {
   await resetPipeline();
@@ -4141,6 +4293,146 @@ async function smokeTimer(lang, written) {
   await setView('compact');
 }
 
+// clipboard: fake history rows in the scene language (one pinned text, a screenshot, two texts and a
+// copied image), newest first after the pinned one. Times are relative to the real clock (relTime).
+function smokeClipItems(lang) {
+  const tr = lang === 'tr';
+  const now = Date.now();
+  return [
+    { id: 'a1c0ffee0001', kind: 'text', preview: tr ? 'Toplantı odası: B-204, Perşembe 14:00 · Wi-Fi şifresi panoda değil, resepsiyonda' : 'Meeting room: B-204, Thursday 2 pm · the Wi-Fi password is at the front desk', size: 82, pinned: true, createdAt: now - 3 * 3600000, hasThumb: false, source: 'clipboard' },
+    { id: 'a1c0ffee0003', kind: 'image', preview: '1920×1080', size: 412 * 1024, pinned: false, createdAt: now - 2 * 60000, hasThumb: true, source: 'screenshot' },
+    { id: 'a1c0ffee0002', kind: 'text', preview: tr ? 'Teşekkürler! Son taslağı bu akşam gönderiyorum, yorumlarını yarın birlikte konuşalım.' : "Thanks! I'll send the final draft tonight and we can go through your notes tomorrow.", size: 96, pinned: false, createdAt: now - 9 * 60000, hasThumb: false, source: 'clipboard' },
+    { id: 'a1c0ffee0004', kind: 'text', preview: 'npx electron . --smoke=smoke-out', size: 32, pinned: false, createdAt: now - 26 * 60000, hasThumb: false, source: 'clipboard' },
+    { id: 'a1c0ffee0005', kind: 'image', preview: '1280×720', size: 188 * 1024, pinned: false, createdAt: now - 2 * 3600000, hasThumb: true, source: 'clipboard' }
+  ];
+}
+
+// clipboard: the history tab (both sizes), its empty state and Settings › Clipboard after a real click
+// on "After 24 hours"; not pictured: the Pause chip, search, the two-click Clear all and the real
+// in-memory store (a text added there reaches the state without any thumbnail bytes).
+async function smokeClipboard(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.clipboard = { available: true, paused: false, items: smokeClipItems(lang) };
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  const getClip = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getClipboard())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+  const click = (selector) => testHook(`(() => { const b = document.querySelector(${JSON.stringify(selector)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+
+  // 1. The tab with five rows; both image rows get their thumbnail through clipboardThumb.
+  await setView('expanded');
+  await smokeTab('clipboard');
+  sendStateNow();
+  await waitFor('clipboard thumbnails', async () => (await getClip()).thumbs === 2);
+  const layout = await testHook(`(() => {
+    const view = document.getElementById('viewClipboard').getBoundingClientRect();
+    const rows = [...document.querySelectorAll('#clipList .citem')];
+    const out = rows.filter((li) => { const r = li.getBoundingClientRect(); return r.width < 40 || r.left < view.left - 1 || r.right > view.right + 1; }).length;
+    const tools = rows.filter((li) => { const t = li.querySelector('.citem__tools').getBoundingClientRect(); const r = li.getBoundingClientRect(); return t.right > r.right + 1; }).length;
+    const chips = ['chipClipPause', 'btnClipClear'].map((id) => { const b = document.getElementById(id); return b && getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().width > 4; });
+    const search = document.getElementById('clipSearch').getBoundingClientRect();
+    return JSON.stringify({ rows: rows.length, out, tools, chips, searchW: Math.round(search.width), first: rows[0] && rows[0].classList.contains('is-pinned') });
+  })()`);
+  console.log(`[vortex-smoke] clipboard layout (${lang}): ${layout}`);
+  const lay = JSON.parse(layout);
+  if (lay.rows !== 5 || lay.out || lay.tools || !lay.chips.every(Boolean) || lay.searchW < 100 || !lay.first) {
+    throw new Error(`clipboard-tab: the layout does not fit: ${layout}`);
+  }
+  await captureSizes('clipboard-tab', lang, written);
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    await captureVivid('extra-clipboard-tab-vivid', lang, []);
+    await captureCalm('extra-clipboard-tab-calm', lang, []);
+    // The image rows (thumbnail, screenshot flag) at the end of the list.
+    await testHook(`(() => { const l = document.getElementById('clipList'); l.scrollTop = l.scrollHeight; return l.scrollTop; })()`);
+    await capture('extra-clipboard-images', lang, []);
+    setSettings({ islandSize: 'large' });
+    await testHook(`(() => { const l = document.getElementById('clipList'); l.scrollTop = l.scrollHeight; return l.scrollTop; })()`);
+    await capture('extra-clipboard-images-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+    await testHook(`(() => { document.getElementById('clipList').scrollTop = 0; return true; })()`);
+  }
+  // Clear all asks first: the trash chip turns red and the question sits on the status line.
+  await click('#btnClipClear');
+  const ask = await testHook(`(() => {
+    const b = document.getElementById('btnClipClear');
+    const s = document.getElementById('clipStatus');
+    const view = document.getElementById('viewClipboard').getBoundingClientRect();
+    const r = s.getBoundingClientRect();
+    return JSON.stringify({ confirm: b.classList.contains('is-confirm'), label: b.getAttribute('aria-label'), status: s.hidden ? '' : s.textContent, cut: s.scrollWidth > s.clientWidth + 1, out: r.bottom > view.bottom + 1 || r.height < 4 });
+  })()`);
+  const askLay = JSON.parse(ask);
+  const question = t('clip.clearConfirm');
+  if (!askLay.confirm || askLay.label !== question || askLay.status !== question || askLay.cut || askLay.out) throw new Error(`the Clear all question: ${ask}`);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-clipboard-confirm', lang, []);
+  if ((await getClip()).rows !== 5) throw new Error('the first Clear all click removed rows');
+  await smokeTestHook('clipReset'); // drops the question
+
+  // Search filters the previews (not pictured) and an empty result says so.
+  await smokeTestHook('clipSearch', 'npx');
+  if ((await getClip()).rows !== 1) throw new Error('clipboard search did not narrow the list to one row');
+  await smokeTestHook('clipSearch', 'zzzz-none');
+  const none = await getClip();
+  if (none.rows !== 0 || !none.empty.includes('zzzz-none')) throw new Error(`clipboard search without a match: ${JSON.stringify(none)}`);
+  await smokeTestHook('clipSearch', '');
+
+  // The Pause chip, for real: the setting flips, the note shows, then it is restored.
+  if (ctx.config.get().clipboardPaused !== false) throw new Error('clipboardPaused does not start false');
+  await click('#chipClipPause');
+  await waitFor('clipboard paused', () => ctx.config.get().clipboardPaused === true);
+  sendStateNow();
+  await waitFor('clipboard paused note', async () => (await getClip()).pausedNote === true);
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-clipboard-paused', lang, []);
+  await click('#chipClipPause');
+  await waitFor('clipboard resumed', () => ctx.config.get().clipboardPaused === false);
+
+  // 2. The empty state with its explanation.
+  ctx.fake.clipboard = { available: true, paused: false, items: [] };
+  sendStateNow();
+  await waitFor('clipboard empty', async () => { const c = await getClip(); return c.rows === 0 && c.emptyShown; });
+  await capture('clipboard-empty', lang, written);
+
+  // 3. Settings › Clipboard: a real click on "After 24 hours".
+  await setView('settings');
+  await smokeScrollSettings('clipboard');
+  await click('[data-clip-auto="24h"]');
+  await waitFor('clipboardAutoClear 24h', () => ctx.config.get().clipboardAutoClear === '24h');
+  sendStateNow();
+  await waitFor('24h checked', async () => (await testHook(`document.querySelector('[data-clip-auto="24h"]').getAttribute('aria-checked')`)) === 'true');
+  // The group list entry, as a user would: it scrolls there and keeps Clipboard lit (the short group
+  // never reaches the middle of the view on its own).
+  await click('.snav__item[data-group="clipboard"]');
+  await delay(400);
+  const lit = await testHook(`(() => { const b = document.querySelector('.snav__item[aria-current="true"]'); return b ? b.dataset.group : null; })()`);
+  if (lit !== 'clipboard') throw new Error(`Settings › Clipboard is not the lit group: ${lit}`);
+  await capture('clipboard-settings', lang, written);
+  setSettings({ clipboardAutoClear: 'never' });
+
+  // The real in-memory store: a text reaches the state, without any image data in it.
+  delete ctx.fake.clipboard;
+  if (!ctx.clipboardHistory) throw new Error('the clipboard history store did not start');
+  ctx.clipboardHistory.addText('smoke-x');
+  const real = buildState().clipboard;
+  if (!real.items.length || real.items[0].preview !== 'smoke-x') throw new Error(`the store's text is not first in the state: ${JSON.stringify(real.items[0])}`);
+  if (JSON.stringify(real).includes('data:image')) throw new Error('the clipboard state carries image data');
+  // Clear all needs two clicks (the first one only asks).
+  await setView('expanded');
+  await smokeTab('clipboard');
+  sendStateNow();
+  await waitFor('the store row', async () => (await getClip()).rows === 1);
+  await click('#btnClipClear');
+  const asked = await getClip();
+  if (!asked.confirm || ctx.clipboardHistory.list().length !== 1) throw new Error(`the first Clear all click did more than ask: ${JSON.stringify(asked)}`);
+  await click('#btnClipClear');
+  await waitFor('clipboard cleared', () => ctx.clipboardHistory.list().length === 0);
+  console.log(`[vortex-smoke] clipboard (${lang}): tab, empty and settings shown; thumbnails, search, Pause, Clear all and the store ok`);
+  delete ctx.fake.clipboard;
+  await setView('compact');
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -4165,6 +4457,7 @@ async function runSmoke() {
     await smokePace(lang, written);
     await smokeStrip(lang, written);
     await smokeTimer(lang, written);
+    await smokeClipboard(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -4175,8 +4468,9 @@ async function runSmoke() {
   // the 5 non-default theme scenes (the Vivid pill, Home, Limits and Settings, and the Rose accent) and
   // the 4 strip scenes (the blue line after a PC notification, the dashed red line in focus mode,
   // green and red in Vivid) and the 5 timer scenes (the idle tab, also in Large, the countdown on
-  // the pill, after a working agent's line, and the "Time's up" card).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5) * SMOKE_LANGS.length;
+  // the pill, after a working agent's line, and the "Time's up" card) and the 4 clipboard scenes
+  // (the history tab, also in Large, its empty state and Settings › Clipboard).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

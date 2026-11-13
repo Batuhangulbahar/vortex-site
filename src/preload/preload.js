@@ -92,6 +92,13 @@ contextBridge.exposeInMainWorld('vortex', {
   timerReset: () => ipcRenderer.invoke('vortex:timer-reset'),
   timerAck: () => ipcRenderer.invoke('vortex:timer-ack'),
 
+  // clipboard: the history (ids only; the full text and image bytes stay in main)
+  clipboardCopy: (id) => ipcRenderer.invoke('vortex:clipboard-copy', str(id)),
+  clipboardRemove: (id) => ipcRenderer.invoke('vortex:clipboard-remove', str(id)),
+  clipboardPin: (id, on) => ipcRenderer.invoke('vortex:clipboard-pin', str(id), on === true),
+  clipboardClear: () => ipcRenderer.invoke('vortex:clipboard-clear'),
+  clipboardThumb: (id) => ipcRenderer.invoke('vortex:clipboard-thumb', str(id)),
+
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
   codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),

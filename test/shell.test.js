@@ -129,6 +129,7 @@ const DRAWER_BRIDGE = ['drawerAdd', 'drawerRemove', 'drawerClear', 'drawerOpen',
 const CODEX_BRIDGE = ['codexConnect', 'codexDisconnect'];
 const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefresh'];
 const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', 'timerAck'];
+const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'clipboardClear', 'clipboardThumb'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -170,7 +171,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -276,7 +277,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 37);
+  assert.equal(new Set(invokes).size, 42);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -360,7 +361,7 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
     }
   }
   const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer']);
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer']);
   assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
@@ -455,7 +456,7 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
     }
   }
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
-  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'drawer'\]/);
+  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'drawer'\]/);
   assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
   assert.match(js, /sig\.late === true/, 'the late end path');
   assert.match(js, /if \(timerActive\(\)\) return 'idle';/, 'the running timer outranks the music');
@@ -472,4 +473,51 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
   assert.match(body, /opts\.fromTimer === true/);
   assert.match(main, /const \{ createTimer, MAX_MS \} = require\('\.\/timer'\)/);
   assert.match(main, /timerFocus: isBool/);
+});
+
+// clipboard: the history tab, its header chips, Settings › Clipboard and the main wiring
+test('clipboard: the tab markup, the dock order, the header chips and the main wiring are in place', () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['viewClipboard', 'clipSearch', 'clipSearchInput', 'clipPaused', 'clipList', 'clipEmpty', 'clipStatus',
+    'chipClipPause', 'btnClipClear', 'tabClipboard', 'setClipboard', 'clipAutoSeg', 'clipAutoLabel']) {
+    assert.ok(html.includes(`id="${id}"`), `#${id} exists`);
+  }
+  assert.match(html, /<button id="tabClipboard"[^>]*data-tab="clipboard"[^>]*aria-controls="viewClipboard"/);
+  assert.match(html, /id="viewClipboard" class="view view--clipboard" role="tabpanel" aria-labelledby="tabClipboard"/);
+  assert.match(html, /id="chipClipPause"[^>]*data-for="clipboard"/);
+  assert.match(html, /id="btnClipClear"[^>]*data-for="clipboard"/);
+  assert.match(html, /class="snav__item" data-group="clipboard"/);
+  assert.match(html, /<section class="sgroup" data-group="clipboard">/);
+  for (const v of ['never', '1h', '24h', 'exit']) assert.match(html, new RegExp(`role="radio" data-clip-auto="${v}"`));
+  assert.ok(html.indexOf('id="tabFocus"') < html.indexOf('id="tabClipboard"') && html.indexOf('id="tabClipboard"') < html.indexOf('id="tabDrawer"'), 'Clipboard sits between Timer and Drawer');
+  assert.ok(html.indexOf('data-group="notifications"') < html.indexOf('data-group="clipboard"') && html.indexOf('data-group="clipboard"') < html.indexOf('data-group="music"'), 'Settings › Clipboard sits after PC notifications');
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['tab.clipboard', 'head.clipboardA', 'head.clipboardB', 'settings.clipboard', 'settings.clipAuto', 'settings.clipAutoHint',
+      'settings.clipAutoNever', 'settings.clipAuto1h', 'settings.clipAuto24h', 'settings.clipAutoExit', 'clip.search', 'clip.pause', 'clip.resume',
+      'clip.pausedNote', 'clip.clearAll', 'clip.clearConfirm', 'clip.copy', 'clip.copied', 'clip.copyFailed', 'clip.pin', 'clip.unpin',
+      'clip.pinned', 'clip.delete', 'clip.image', 'clip.screenshot', 'clip.empty', 'clip.emptyHint', 'clip.emptyPrivacy', 'clip.noResults']) {
+      assert.equal(typeof dict[key], 'string', `${lang}.json missing ${key}`);
+      assert.ok(dict[key].trim(), `${lang}.json empty ${key}`);
+    }
+  }
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.match(js, /clipboard: \['head\.clipboardA', 'head\.clipboardB'\]/);
+  assert.match(js, /clipboard: dom\.viewClipboard/);
+  assert.match(js, /else if \(panelView === 'clipboard'\) renderClipboard\(\);/);
+  assert.match(js, /which === 'clipboard' \? \$\('setClipboard'\)/);
+  assert.match(js, /call\('clipboardThumb', item\.id\)/, 'thumbnails are fetched on demand');
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  assert.match(css, /\.island\[data-tab="clipboard"\] \.hd__end \[data-for~="clipboard"\]/, 'the data-for rule shows the clipboard chips');
+  const title = css.indexOf('/* ===== Clipboard ===== */');
+  assert.ok(title > css.indexOf('/* ===== Focus timer ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Clipboard section sits after the timer, before the themes');
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  const destructures = main.match(/^const \{[^}]*\bclipboard\b[^}]*\} = electron;$/gm) || [];
+  assert.equal(destructures.length, 1, 'main.js destructures clipboard from electron exactly once');
+  assert.match(destructures[0], /\bnativeImage, clipboard, desktopCapturer\b/);
+  assert.match(main, /SENSITIVE_FORMATS\.some\(/, 'password-manager copies are never recorded');
+  assert.match(main, /clipboardPaused: isBool/);
+  assert.match(main, /clipboardAutoClear: \(v\) => require\('\.\/config'\)\.isClipboardAutoClear\(v\)/);
+  assert.match(main, /clipboard: ctx\.fake && ctx\.fake\.clipboard \? ctx\.fake\.clipboard : clipboardState\(\)/);
+  assert.match(main, /if \(!SMOKE\) ctx\.clipboardPoller\.start\(\);/, 'the poller never runs in smoke');
 });

@@ -69,6 +69,8 @@ function defaultConfig() {
     clipboardAutoClear: 'never',
     // tabs: dock tabs the user hid (Settings › General › Hide tabs); Home can never be hidden
     hiddenTabs: [],
+    // phone: the LAN address the phone share last used (null = the first Wi-Fi / Ethernet IPv4)
+    phoneAdapter: null,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")

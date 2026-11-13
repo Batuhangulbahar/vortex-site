@@ -21,6 +21,8 @@ const { createNotes, MAX_TEXT: NOTES_MAX_TEXT } = require('./notes');
 // shared with the renderer's capture-key recorder.
 const { createScreenshotService, createCapture } = require('./screenshot');
 const Accel = require('../shared/accel');
+// phone: the LAN share (Electron-free), the PC's Wi-Fi / Ethernet addresses and the QR modules.
+const { createPhoneServer, lanAddresses, qrModules } = require('./phone-share');
 
 const ROOT = path.join(__dirname, '..', '..');
 const ICON_PATH = path.join(ROOT, 'assets', 'icon.png');
@@ -140,6 +142,15 @@ const ctx = {
   clipboardHistory: null, // clipboard: the history store (userData/clipboard.json; in memory only in smoke)
   clipboardPoller: null, // clipboard: reads the system clipboard every ~700 ms (never in smoke)
   notes: null, // notes: the quick notes store (userData/notes.json; in memory only in smoke)
+  // phone: the LAN share server, whether its panel is open (a logical state that survives the island
+  // collapsing), the last start error, the cached address list, Drawer evictions in the current
+  // upload batch and the 30 s address watch
+  phone: null,
+  phoneOpen: false,
+  phoneError: null,
+  phoneAdapterCache: null,
+  phoneEvicted: 0,
+  phoneWatch: null,
   fake: null // smoke mode: fake v0.2 data
 };
 ctx.ready = new Promise((resolve) => {
@@ -322,6 +333,7 @@ function buildState() {
     timer: ctx.fake && ctx.fake.timer ? ctx.fake.timer : (ctx.timer ? ctx.timer.getState() : null), // timer:
     clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
     notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
+    phone: ctx.fake && ctx.fake.phone ? ctx.fake.phone : phoneState(), // phone:
     // Extras (not required by the contract) so the renderer needs no file access:
     lang: currentLang(),
     locale: osLocale(),
@@ -1766,7 +1778,9 @@ const SETTABLE = {
   clipboardPaused: isBool,
   clipboardAutoClear: (v) => require('./config').isClipboardAutoClear(v),
   // tabs: the dock tabs the user hid (config.js drops Home, unknown ids and duplicates)
-  hiddenTabs: (v) => require('./config').isHiddenTabs(v)
+  hiddenTabs: (v) => require('./config').isHiddenTabs(v),
+  // phone: the remembered LAN address (main checks it against the PC's own addresses before use)
+  phoneAdapter: (v) => v === null || (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(v))
 };
 
 function validCity(v) {
@@ -1942,6 +1956,7 @@ function registerIpc() {
   registerIpcClipboard();
   registerIpcNotes();
   registerIpcScreenshot();
+  registerIpcPhone();
 }
 
 // ---------- timer: the focus timer ----------
@@ -2271,6 +2286,201 @@ function registerIpcScreenshot() {
   handleIsland('vortex:screenshot', async () => {
     const r = await takeScreenshot('button');
     return r && r.file ? { ok: true, name: r.name } : { error: (r && r.error) || 'capture-failed' };
+  });
+}
+
+// ---------- phone: file share with a phone on the same network ----------
+// The server binds one LAN IPv4 only, on a random port, under a random 128-bit token path. It runs
+// while the phone panel is open (a logical state: the island collapsing on blur does not close it)
+// and stops on Stop / the header chip, after 10 minutes without activity, when its address goes
+// away, or on quit. The URL and the token are never logged; log lines name the port and reason only.
+
+const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const PHONE_ADAPTERS_MS = 30 * 1000;
+const PHONE_WATCH_MS = 30 * 1000;
+
+function startPhone() {
+  try {
+    ctx.phone = createPhoneServer({
+      getFiles: () => (ctx.drawer ? ctx.drawer.list() : []),
+      downloadsDir: SMOKE ? path.join(app.getPath('userData'), 'downloads', 'Vortex') : path.join(app.getPath('downloads'), 'Vortex'),
+      onUpload: onPhoneUpload,
+      onProgress: onPhoneProgress,
+      onStop: onPhoneStop,
+      onEvict: onPhoneBatchEnd
+    });
+  } catch (err) {
+    console.warn('[vortex] phone share unavailable:', errMessage(err));
+  }
+}
+
+// The PC's Wi-Fi / Ethernet IPv4 addresses, read at most every 30 s (force: now).
+function phoneAdapters(force) {
+  const now = Date.now();
+  if (force || !ctx.phoneAdapterCache || now - ctx.phoneAdapterCache.at > PHONE_ADAPTERS_MS) {
+    ctx.phoneAdapterCache = { at: now, list: safeCall(() => lanAddresses(), []) };
+  }
+  return ctx.phoneAdapterCache.list;
+}
+
+function phoneState() {
+  const remembered = ctx.config ? ctx.config.get().phoneAdapter : null;
+  if (!ctx.phone) {
+    return { available: false, running: false, url: null, host: null, port: null, adapters: [], chosen: null, expiresAt: null, upload: null, requests: 0, error: null };
+  }
+  const s = safeCall(() => ctx.phone.getState(), { running: false, url: null, host: null, port: null, expiresAt: null, requests: 0, upload: null });
+  return {
+    available: true,
+    running: s.running === true,
+    url: s.running ? s.url : null,
+    host: s.running ? s.host : null,
+    port: s.running ? s.port : null,
+    adapters: phoneAdapters(false),
+    chosen: s.running ? s.host : (typeof remembered === 'string' ? remembered : null),
+    expiresAt: s.expiresAt,
+    upload: s.upload,
+    requests: s.requests,
+    error: s.running ? null : ctx.phoneError
+  };
+}
+
+// The address to bind: the one asked for, else the remembered one, else the first; each only when
+// it is one of the PC's own addresses right now.
+function pickPhoneHost(address, adapters) {
+  const known = (a) => typeof a === 'string' && adapters.some((x) => x.address === a);
+  if (known(address)) return address;
+  const remembered = ctx.config.get().phoneAdapter;
+  if (known(remembered)) return remembered;
+  return adapters.length ? adapters[0].address : null;
+}
+
+// The panel opened (or the adapter changed). Answers the state, the QR modules and the address list,
+// or { error }. The same address while running keeps the running share (and its token); another
+// address restarts it, unless an upload is still running.
+async function startPhoneShare(address) {
+  if (!ctx.phone) return { error: 'unavailable' };
+  const adapters = phoneAdapters(true);
+  const host = pickPhoneHost(address, adapters);
+  if (!host) {
+    ctx.phoneError = 'no-lan';
+    scheduleBroadcast();
+    return { error: 'no-lan', adapters };
+  }
+  if (ctx.phone.running) {
+    const st = ctx.phone.getState();
+    if (st.host !== host) {
+      if (st.upload && st.upload.active) return { error: 'busy', adapters };
+      await ctx.phone.stop('restart');
+    }
+  }
+  if (!ctx.phone.running) {
+    try {
+      const info = await ctx.phone.start({ host });
+      console.log(`[vortex] phone share listening on port ${info.port}`);
+    } catch (err) {
+      ctx.phoneError = 'listen-failed';
+      console.warn(`[vortex] phone share could not start: ${(err && err.code) || 'error'}`);
+      scheduleBroadcast();
+      return { error: 'listen-failed', adapters };
+    }
+  }
+  ctx.phoneError = null;
+  ctx.phoneOpen = true;
+  if (ctx.config.get().phoneAdapter !== host) ctx.config.set({ phoneAdapter: host });
+  armPhoneWatch();
+  scheduleBroadcast();
+  const state = phoneState();
+  let qr = null;
+  try {
+    qr = qrModules(state.url);
+  } catch (err) {
+    console.warn('[vortex] phone QR failed:', (err && err.name) || 'error');
+  }
+  return { ...state, qr, adapters };
+}
+
+// Every 30 s while the share runs: a bound address that went away (new Wi-Fi, new DHCP lease) stops
+// it, so the panel says so instead of showing a QR that leads nowhere.
+function armPhoneWatch() {
+  clearInterval(ctx.phoneWatch);
+  ctx.phoneWatch = setInterval(() => {
+    if (!ctx.phone || !ctx.phone.running) {
+      clearInterval(ctx.phoneWatch);
+      ctx.phoneWatch = null;
+      return;
+    }
+    const host = ctx.phone.getState().host;
+    if (!phoneAdapters(true).some((a) => a.address === host)) {
+      ctx.phoneError = 'address-lost';
+      ctx.phone.stop('address-lost');
+    }
+  }, PHONE_WATCH_MS);
+}
+
+function stopPhoneShare(reason) {
+  ctx.phoneOpen = false;
+  if (ctx.phone && ctx.phone.running) return ctx.phone.stop(reason);
+  return Promise.resolve(false);
+}
+
+// A file from the phone landed in Downloads\Vortex: into the Drawer (the drawer keeps 30 entries;
+// the ones that leave are counted and reported once the batch is over), a renderer signal (pill
+// flash, blue strip, sound) and a Windows toast unless focus mode or the open, focused island.
+function onPhoneUpload(file) {
+  const name = path.basename(file);
+  if (ctx.drawer) {
+    const before = ctx.drawer.list().map((it) => it.id);
+    safeCall(() => ctx.drawer.add([file]), null);
+    const after = new Set(ctx.drawer.list().map((it) => it.id));
+    ctx.phoneEvicted += before.filter((id) => !after.has(id)).length;
+  }
+  signalRenderer({ type: 'phone', phase: 'upload-done', name });
+  scheduleBroadcast();
+  if (SMOKE) return;
+  const cfg = ctx.config.get();
+  if (!cfg.notifications || cfg.focusMode === true || !Notification.isSupported()) return;
+  if (ctx.expanded && winAlive() && ctx.win.isFocused()) return;
+  showToast(t('notify.phoneTitle'), t('notify.phoneBody', { name }));
+}
+
+function onPhoneProgress(p) {
+  if (!isObj(p)) return;
+  signalRenderer({ type: 'phone', phase: p.received === 0 ? 'upload-start' : 'upload-progress', name: p.name, received: p.received, total: p.total });
+  scheduleBroadcast();
+}
+
+// The upload batch is over (after the phone got its answer): one "older entries left" line.
+function onPhoneBatchEnd() {
+  const n = ctx.phoneEvicted;
+  ctx.phoneEvicted = 0;
+  if (n > 0) signalRenderer({ type: 'phone', phase: 'evicted', n });
+  scheduleBroadcast();
+}
+
+function onPhoneStop(reason) {
+  if (reason !== 'restart') ctx.phoneOpen = false;
+  if (reason === 'address-lost') ctx.phoneError = 'address-lost';
+  clearInterval(ctx.phoneWatch);
+  ctx.phoneWatch = null;
+  console.log(`[vortex] phone share stopped (${reason})`);
+  signalRenderer({ type: 'phone', phase: 'stopped', reason });
+  scheduleBroadcast();
+}
+
+function registerIpcPhone() {
+  handleIsland('vortex:phone-start', (address) => {
+    if (address !== null && address !== undefined && (typeof address !== 'string' || !IPV4.test(address))) return INVALID;
+    return startPhoneShare(address || null);
+  });
+  handleIsland('vortex:phone-stop', async () => {
+    await stopPhoneShare('user');
+    scheduleBroadcast();
+    return { ok: true };
+  });
+  handleIsland('vortex:phone-adapters', () => {
+    const adapters = phoneAdapters(true);
+    const st = ctx.phone ? ctx.phone.getState() : null;
+    return { adapters, chosen: st && st.running ? st.host : pickPhoneHost(null, adapters) };
   });
 }
 
@@ -2665,6 +2875,8 @@ async function start() {
   startNotes();
   // shot: Pictures\Vortex (userData\pictures and a fake capture in smoke).
   startScreenshot();
+  // phone: the LAN share; it only listens while the Drawer's phone panel is open.
+  startPhone();
 
   const historyFile = SMOKE ? null : path.join(app.getPath('userData'), 'history.json');
   Object.assign(ctx, createPipeline(historyFile));
@@ -2714,6 +2926,9 @@ function shutdown() {
   if (ctx.wakeTimer) clearTimeout(ctx.wakeTimer);
   if (ctx.midnightTimer) clearTimeout(ctx.midnightTimer);
   if (ctx.launchTimer) clearTimeout(ctx.launchTimer); // launch:
+  // phone: quitting ends the share (an upload in flight finishes first while the process lives)
+  clearInterval(ctx.phoneWatch);
+  if (ctx.phone && ctx.phone.running) safeCall(() => ctx.phone.stop('quit'), null);
   try {
     if (ctx.usage) ctx.usage.flush();
     if (ctx.history) ctx.history.flush();
@@ -4979,6 +5194,182 @@ async function smokeScreenshot(lang, written) {
   await setView('compact');
 }
 
+// phone: one plain HTTP request to the smoke share on 127.0.0.1 (Node sets Host to host:port).
+function smokeHttp(port, method, reqPath, headers, body) {
+  return new Promise((resolve) => {
+    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method, headers: headers || {} }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8') }));
+    });
+    req.on('error', (error) => resolve({ status: 0, error: error.code || 'error', headers: {}, body: '' }));
+    req.end(body);
+  });
+}
+
+// phone: the real share on 127.0.0.1 (smoke never depends on the network): the page in the scene's
+// language, an upload that lands in the Drawer with a blue strip and the "File received" pill, and a
+// wrong token. Then the panel pictures with fake share states: the panel (also in Large), an upload
+// in progress, no network, and the closed pill with the phone glyph. The link is never logged.
+async function smokePhone(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  if (!ctx.phone || !ctx.drawer) throw new Error('the phone share or the drawer did not start');
+  require('qrcode-generator'); // the app ships it as a dependency; a missing module fails the run here
+  const getPhone = async () => {
+    const r = await testHook('JSON.stringify(window.__vortexTest.getPhone())');
+    return typeof r === 'string' ? JSON.parse(r) : r;
+  };
+
+  // The real server.
+  await setView('compact');
+  await smokeTestHook('setStrip', 'idle');
+  const info = await ctx.phone.start({ host: '127.0.0.1' });
+  if (!/^[0-9a-f]{32}$/.test(info.token) || !ctx.phone.running) throw new Error('the phone share did not start with a 32-hex token');
+  const pagePath = `/s/${info.token}/`;
+  const accept = { 'Accept-Language': lang === 'tr' ? 'tr-TR,tr;q=0.9,en;q=0.5' : 'en-US,en;q=0.9' };
+  const page = await smokeHttp(info.port, 'GET', pagePath, accept);
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  if (page.status !== 200 || !page.body.includes(`<html lang="${lang}"`) || !page.body.includes(esc(t('phone.page.files'))) || /<script/i.test(page.body)) {
+    throw new Error(`phone page (${lang}): status ${page.status}`);
+  }
+  if (!String(page.headers['content-security-policy'] || '').includes("default-src 'none'") || page.headers['access-control-allow-origin'] !== undefined) {
+    throw new Error('phone page headers: no strict CSP or a CORS header');
+  }
+  const fileName = lang === 'tr' ? 'telefondan-not.txt' : 'note-from-phone.txt';
+  const boundary = 'vortexSmokeBoundary7d1';
+  const body = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="f"; filename="${fileName}"\r\nContent-Type: text/plain\r\n\r\n`),
+    Buffer.from(lang === 'tr' ? 'Telefondan merhaba\n' : 'Hello from the phone\n'),
+    Buffer.from(`\r\n--${boundary}--\r\n`)
+  ]);
+  const up = await smokeHttp(info.port, 'POST', pagePath + 'u', { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': String(body.length), Accept: 'text/html' }, body);
+  if (up.status !== 303 || !String(up.headers.location || '').endsWith('?done=1')) throw new Error(`phone upload: status ${up.status}`);
+  const downloads = path.join(app.getPath('userData'), 'downloads', 'Vortex');
+  const top = buildState().drawer.items[0];
+  if (!top || top.name !== fileName || path.dirname(top.path) !== downloads || !fs.existsSync(top.path)) {
+    throw new Error(`the uploaded file is not first in the drawer: ${top ? top.name : 'none'}`);
+  }
+  if (fs.readdirSync(downloads).some((n) => n.endsWith('.part'))) throw new Error('a .part file was left behind');
+  await waitFor('the blue strip', async () => (await testHook('window.__vortexTest.getStrip()')) === 'blue');
+  await waitFor('the received flash', async () => (await testHook('window.__vortexTest.getMode()')) === 'status');
+  const got = await getPhone();
+  if (got.flash !== 'phone' || got.title !== t('phone.received') || got.sub !== fileName) throw new Error(`the received pill: ${JSON.stringify(got)}`);
+  const listed = await smokeHttp(info.port, 'GET', pagePath, accept);
+  if (!listed.body.includes(esc(fileName))) throw new Error('the page does not list the uploaded file');
+  const wrong = await smokeHttp(info.port, 'GET', `/s/${'0'.repeat(32)}/`, accept);
+  if (wrong.status !== 404 || wrong.body !== '') throw new Error(`a wrong token: status ${wrong.status}`);
+  await ctx.phone.stop('user');
+  const after = await smokeHttp(info.port, 'GET', pagePath, accept);
+  if (ctx.phone.running || after.status === 200) throw new Error('the share still answers after Stop');
+  for (const it of ctx.drawer.list()) if (path.dirname(it.path) === downloads) ctx.drawer.remove(it.id);
+  await smokeTestHook('clearLimit');
+  await smokeTestHook('setStrip', 'idle');
+
+  // The pictures: fake share states (a fixed LAN address, port and token, never the real ones).
+  const fakeUrl = 'http://192.168.1.24:51734/s/6d2f8a41c09b7e35f1a4d8c2b6e09f73/';
+  const shared = () => ({
+    available: true, running: true, url: fakeUrl, host: '192.168.1.24', port: 51734,
+    adapters: [{ name: 'Wi-Fi', address: '192.168.1.24' }], chosen: '192.168.1.24',
+    expiresAt: SMOKE_NOW + 9 * 60000 + 40000, requests: 3, upload: null, error: null
+  });
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.phone = shared();
+  sendStateNow();
+  await setView('expanded');
+  await smokeTab('drawer');
+  await smokeTestHook('phonePanel', true, qrModules(fakeUrl));
+  // Everything in the panel sits inside the view, nothing is cut, and the tiles are gone.
+  const layout = () => testHook(`(() => {
+    const v = document.getElementById('viewDrawer').getBoundingClientRect();
+    const box = (id) => { const n = document.getElementById(id); const r = n && !n.hidden ? n.getBoundingClientRect() : null; return r && r.width > 0 ? r : null; };
+    const inside = ['phoneQr', 'phoneUrl', 'phoneHint', 'phoneAdapterRow', 'phoneUpload', 'phoneStatus', 'phoneStop'].map(box).filter(Boolean)
+      .every((r) => r.top >= v.top - 1 && r.bottom <= v.bottom + 1 && r.left >= v.left - 1 && r.right <= v.right + 1);
+    const status = document.getElementById('phoneStatus');
+    const clipped = !status.hidden && !status.classList.contains('is-long') && status.scrollWidth > status.clientWidth + 1;
+    const tiles = getComputedStyle(document.querySelector('#viewDrawer .drawer')).display !== 'none';
+    return JSON.stringify({ inside, clipped, tiles });
+  })()`);
+  const checkLayout = async (label) => {
+    const lay = JSON.parse(await layout());
+    if (!lay.inside || lay.clipped || lay.tiles) throw new Error(`${label}: ${JSON.stringify(lay)}`);
+  };
+
+  // 1. The panel (also in Large).
+  await waitFor('the phone panel', async () => (await getPhone()).shown);
+  const panel = await getPhone();
+  if (!panel.tiles || panel.rects < 20 || panel.url !== fakeUrl || panel.status !== t('phone.stopsIn', { time: '9:40' }) ||
+    panel.stop !== t('phone.stop') || panel.chip !== 'true') {
+    throw new Error(`phone-panel: ${JSON.stringify(panel)}`);
+  }
+  await checkLayout('phone-panel');
+  await capture('phone-panel', lang, written);
+  setSettings({ islandSize: 'large' });
+  await delay(60);
+  await checkLayout('phone-panel-large');
+  await capture('phone-panel-large', lang, written);
+  setSettings({ islandSize: 'classic' });
+
+  // 2. An upload in progress.
+  const upName = lang === 'tr' ? 'tatil-fotoğrafı.jpg' : 'holiday-photo.jpg';
+  ctx.fake.phone = { ...shared(), upload: { active: true, name: upName, received: 3200000, total: 8400000 } };
+  sendStateNow();
+  await waitFor('the upload line', async () => (await getPhone()).upload === t('phone.uploading', { name: upName, pct: 38 }));
+  await checkLayout('phone-upload');
+  await capture('phone-upload', lang, written);
+
+  // Uncounted extras: two networks and the "no phone yet" hint; Vivid and Calm.
+  if (process.env.VORTEX_SMOKE_EXTRA) {
+    ctx.fake.phone = { ...shared(), requests: 0, expiresAt: SMOKE_NOW + 8 * 60000,
+      adapters: [{ name: 'Ethernet', address: '10.0.0.7' }, { name: 'Wi-Fi', address: '192.168.1.24' }] };
+    sendStateNow();
+    await waitFor('the firewall hint', async () => (await getPhone()).status === t('phone.noRequestYet'));
+    await checkLayout('extra-phone-quiet');
+    await capture('extra-phone-quiet', lang, []);
+    setSettings({ islandSize: 'large' });
+    await delay(60);
+    await checkLayout('extra-phone-quiet-large');
+    await capture('extra-phone-quiet-large', lang, []);
+    setSettings({ islandSize: 'classic' });
+    ctx.fake.phone = shared();
+    for (const theme of ['vivid', 'calm']) {
+      setSettings({ theme });
+      await capture(`extra-phone-panel-${theme}`, lang, []);
+    }
+    setSettings({ theme: DEFAULT_THEME });
+  }
+
+  // 3. No Wi-Fi or Ethernet address.
+  ctx.fake.phone = { ...shared(), running: false, url: null, host: null, port: null, adapters: [], chosen: null, expiresAt: null, requests: 0, error: 'no-lan' };
+  sendStateNow();
+  await smokeTestHook('phonePanel', true, null);
+  await waitFor('the no-network line', async () => (await getPhone()).status === t('phone.noLan'));
+  const noLan = await getPhone();
+  if (!noLan.warn || !noLan.qrEmpty || noLan.url !== '' || noLan.stop !== t('phone.closeBtn')) throw new Error(`phone-no-lan: ${JSON.stringify(noLan)}`);
+  await checkLayout('phone-no-lan');
+  await capture('phone-no-lan', lang, written);
+
+  // 4. The closed pill while the share runs: the phone glyph, and a double-click opens the Drawer.
+  ctx.fake.phone = shared();
+  sendStateNow();
+  await smokeTestHook('phonePanel', true, qrModules(fakeUrl));
+  await setView('compact');
+  await waitFor('the pill glyph', async () => (await getPhone()).pill);
+  const ctxTab = await testHook('window.__vortexTest.contextTab()');
+  const label = await testHook(`document.getElementById('pill').getAttribute('aria-label')`);
+  if (ctxTab !== 'drawer' || !String(label).includes(t('phone.pillLabel'))) throw new Error(`phone-pill: tab ${ctxTab}, label ${label}`);
+  await capture('phone-pill', lang, written);
+
+  delete ctx.fake.phone;
+  await smokeTestHook('phonePanel', false);
+  sendStateNow();
+  if (ctx.phone.running) await ctx.phone.stop('user');
+  console.log(`[vortex-smoke] phone (${lang}): page, upload into the drawer, blue strip, wrong token, Stop, panel, upload, no network and pill ok`);
+}
+
 async function runSmoke() {
   const deadline = setTimeout(() => failSmoke(new Error(`smoke run timed out after ${SMOKE_TIMEOUT_MS / 1000} s`)), SMOKE_TIMEOUT_MS);
   fs.mkdirSync(SMOKE_DIR, { recursive: true });
@@ -5007,6 +5398,7 @@ async function runSmoke() {
     await smokeNotes(lang, written);
     await smokeTabs(lang, written);
     await smokeScreenshot(lang, written);
+    await smokePhone(lang, written);
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),
@@ -5021,8 +5413,9 @@ async function runSmoke() {
   // (the history tab, also in Large, its empty state and Settings › Clipboard) and the 3 notes scenes
   // (the tab, also in Large, and its empty state) and the 2 tab scenes (Settings › Hide tabs and the
   // dock without two hidden tabs) and the 2 screenshot scenes (the "Screenshot saved" pill and
-  // Settings › General › Screenshot key).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2) * SMOKE_LANGS.length;
+  // Settings › General › Screenshot key) and the 5 phone scenes (the share panel, also in Large, an
+  // upload in progress, no network, and the closed pill with the phone glyph).
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

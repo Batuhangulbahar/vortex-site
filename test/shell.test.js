@@ -132,6 +132,7 @@ const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', '
 const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'clipboardClear', 'clipboardThumb'];
 const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 'notesPin', 'notesToggle'];
 const SHOT_BRIDGE = ['screenshot'];
+const PHONE_BRIDGE = ['phoneStart', 'phoneStop', 'phoneAdapters'];
 
 function loadPreload(extra) {
   const sent = [];
@@ -173,7 +174,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -279,7 +280,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 49);
+  assert.equal(new Set(invokes).size, 52);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -653,4 +654,54 @@ test('shot: the camera chip, the capture-key row and the screenshot shortcut wir
   const { api, invoked } = loadPreload();
   await api.screenshot('ignored');
   assert.deepEqual(invoked, [['vortex:screenshot']]);
+});
+
+// phone: the share panel, the pill glyph, the bridge, no "coming soon" left, and the one dependency
+test('phone: the share panel, the pill glyph and the bridge are in place, and nothing says "soon" any more', async () => {
+  const html = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'index.html'), 'utf8');
+  for (const id of ['phonePanel', 'phoneQr', 'phoneUrl', 'phoneStatus', 'phoneStop', 'pillPhone']) assert.ok(html.includes(`id="${id}"`), `#${id} exists`);
+  assert.ok(html.includes('<button id="chipPhone" class="hchip hchip--phone" type="button" data-for="drawer" aria-pressed="false" data-i18n-title="phone.hint">'));
+  assert.ok(html.includes('<button id="drawerPhone" class="drawer__phone" type="button" data-i18n-title="phone.hint">'));
+  assert.ok(html.includes('<button id="drawerPhoneMini" class="drawer__phone drawer__phone--mini" type="button" data-i18n-title="phone.hint">'));
+  assert.ok(html.indexOf('id="phonePanel"') > html.indexOf('id="viewDrawer"') && html.indexOf('id="phonePanel"') < html.indexOf('id="viewUsage"'), 'the panel sits inside the Drawer view');
+  const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
+  assert.ok(!js.includes('phoneSoon'), 'phoneSoon is gone from island.js');
+  assert.ok(js.includes("if (state.phone.running) return 'drawer';"), 'a double-click on the pill opens the Drawer while sharing');
+  assert.ok(js.includes("if (sig.type === 'phone') {"));
+  assert.ok(!/innerHTML|insertAdjacentHTML/.test(js.slice(js.indexOf('// ---------- phone:'), js.indexOf('function bindShotEvents'))), 'the QR is built with DOM calls only');
+  // No "coming soon" key anywhere under src/ (and none left in the locales).
+  const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
+  for (const f of walk(path.join(ROOT, 'src'))) {
+    if (!/\.(js|html|css|json)$/.test(f)) continue;
+    const text = fs.readFileSync(f, 'utf8');
+    assert.ok(!text.includes('chip.phoneSoon') && !text.includes('"chip.soon"') && !text.includes("'chip.soon'"), `no soon key in ${path.relative(ROOT, f)}`);
+  }
+  for (const lang of ['en', 'tr']) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', lang + '.json'), 'utf8'));
+    for (const key of ['phone.hint', 'phone.stop', 'phone.close', 'phone.stopsIn', 'phone.noLan', 'phone.listenFailed', 'phone.addressLost',
+      'phone.noRequestYet', 'phone.pillLabel', 'phone.uploading', 'phone.received', 'phone.receivedCount', 'notify.phoneTitle', 'notify.phoneBody', 'drawer.evicted']) {
+      assert.ok(typeof dict[key] === 'string' && dict[key].trim(), `${lang}.json ${key}`);
+    }
+  }
+  const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');
+  const title = css.indexOf('/* ===== Phone share ===== */');
+  assert.ok(title > css.indexOf('/* ===== Screenshot ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'the Phone share section sits after Screenshot, before the themes');
+  assert.ok(!css.includes('is-soon'), 'the "soon" styles are gone');
+  assert.match(css, /\.phone__qr \{[^}]*background: #fff;/, 'the QR box is white in every theme');
+  // Main: the share is never stopped by the island collapsing; one dependency only.
+  const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
+  assert.ok(!main.includes('!ctx.expanded && ctx.phone'), 'no vortex:expanded → phone.stop coupling');
+  const expandedHandler = main.slice(main.indexOf("ipcMain.on('vortex:expanded'"), main.indexOf("ipcMain.handle('vortex:decide'"));
+  assert.ok(!expandedHandler.includes('phone'), 'the expanded handler leaves the share alone');
+  for (const ch of ['vortex:phone-start', 'vortex:phone-stop', 'vortex:phone-adapters']) assert.ok(main.includes(`handleIsland('${ch}'`), ch);
+  assert.ok(main.includes("phoneAdapter: (v) => v === null || (typeof v === 'string' && /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(v))"), 'SETTABLE.phoneAdapter');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.dependencies, { 'qrcode-generator': '1.4.4' });
+  // The bridge: an address string or null, nothing else.
+  const { api, invoked } = loadPreload();
+  await api.phoneStart('192.168.1.24');
+  await api.phoneStart({ evil: true });
+  await api.phoneStop('ignored');
+  await api.phoneAdapters('ignored');
+  assert.deepEqual(invoked, [['vortex:phone-start', '192.168.1.24'], ['vortex:phone-start', null], ['vortex:phone-stop'], ['vortex:phone-adapters']]);
 });

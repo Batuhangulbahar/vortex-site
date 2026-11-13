@@ -115,6 +115,12 @@ contextBridge.exposeInMainWorld('vortex', {
   // shot: the Drawer's camera button (main hides the island, captures the screen under the cursor)
   screenshot: () => ipcRenderer.invoke('vortex:screenshot'),
 
+  // phone: the LAN share behind the Drawer's Phone button (main checks the address against the PC's
+  // own Wi-Fi / Ethernet addresses; null picks the remembered or first one)
+  phoneStart: (address) => ipcRenderer.invoke('vortex:phone-start', typeof address === 'string' ? address : null),
+  phoneStop: () => ipcRenderer.invoke('vortex:phone-stop'),
+  phoneAdapters: () => ipcRenderer.invoke('vortex:phone-adapters'),
+
   // Codex: install / remove Vortex's hooks in Codex's hooks.json
   codexConnect: () => ipcRenderer.invoke('vortex:codex-connect'),
   codexDisconnect: () => ipcRenderer.invoke('vortex:codex-disconnect'),

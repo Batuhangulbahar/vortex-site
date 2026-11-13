@@ -229,6 +229,19 @@
     drawerClear: $('drawerClear'),
     drawerPhone: $('drawerPhone'),
     drawerPhoneMini: $('drawerPhoneMini'),
+    // phone: the share panel in the Drawer and the glyph on the closed pill
+    phonePanel: $('phonePanel'),
+    phoneQr: $('phoneQr'),
+    phoneUrl: $('phoneUrl'),
+    phoneHint: $('phoneHint'),
+    phoneAdapterRow: $('phoneAdapterRow'),
+    phoneAdapter: $('phoneAdapter'),
+    phoneUpload: $('phoneUpload'),
+    phoneUploadText: $('phoneUploadText'),
+    phoneBar: $('phoneBar'),
+    phoneStatus: $('phoneStatus'),
+    phoneStop: $('phoneStop'),
+    pillPhone: $('pillPhone'),
     viewSettings: $('viewSettings'),
     setNav: $('setNav'),
     claudeStrip: $('claudeStrip'),
@@ -389,7 +402,6 @@
   let codexBusy = false;
   let historySig = '';
   let tickTimer = null;
-  let phoneSoonTimer = null;
   let doneTimer = null;
   let hoverTimer = null;
   let minuteTimer = null;
@@ -472,6 +484,15 @@
   let dragActive = false; // files from another app are being dragged over the island
   let dragEndTimer = null;
   let dragOutId = null; // a drawer tile being dragged out (its drag over the island is not a drop)
+  // phone: whether the share panel is open (a logical state: collapsing the island or leaving the
+  // Drawer only hides it), the QR modules of the last start, a start in progress, its error, and the
+  // signature of the QR and the adapter choice last drawn
+  let phoneOpen = false;
+  let phoneQr = null;
+  let phoneBusy = false;
+  let phoneStartError = null;
+  let phoneQrSig = '';
+  let phoneAdapterSig = '';
 
   // limits
   let limitFlash = null; // {type, level, agent, kind, windowMins, usedPct, resetsAt, until}: a warning (or a renewal) on the pill
@@ -613,7 +634,8 @@
       limits: normLimits(src.limits, settings),
       timer: normTimer(src.timer), // timer:
       clipboard: normClipboard(src.clipboard), // clipboard:
-      notes: normNotes(src.notes) // notes:
+      notes: normNotes(src.notes), // notes:
+      phone: normPhone(src.phone) // phone:
     };
   }
 
@@ -631,6 +653,36 @@
         updatedAt: Number.isFinite(it.updatedAt) ? it.updatedAt : 0
       }));
     return { items };
+  }
+
+  // phone: the share's state (§1.2) with every field checked. The URL must be the share's own shape
+  // (http, an IPv4, a port and the 32-hex token path), or the panel shows none.
+  function normPhone(x) {
+    const p = isObj(x) ? x : {};
+    const ip = (v) => (typeof v === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(v) ? v : null);
+    const count = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+    const adapters = arr(p.adapters)
+      .filter((a) => isObj(a) && ip(a.address))
+      .slice(0, 16)
+      .map((a) => ({ name: str(a.name).slice(0, 64) || a.address, address: a.address }));
+    const up = isObj(p.upload) && p.upload.active === true
+      ? { active: true, name: str(p.upload.name).slice(0, 200), received: count(p.upload.received), total: count(p.upload.total) }
+      : null;
+    const running = p.running === true;
+    const url = running && typeof p.url === 'string' && /^http:\/\/\d{1,3}(\.\d{1,3}){3}:\d{1,5}\/s\/[0-9a-f]{32}\/$/.test(p.url) ? p.url : null;
+    return {
+      available: p.available === true,
+      running,
+      url,
+      host: ip(p.host),
+      port: Number.isInteger(p.port) ? p.port : null,
+      adapters,
+      chosen: ip(p.chosen),
+      expiresAt: Number.isFinite(p.expiresAt) ? p.expiresAt : null,
+      upload: up,
+      requests: Math.round(count(p.requests)),
+      error: ['no-lan', 'listen-failed', 'address-lost'].includes(p.error) ? p.error : null
+    };
   }
 
   // clipboard: the history rows (§1.2) with every field checked; no text or image bytes ever arrive here.
@@ -2988,6 +3040,271 @@
     renderCaptureSetting();
   }
 
+  // ---------- phone: file share with a phone on the same network ----------
+
+  const PHONE_IDLE_MS = 10 * 60 * 1000; // the share stops after this long without a request or byte
+  const PHONE_QUIET_MS = 60 * 1000; // no request this long after the start: the firewall hint
+  const PHONE_ERROR_KEYS = { 'no-lan': 'phone.noLan', 'listen-failed': 'phone.listenFailed', 'address-lost': 'phone.addressLost' };
+  const PHONE_GLYPH = 'M6.2 1.8h3.6c.9 0 1.6.7 1.6 1.6v9.2c0 .9-.7 1.6-1.6 1.6H6.2c-.9 0-1.6-.7-1.6-1.6V3.4c0-.9.7-1.6 1.6-1.6zM7.2 11.9h1.6';
+
+  // phone: the QR modules main sends ({ size, rows of '0'/'1' }), checked; anything else is null.
+  function normQr(q) {
+    if (!isObj(q) || !Number.isInteger(q.size) || q.size < 21 || q.size > 177 || !Array.isArray(q.rows) || q.rows.length !== q.size) return null;
+    const ok = q.rows.every((r) => typeof r === 'string' && r.length === q.size && /^[01]+$/.test(r));
+    return ok ? { size: q.size, rows: q.rows.slice() } : null;
+  }
+
+  // phone: the QR as an SVG built with DOM calls: one rect per run of dark modules in a row, with a
+  // two-module quiet zone inside the white box. No HTML string reaches the page. Without modules
+  // the box shows a quiet phone outline instead.
+  function buildQr(qr) {
+    clear(dom.phoneQr);
+    if (!qr) {
+      dom.phoneQr.append(svgIcon([PHONE_GLYPH], 'phone__qr-ph'));
+      return;
+    }
+    const q = 2;
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', `${-q} ${-q} ${qr.size + 2 * q} ${qr.size + 2 * q}`);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('aria-hidden', 'true');
+    qr.rows.forEach((row, y) => {
+      let x = 0;
+      while (x < qr.size) {
+        if (row[x] !== '1') {
+          x += 1;
+          continue;
+        }
+        let end = x;
+        while (end < qr.size && row[end] === '1') end += 1;
+        const rect = document.createElementNS(NS, 'rect');
+        rect.setAttribute('x', String(x));
+        rect.setAttribute('y', String(y));
+        rect.setAttribute('width', String(end - x));
+        rect.setAttribute('height', '1');
+        svg.append(rect);
+        x = end;
+      }
+    });
+    dom.phoneQr.append(svg);
+  }
+
+  // phone: "9:40" for the idle countdown.
+  function phoneClock(ms) {
+    const total = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+
+  // phone: the glyph on the closed pill while the share runs; answers its spoken text ('' when off).
+  function renderPillPhone() {
+    const on = state.phone.running;
+    dom.pillPhone.hidden = !on;
+    return on ? t('phone.pillLabel') : '';
+  }
+
+  // phone: the header chip is a toggle while the Drawer is open.
+  function renderPhoneChip() {
+    dom.chipPhone.setAttribute('aria-pressed', String(phoneOpen));
+    dom.chipPhone.classList.toggle('is-on', phoneOpen);
+    dom.chipPhone.setAttribute('aria-label', phoneOpen ? t('phone.close') : t('chip.phone'));
+    dom.chipPhone.title = phoneOpen ? t('phone.close') : t('phone.hint');
+  }
+
+  // phone: the network choice, only with more than one Wi-Fi / Ethernet address: buttons for up to
+  // three, a list beyond that. Choosing another restarts the share there (a new link and code).
+  function renderPhoneAdapters(live) {
+    const list = state.phone.adapters;
+    const show = live && list.length > 1;
+    dom.phoneAdapterRow.hidden = !show;
+    if (!show) return;
+    const chosen = state.phone.host || state.phone.chosen;
+    const sig = lang + '|' + list.map((a) => a.address + '=' + a.name).join(',') + '|' + chosen + '|' + phoneBusy;
+    if (sig === phoneAdapterSig) return;
+    phoneAdapterSig = sig;
+    clear(dom.phoneAdapter);
+    const many = list.length > 3;
+    dom.phoneAdapter.classList.toggle('is-select', many);
+    if (many) {
+      const select = make('select', 'input phone__select');
+      select.setAttribute('aria-label', t('phone.adapter'));
+      select.disabled = phoneBusy;
+      for (const a of list) {
+        const opt = make('option', null, a.name + ' · ' + a.address);
+        opt.value = a.address;
+        opt.selected = a.address === chosen;
+        select.append(opt);
+      }
+      select.addEventListener('change', () => changePhoneAdapter(select.value));
+      dom.phoneAdapter.style.removeProperty('grid-template-columns');
+      dom.phoneAdapter.append(select);
+      return;
+    }
+    dom.phoneAdapter.style.gridTemplateColumns = `repeat(${list.length}, minmax(0, 1fr))`;
+    for (const a of list) {
+      const b = make('button', null, a.name);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', String(a.address === chosen));
+      b.title = a.address;
+      b.disabled = phoneBusy;
+      b.addEventListener('click', () => changePhoneAdapter(a.address));
+      dom.phoneAdapter.append(b);
+    }
+  }
+
+  // phone: the panel inside the Drawer (shown while phoneOpen; the tiles and their footer hide).
+  function renderPhone() {
+    renderPhoneChip();
+    dom.viewDrawer.classList.toggle('is-phone', phoneOpen);
+    dom.phonePanel.hidden = !phoneOpen;
+    if (!phoneOpen) return;
+    const ph = state.phone;
+    const live = ph.running && Boolean(ph.url);
+    const error = live ? null : phoneStartError || ph.error;
+    dom.phonePanel.classList.toggle('is-off', !live);
+    const qr = live ? phoneQr : null;
+    const qrSig = qr ? qr.rows.join('') : 'none';
+    if (qrSig !== phoneQrSig) {
+      phoneQrSig = qrSig;
+      buildQr(qr);
+    }
+    dom.phoneQr.classList.toggle('is-empty', !qr);
+    setText(dom.phoneUrl, live ? ph.url : '');
+    dom.phoneUrl.hidden = !live;
+    dom.phoneHint.hidden = !live;
+    renderPhoneAdapters(live);
+    const up = live ? ph.upload : null;
+    dom.phoneUpload.hidden = !up;
+    if (up) {
+      const pct = up.total > 0 ? clamp(Math.floor((up.received / up.total) * 100), 0, 100) : 0;
+      setText(dom.phoneUploadText, t('phone.uploading', { name: oneLine(up.name || '…', 48), pct }));
+      dom.phoneBar.style.width = pct + '%';
+    }
+    let line = '';
+    let warn = false;
+    let long = false;
+    if (phoneBusy && !live) line = t('phone.starting');
+    else if (error) {
+      line = t(PHONE_ERROR_KEYS[error] || 'phone.listenFailed');
+      warn = true;
+      long = true;
+    } else if (!live) line = t('phone.stopped');
+    else if (drawerMessage) {
+      // the Drawer's own line (e.g. older entries left) is hidden under the panel: it shows here
+      line = t(drawerMessage.key, drawerMessage.params);
+      warn = true;
+    } else if (!up && ph.expiresAt != null) {
+      const now = clockNow().getTime();
+      const since = now - (ph.expiresAt - PHONE_IDLE_MS);
+      if (ph.requests === 0 && since >= PHONE_QUIET_MS) {
+        line = t('phone.noRequestYet');
+        long = true;
+      } else {
+        line = t('phone.stopsIn', { time: phoneClock(ph.expiresAt - now) });
+      }
+    }
+    setText(dom.phoneStatus, line);
+    dom.phoneStatus.hidden = !line;
+    dom.phoneStatus.classList.toggle('is-warn', warn);
+    dom.phoneStatus.classList.toggle('is-long', long);
+    // Compact has room for the hint or for a network choice / a long line, not for all of them.
+    dom.phonePanel.classList.toggle('is-tight', live && (long || !dom.phoneAdapterRow.hidden));
+    setText(dom.phoneStop, t(live ? 'phone.stop' : 'phone.closeBtn'));
+  }
+
+  // phone: main's answer to a start (or an adapter change).
+  function onPhoneStarted(res) {
+    phoneBusy = false;
+    if (!phoneOpen) {
+      // closed while it was starting: make sure nothing keeps listening
+      if (res && !res.error) call('phoneStop').catch(() => {});
+      return;
+    }
+    if (res && res.error === 'busy') phoneStartError = null; // an upload runs: the share stays where it is
+    else if (!res || res.error) {
+      phoneStartError = PHONE_ERROR_KEYS[res && res.error] ? res.error : 'listen-failed';
+      phoneQr = null;
+    } else {
+      phoneStartError = null;
+      phoneQr = normQr(res.qr);
+    }
+    phoneAdapterSig = '';
+    render();
+  }
+
+  // phone: the Drawer's Phone buttons (and the header chip) open the panel and start the share.
+  function openPhone() {
+    if (phoneBusy) return;
+    phoneOpen = true;
+    phoneStartError = null;
+    phoneBusy = true;
+    if (!expanded) setExpanded(true, { view: 'drawer' });
+    else if (panelView !== 'drawer') showView('drawer');
+    render();
+    call('phoneStart', null).then(onPhoneStarted, () => onPhoneStarted({ error: 'listen-failed' }));
+  }
+
+  // phone: only Stop and the header chip close the panel (collapsing or leaving the Drawer hides it).
+  function closePhone() {
+    const focusIn = dom.phonePanel.contains(document.activeElement);
+    phoneOpen = false;
+    phoneQr = null;
+    phoneStartError = null;
+    render();
+    if (focusIn) dom.panel.focus({ preventScroll: true });
+    call('phoneStop').catch(() => {});
+  }
+
+  function changePhoneAdapter(address) {
+    if (phoneBusy || !phoneOpen || address === state.phone.host) return;
+    phoneBusy = true;
+    phoneAdapterSig = '';
+    render();
+    call('phoneStart', address).then(onPhoneStarted, () => onPhoneStarted({ error: 'listen-failed' }));
+  }
+
+  // phone: signals from main. A file that arrived while the island was closed says so on the pill
+  // (a second one within the flash counts up); the sound follows the sound setting and focus mode.
+  function onPhoneSignal(sig) {
+    const phase = sig.phase;
+    if (phase === 'upload-done') {
+      if (!expanded) {
+        const now = Date.now();
+        const n = statusFlash && statusFlash.kind === 'phone' && now < statusFlash.until ? (statusFlash.count || 1) + 1 : 1;
+        statusFlash = {
+          kind: 'phone', count: n, mood: 'happy', until: now + STATUS_FLASH_MS,
+          title: n > 1 ? t('phone.receivedCount', { n }) : t('phone.received'), sub: oneLine(str(sig.name), 60)
+        };
+        armLimitTimer();
+      }
+      if (state.settings.sound !== false && state.settings.focusMode !== true) Sound.play('done');
+      render();
+    } else if (phase === 'upload-start' || phase === 'upload-progress') {
+      // the next state carries it too; drawing it now keeps the bar moving with the bytes
+      state.phone.upload = { active: true, name: str(sig.name).slice(0, 200), received: Math.max(0, num(sig.received)), total: Math.max(0, num(sig.total)) };
+      if (expanded && panelView === 'drawer') renderDrawer();
+    } else if (phase === 'evicted') {
+      flashDrawer('drawer.evicted', { n: Math.max(1, Math.round(num(sig.n, 1))) });
+    } else if (phase === 'stopped') {
+      if (sig.reason === 'restart') return;
+      phoneQr = null;
+      if (sig.reason === 'address-lost' && phoneOpen) phoneStartError = 'address-lost';
+      else {
+        phoneOpen = false;
+        phoneStartError = null;
+        if (sig.reason === 'idle') flashDrawer('phone.stopped');
+      }
+      render();
+    }
+  }
+
+  function bindPhoneEvents() {
+    dom.chipPhone.addEventListener('click', () => (phoneOpen ? closePhone() : openPhone()));
+    dom.drawerPhone.addEventListener('click', openPhone);
+    dom.drawerPhoneMini.addEventListener('click', openPhone);
+    dom.phoneStop.addEventListener('click', closePhone);
+  }
+
   function bindShotEvents() {
     dom.chipShot.addEventListener('click', onShotButton);
     dom.captureKey.addEventListener('click', () => setCaptureRecording(!captureRecording));
@@ -3386,8 +3703,10 @@
   // Clock + date by default; the date is recomputed on every render and a render runs at the
   // start of every minute (scheduleMinuteTick), so it turns over at midnight.
   function renderIdlePill() {
+    // phone: the small phone glyph (and its spoken text) while the share runs.
+    const phoneLabel = renderPillPhone();
     // timer: while the timer runs or is paused the time left takes the clock's place.
-    if (timerActive()) return renderTimerPill();
+    if (timerActive()) return [renderTimerPill(), phoneLabel].filter(Boolean).join(' · ');
     const now = clockNow();
     const time = hhmm(now);
     setText(dom.pillClock, time);
@@ -3418,6 +3737,7 @@
     const focus = state.settings.focusMode === true;
     dom.pillFocus.hidden = !focus;
     if (focus) extra = [extra, t('focus.pill')].filter(Boolean).join(' · ');
+    if (phoneLabel) extra = [extra, phoneLabel].filter(Boolean).join(' · ');
     // A session that ended in an error stays visible as a dizzy Lumo next to the clock.
     const hasError = state.sessions.some((s) => s.status === 'error');
     lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
@@ -5113,27 +5433,6 @@
     return was;
   }
 
-  // The phone transfer comes later; for now the chip and the drawer's phone buttons only say so
-  // for a moment.
-  function phoneSoon() {
-    clearTimeout(phoneSoonTimer);
-    const buttons = [dom.drawerPhone, dom.drawerPhoneMini];
-    dom.chipPhone.classList.add('is-soon');
-    setText(dom.chipPhoneText, t('chip.soon'));
-    for (const b of buttons) {
-      b.classList.add('is-soon');
-      setText(b.querySelector('.drawer__phone-text'), t('chip.phoneSoon'));
-    }
-    phoneSoonTimer = setTimeout(() => {
-      dom.chipPhone.classList.remove('is-soon');
-      setText(dom.chipPhoneText, t('chip.phone'));
-      for (const b of buttons) {
-        b.classList.remove('is-soon');
-        setText(b.querySelector('.drawer__phone-text'), t('drawer.phone'));
-      }
-    }, 2200);
-  }
-
   // ---------- file drawer ----------
 
   const FILE_TYPES = [
@@ -5212,7 +5511,9 @@
       for (const item of items) dom.drawerList.appendChild(buildDrawerTile(item));
       restoreListFocus(dom.drawerList, saved);
     }
-    requestDrawerIcons(items);
+    // phone: the share panel takes the tiles' place while it is open (no icon requests meanwhile).
+    renderPhone();
+    if (!phoneOpen) requestDrawerIcons(items);
   }
 
   function buildDrawerTile(item) {
@@ -5950,6 +6251,9 @@
     if (pillMode === 'status' && statusFlash && statusFlash.kind === 'timer') return 'focus';
     if (pillMode === 'status' && statusFlash && statusFlash.kind === 'shot') return 'drawer'; // shot: the new file
     if (Date.now() - alarmAckAt < 1500) return 'focus';
+    // phone: a file from the phone, or the share still running, opens the Drawer (with the panel).
+    if (pillMode === 'status' && statusFlash && statusFlash.kind === 'phone') return 'drawer';
+    if (state.phone.running) return 'drawer';
     return lastTab;
   }
 
@@ -6338,9 +6642,7 @@
       const at = items.indexOf(document.activeElement);
       items[(at + step + items.length) % items.length].focus();
     });
-    dom.chipPhone.addEventListener('click', phoneSoon);
-    dom.drawerPhone.addEventListener('click', phoneSoon);
-    dom.drawerPhoneMini.addEventListener('click', phoneSoon);
+    bindPhoneEvents(); // phone:
     dom.drawerClear.addEventListener('click', clearDrawer);
     // File drag and drop (see onDragOver). A tile that was dragged out is done once the mouse
     // moves again with no button held.
@@ -6714,6 +7016,11 @@
       onScreenshotSignal(sig);
       return;
     }
+    // phone: uploads, the "older entries left" line and the share stopping.
+    if (sig.type === 'phone') {
+      onPhoneSignal(sig);
+      return;
+    }
     if (sig.type === 'done' && sig.sessionId) {
       doneAt.set(sig.sessionId, Date.now());
       render();
@@ -6960,6 +7267,10 @@
     clipReset(); // clipboard:
     notesReset(); // notes:
     captureRecording = false; // shot:
+    phoneOpen = false; // phone:
+    phoneQr = null;
+    phoneBusy = false;
+    phoneStartError = null;
   }
 
   function forceView(view) {
@@ -7160,6 +7471,34 @@
         undoShown: !dom.noteStatus.hidden,
         editing: Boolean(dom.noteList.querySelector('.note__edit'))
       }),
+      // phone: opens (or closes) the share panel with the given QR modules, without asking main.
+      phonePanel(open, fakeQr) {
+        phoneOpen = Boolean(open);
+        phoneQr = phoneOpen ? normQr(fakeQr) : null;
+        phoneBusy = false;
+        phoneStartError = null;
+        render();
+        return phoneOpen;
+      },
+      // phone: what the panel, the chip and the pill glyph show, for smoke checks.
+      getPhone: () => ({
+        open: phoneOpen,
+        shown: !dom.phonePanel.hidden,
+        tiles: dom.viewDrawer.classList.contains('is-phone'),
+        rects: dom.phoneQr.querySelectorAll('rect').length,
+        qrEmpty: dom.phoneQr.classList.contains('is-empty'),
+        url: dom.phoneUrl.hidden ? '' : dom.phoneUrl.textContent,
+        status: dom.phoneStatus.hidden ? '' : dom.phoneStatus.textContent,
+        warn: dom.phoneStatus.classList.contains('is-warn'),
+        upload: dom.phoneUpload.hidden ? '' : dom.phoneUploadText.textContent,
+        stop: dom.phoneStop.textContent,
+        chip: dom.chipPhone.getAttribute('aria-pressed'),
+        pill: !dom.pillPhone.hidden && dom.pillPhone.getBoundingClientRect().width > 4,
+        flash: statusFlash ? statusFlash.kind : null,
+        title: dom.pillTitle.textContent,
+        sub: dom.pillSub.textContent
+      }),
+      contextTab: () => contextTab(),
       // tabs: the dock buttons that show, in order.
       getDock: () => [...dom.tabBar.querySelectorAll('[data-tab]')].filter((b) => !b.hidden).map((b) => b.dataset.tab),
       // Music tab search with canned results (no network): musicSearch(query, results[, source]).

@@ -2389,7 +2389,6 @@ button.hchip:disabled { opacity: 0.4; pointer-events: none; }
 .hchip--static { padding: 0 4px 0 9px; color: var(--c-purple); }
 .hchip--icon { justify-content: center; width: 28px; padding: 0; }
 .hchip--icon .hchip__icon { width: 14px; height: 14px; }
-.hchip.is-soon { color: var(--c-yellow); }
 
 .switch--xs { width: 28px; height: 16px; }
 .switch--xs .switch__knob { top: 2px; left: 2px; width: 12px; height: 12px; }
@@ -3007,11 +3006,6 @@ button.hchip:disabled { opacity: 0.4; pointer-events: none; }
   stroke-linejoin: round;
 }
 .drawer__phone-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.drawer__phone.is-soon {
-  background: color-mix(in srgb, var(--c-yellow) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-yellow) 24%, transparent);
-  color: var(--c-yellow);
-}
 
 .drawer__list,
 .drawer__foot { display: none; }
@@ -5016,6 +5010,97 @@ button.pchip {
    the status card the title wins the room and the file name gives way. */
 .island[data-mode="status"] .pill__title { max-width: 230px; }
 
+/* ===== Phone share ===== */
+/* phone: while the share panel is open it takes the place of the drop tile, the file tiles and
+   their footer. Left the QR code in a box that is always white with black modules (phones scan it
+   in every theme); right the link, the hint, the network choice, the upload progress and the status
+   line with Stop. Both sizes fit without scrolling (Compact: a 100 px code). */
+.view--drawer.is-phone .drawer,
+.view--drawer.is-phone .drawer__foot { display: none; }
+.phone {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 14px;
+  align-items: center;
+  min-height: 0;
+  padding: 2px 4px;
+}
+.phone__qr {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 116px;
+  height: 116px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #fff;
+}
+.phone__qr svg { display: block; width: 100%; height: 100%; }
+.phone__qr rect { fill: #000; }
+.phone__qr.is-empty { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.phone__qr .phone__qr-ph { width: 34px; height: 34px; fill: none; stroke: var(--faint); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
+.phone__side { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.phone__url {
+  margin: 0;
+  color: var(--text);
+  font: 11.5px/1.3 var(--mono);
+  word-break: break-all;
+  user-select: text;
+  cursor: text;
+}
+.phone__hint { margin: 0; color: var(--dim); font-size: 11.5px; line-height: 1.3; }
+.phone__adapter { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.phone__label { flex: none; color: var(--faint); font-size: 11px; font-weight: 600; }
+.phone__seg { flex: 1; min-width: 0; padding: 2px; border-radius: 9px; }
+.phone .phone__seg button { min-width: 0; height: 20px; padding: 0 6px; border-radius: 7px; font-size: 11px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.phone__seg.is-select { display: block; padding: 0; background: none; box-shadow: none; }
+.phone__select { width: 100%; height: 26px; padding: 0 8px; font-size: 11.5px; }
+.phone__upload { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.phone__upload-text { overflow: hidden; color: var(--text); font-size: 11.5px; white-space: nowrap; text-overflow: ellipsis; }
+.phone__bar { display: block; height: 3px; border-radius: 2px; background: var(--strip-idle); overflow: hidden; }
+.phone__bar i { display: block; width: 0; height: 100%; border-radius: inherit; background: var(--c-accent); transition: width 200ms linear; }
+.no-anim .phone__bar i { transition: none; }
+.phone__foot { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.phone__status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* A firewall hint or an error may take three lines; the Stop / Close button stays beside it. */
+.phone__status.is-long { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; white-space: normal; }
+.phone__status.is-warn { color: var(--c-amber); }
+.phone__stop { flex: none; align-self: flex-end; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone { gap: 8px 12px; padding: 0 2px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__qr { width: 100px; height: 100px; padding: 5px; border-radius: 10px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__side { gap: 4px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__url { font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__hint,
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__status,
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__upload-text { font-size: 11px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone__stop { height: 24px; padding: 0 10px; font-size: 11.5px; }
+.island[data-size="classic"]:not([data-tab="settings"]) .phone.is-tight .phone__hint { display: none; }
+/* The header chip is a toggle: pressed while the panel is open. */
+.hchip--phone { flex: none; }
+.hchip--phone.is-on { background: color-mix(in srgb, var(--c-accent) 20%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-accent) 45%, transparent); color: var(--text); }
+/* The closed pill: a small phone outline after the clock while the share runs. */
+.pill__phone { display: none; }
+.island[data-mode="idle"] .pill__phone:not([hidden]) {
+  display: flex;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  color: var(--dim);
+  animation: mode-in 240ms var(--ease-out);
+}
+.pill__phone svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.no-anim .pill__phone { animation: none !important; }
+
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
    stays on), rounded translucent cards and one of four soft accents (data-accent). The state colour
@@ -5166,7 +5251,8 @@ html[data-theme="vivid"], .island[data-theme="vivid"] {
 .island[data-theme="vivid"] .mchip.is-open { background: var(--hover-2); }
 .island[data-theme="vivid"] .mchip.is-on { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
 .island[data-theme="vivid"] .hchip--static { color: var(--accent); }
-.island[data-theme="vivid"] .hchip.is-soon { color: var(--c-yellow); }
+/* phone: the pressed phone chip, like a pressed music chip */
+.island[data-theme="vivid"] .hchip--phone.is-on { background: color-mix(in srgb, var(--accent) 22%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent); color: var(--text); }
 .island[data-theme="vivid"] .round-btn { background: #f3f5ff; color: #0b1020; box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 25%, transparent); }
 .island[data-theme="vivid"] .round-btn:hover { background: #ffffff; }
 .island[data-theme="vivid"] .round-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); }
@@ -5265,8 +5351,7 @@ html[data-theme="vivid"], .island[data-theme="vivid"] {
 .island[data-theme="vivid"] .drawer__drop svg { stroke: var(--accent); }
 .island[data-theme="vivid"].is-dragover .drawer__drop { background: var(--glass-hover); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .island[data-theme="vivid"].is-dragover .drawer__drop svg { stroke: var(--text); }
-.island[data-theme="vivid"] .drawer__phone,
-.island[data-theme="vivid"] .drawer__phone.is-soon {
+.island[data-theme="vivid"] .drawer__phone {
   background: var(--glass);
   box-shadow: var(--glass-edge);
   color: var(--text);
@@ -5438,8 +5523,9 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 .island[data-theme="formal"] .mchip.is-open { background: #262626; }
 .island[data-theme="formal"] .mchip.is-on { background: #1f1f1f; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); color: #fff; }
 .island[data-theme="formal"] .hchip--static { color: #e6e6e6; }
-.island[data-theme="formal"] .hchip.is-soon { color: var(--dim); }
 .island[data-theme="formal"] .hchip--focus.is-on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4); }
+/* phone: the pressed phone chip gets the white edge of a pressed chip (no accent colour in Classic) */
+.island[data-theme="formal"] .hchip--phone.is-on { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5); color: var(--text); }
 
 /* Round buttons: the play buttons are white with a black glyph. */
 .island[data-theme="formal"] .round-btn { background: #ffffff; color: #000000; box-shadow: none; }
@@ -5518,8 +5604,7 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 .island[data-theme="formal"] .drawer__drop svg { stroke: #e6e6e6; }
 .island[data-theme="formal"].is-dragover .drawer__drop { background: #1c1c1c; box-shadow: inset 0 0 0 1.5px #ffffff; }
 .island[data-theme="formal"].is-dragover .drawer__drop svg { stroke: #ffffff; }
-.island[data-theme="formal"] .drawer__phone,
-.island[data-theme="formal"] .drawer__phone.is-soon {
+.island[data-theme="formal"] .drawer__phone {
   background: #0f0f0f;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
   color: #e6e6e6;

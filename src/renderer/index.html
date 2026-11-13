@@ -34,6 +34,10 @@
         <span id="pillFocus" class="pill__focus" data-i18n-title="focus.pill" hidden>
           <svg viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.9"/><circle class="pill__focus-dot" cx="5" cy="5" r="1.3"/></svg>
         </span>
+        <!-- phone: a small phone outline while the phone share runs (the Drawer's phone panel is open) -->
+        <span id="pillPhone" class="pill__phone" role="img" data-i18n-label="phone.pillLabel" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
+        </span>
         <!-- limits: the highest limit in use, once it passes the first warning threshold -->
         <span id="pillPct" class="pill__pct" hidden><i class="pill__pct-dot"></i><b></b></span>
         <!-- launch: the usage card shown once on every start -->
@@ -123,7 +127,8 @@
             <button id="chipShot" class="hchip hchip--icon" type="button" data-for="drawer" data-i18n-label="shot.button">
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.6 5.6c0-.7.5-1.2 1.2-1.2h1.6l1-1.5h3.2l1 1.5h1.6c.7 0 1.2.5 1.2 1.2v5.6c0 .7-.5 1.2-1.2 1.2H3.8c-.7 0-1.2-.5-1.2-1.2z"/><circle cx="8" cy="8.3" r="2.2"/></svg>
             </button>
-            <button id="chipPhone" class="hchip" type="button" data-for="drawer" data-i18n-title="chip.phoneSoon">
+            <!-- phone: opens and closes the phone panel (aria-pressed while it is open) -->
+            <button id="chipPhone" class="hchip hchip--phone" type="button" data-for="drawer" aria-pressed="false" data-i18n-title="phone.hint">
               <svg class="hchip__icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
               <span id="chipPhoneText" class="hchip__text" data-i18n="chip.phone">Phone</span>
             </button>
@@ -326,7 +331,7 @@
             <div class="drawer__intro">
               <h2 id="drawerTitle" class="drawer__title" data-i18n="drawer.dropTitle">Drop files here</h2>
               <p class="drawer__hint" data-i18n="drawer.dropHint">They wait here until you drag them out · click to open</p>
-              <button id="drawerPhone" class="drawer__phone" type="button" data-i18n-title="chip.phoneSoon">
+              <button id="drawerPhone" class="drawer__phone" type="button" data-i18n-title="phone.hint">
                 <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
                 <span class="drawer__phone-text" data-i18n="drawer.phone">Or get them from your phone</span>
               </button>
@@ -337,10 +342,32 @@
             <span id="drawerCount" class="drawer__count"></span>
             <span id="drawerStatus" class="drawer__status" role="status"></span>
             <button id="drawerClear" class="link-btn drawer__clear" type="button" data-i18n="drawer.clear">Clear</button>
-            <button id="drawerPhoneMini" class="drawer__phone drawer__phone--mini" type="button" data-i18n-title="chip.phoneSoon">
+            <button id="drawerPhoneMini" class="drawer__phone drawer__phone--mini" type="button" data-i18n-title="phone.hint">
               <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4.6" y="1.8" width="6.8" height="12.4" rx="1.6"/><path d="M7.2 11.9h1.6"/></svg>
               <span class="drawer__phone-text" data-i18n="drawer.phone">Or get them from your phone</span>
             </button>
+          </div>
+          <!-- phone: the share panel replaces the tiles while it is open: the QR code (drawn from main's
+               modules with DOM calls) and the link, the network choice, the upload progress, the
+               idle countdown or what went wrong, and Stop. -->
+          <div id="phonePanel" class="phone" hidden>
+            <div id="phoneQr" class="phone__qr" role="img" data-i18n-label="phone.qr"></div>
+            <div class="phone__side">
+              <p id="phoneUrl" class="phone__url"></p>
+              <p id="phoneHint" class="phone__hint" data-i18n="phone.hint">Same Wi-Fi: scan the code or open the link on your phone</p>
+              <div id="phoneAdapterRow" class="phone__adapter" hidden>
+                <span class="phone__label" data-i18n="phone.adapter">Network</span>
+                <div id="phoneAdapter" class="segmented phone__seg" role="radiogroup" data-i18n-label="phone.adapter"></div>
+              </div>
+              <div id="phoneUpload" class="phone__upload" hidden>
+                <span id="phoneUploadText" class="phone__upload-text"></span>
+                <span class="phone__bar"><i id="phoneBar"></i></span>
+              </div>
+              <div class="phone__foot">
+                <span id="phoneStatus" class="phone__status" role="status"></span>
+                <button id="phoneStop" class="btn btn--small phone__stop" type="button" data-i18n="phone.stop">Stop</button>
+              </div>
+            </div>
           </div>
         </div>
 

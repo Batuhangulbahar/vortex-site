@@ -611,3 +611,12 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .playpause.is-paused .when-off { display: inline; }
 
 .note a { white-space: nowrap; }
+
+/* Downloads for both systems, under the main buttons */
+.dl-alt { margin-top: 6px; font-size: 13.5px; color: var(--muted); }
+.dl-alt a { color: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.dl-alt a:hover { color: var(--ink-2); }
+/* How it works, step 2: the Linux line under the SmartScreen chips */
+.step .how-linux { margin-top: 12px; font-size: 14px; color: var(--muted); }
+.step .how-linux code { font-size: 12.5px; overflow-wrap: anywhere; }
+.step .file-link + .file-link { margin-top: 8px; }

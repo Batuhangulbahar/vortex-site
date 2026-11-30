@@ -68,7 +68,7 @@ function openAppArgs(appId) {
 
 function explorerPath() {
   const root = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
-  return path.join(root, 'explorer.exe');
+  return path.win32.join(root, 'explorer.exe');
 }
 
 function readSettings(getConfig) {
@@ -95,7 +95,8 @@ function createNotifications(options = {}) {
     spawnImpl = childProcess.spawn,
     script = SCRIPT,
     now = Date.now,
-    max = MAX_ITEMS
+    max = MAX_ITEMS,
+    platform = process.platform
   } = options;
 
   const emitter = new EventEmitter();
@@ -281,8 +282,11 @@ function createNotifications(options = {}) {
       let done = false;
       const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
       try {
-        // No shell: the app id is one argv entry, never parsed by cmd.exe.
-        const child = spawnImpl(explorerPath(), args, { detached: true, stdio: 'ignore', shell: false });
+        // No shell: the app id is one argv entry, never parsed by cmd.exe / sh.
+        // Linux: the app id is the desktop-file id the notification named, gtk-launch starts it.
+        const child = platform === 'linux'
+          ? spawnImpl('gtk-launch', [appId], { detached: true, stdio: 'ignore', shell: false })
+          : spawnImpl(explorerPath(), args, { detached: true, stdio: 'ignore', shell: false });
         child.once('error', () => finish(false));
         child.once('spawn', () => finish(true));
         if (typeof child.unref === 'function') child.unref();

@@ -167,12 +167,20 @@ test('an app-server that exits early is an error', async () => {
 test('resolveCodexBin: env override, then where, then the default install folder; cached', () => {
   const exists = (p) => ['C:\\env\\codex.exe', 'C:\\where\\codex.exe', 'C:\\L\\Programs\\OpenAI\\Codex\\bin\\codex.exe'].includes(p);
   const where = () => ['C:\\where\\codex', 'C:\\where\\codex.exe'];
-  assert.equal(rpc.resolveCodexBin({ refresh: true, env: { VORTEX_CODEX_BIN: 'C:\\env\\codex.exe' }, where, exists }), 'C:\\env\\codex.exe');
-  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where, exists }), 'C:\\where\\codex.exe');
-  assert.equal(rpc.resolveCodexBin({ refresh: true, env: { LOCALAPPDATA: 'C:\\L' }, where: () => [], exists }),
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: { VORTEX_CODEX_BIN: 'C:\\env\\codex.exe' }, where, exists, platform: 'win32' }), 'C:\\env\\codex.exe');
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where, exists, platform: 'win32' }), 'C:\\where\\codex.exe');
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: { LOCALAPPDATA: 'C:\\L' }, where: () => [], exists, platform: 'win32' }),
     'C:\\L\\Programs\\OpenAI\\Codex\\bin\\codex.exe');
-  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where: () => [], exists }), null);
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where: () => [], exists, platform: 'win32' }), null);
   // Cached until refreshed.
-  assert.equal(rpc.resolveCodexBin({ env: { VORTEX_CODEX_BIN: 'C:\\env\\codex.exe' }, where, exists }), null);
+  assert.equal(rpc.resolveCodexBin({ env: { VORTEX_CODEX_BIN: 'C:\\env\\codex.exe' }, where, exists, platform: 'win32' }), null);
+  rpc.resetBinCache();
+});
+
+test('resolveCodexBin on Linux: PATH hits without .exe, then ~/.local/bin', () => {
+  const exists = (p) => ['/opt/x/codex', '/home/u/.local/bin/codex'].includes(p);
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where: () => ['/usr/bin/codex', '/opt/x/codex'], exists, platform: 'linux' }), '/opt/x/codex');
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: { HOME: '/home/u' }, where: () => [], exists, platform: 'linux' }), '/home/u/.local/bin/codex');
+  assert.equal(rpc.resolveCodexBin({ refresh: true, env: {}, where: () => [], exists, platform: 'linux' }), null);
   rpc.resetBinCache();
 });

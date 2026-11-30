@@ -4729,6 +4729,22 @@ button.pchip {
   pointer-events: none;
 }
 .island[data-timer="paused"] .pill__lumo::after { opacity: 0.55; }
+/* The same progress as a rounded-square frame around the cover art while music has the pill. */
+.island[data-timer][data-mode="music"] .pill__art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(var(--c-accent) calc(var(--timer-pct) * 360deg), var(--ring-track) 0);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  transition: --timer-pct 900ms linear;
+  pointer-events: none;
+}
+.island[data-timer="paused"][data-mode="music"] .pill__art::after { opacity: 0.55; }
 .island[data-timer] .pill__clock, .pill__timer { font-variant-numeric: tabular-nums; }
 .island[data-timer] .pill__clock { min-width: 42px; text-align: right; }
 .island[data-timer="paused"] .pill__clock { color: var(--dim); }

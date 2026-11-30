@@ -33,15 +33,20 @@ function primaryWorkArea() {
   }
 }
 
-function positionWindow(win) {
-  if (!win || win.isDestroyed()) return;
-  const bounds = computeBounds(primaryWorkArea());
-  win.setBounds(bounds);
+// scale: the window grows with the zoom so the panel keeps the same room around it.
+function scaledBounds(scale = 1) {
+  const s = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  return computeBounds(primaryWorkArea(), Math.round(WIDTH * s), Math.round(HEIGHT * s));
 }
 
-function createIslandWindow({ preload, html, search, onLoadError } = {}) {
+function positionWindow(win, scale = 1) {
+  if (!win || win.isDestroyed()) return;
+  win.setBounds(scaledBounds(scale));
+}
+
+function createIslandWindow({ preload, html, search, onLoadError, scale = 1 } = {}) {
   const { BrowserWindow } = electron;
-  const bounds = computeBounds(primaryWorkArea());
+  const bounds = scaledBounds(scale);
   const win = new BrowserWindow({
     ...bounds,
     show: false,

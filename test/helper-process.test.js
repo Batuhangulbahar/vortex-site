@@ -59,7 +59,7 @@ const tick = () => new Promise((r) => setImmediate(r));
 
 test('spawns powershell with the helper script and parent pid', () => {
   const { calls, spawnImpl } = fakeSpawn();
-  const h = createHelper({ name: 'media', script: 'C:\\x\\media.ps1', args: ['-IntervalMs', 500], spawnImpl, parentPid: 4242 });
+  const h = createHelper({ name: 'media', script: 'C:\\x\\media.ps1', args: ['-IntervalMs', 500], spawnImpl, parentPid: 4242, platform: 'win32' });
   h.start();
   assert.equal(calls.length, 1);
   assert.equal(calls[0].command, 'powershell.exe');
@@ -246,4 +246,17 @@ test('packaged builds hand PowerShell the unpacked copy of a helper script', () 
   assert.equal(unpackedPath(dev), dev);
   const already = ['C:', 'r', 'app.asar.unpacked', 'x.ps1'].join(sep);
   assert.equal(unpackedPath(already), already);
+});
+
+test('on Linux a .ps1 helper runs its .linux.js twin on this executable as Node', () => {
+  const { calls, spawnImpl } = fakeSpawn();
+  const h = createHelper({ name: 'media', script: '/opt/Vortex/resources/app.asar/src/helpers/media.ps1', args: ['-IntervalMs', 500], spawnImpl, parentPid: 4242, platform: 'linux' });
+  h.start();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, process.execPath);
+  assert.deepEqual(calls[0].args, [
+    '/opt/Vortex/resources/app.asar.unpacked/src/helpers/media.linux.js', '--parent', '4242', '-IntervalMs', '500'
+  ]);
+  assert.equal(calls[0].options.env.ELECTRON_RUN_AS_NODE, '1');
+  h.stop();
 });

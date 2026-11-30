@@ -54,7 +54,7 @@ test('the default path honours VORTEX_CODEX_HOOKS, then CODEX_HOME', () => {
 
 test('the hook commands are exact and never contain the port or the token', (t) => {
   const p = tmp(t);
-  const c = installer.commandsFor(p.curlConfigPath);
+  const c = installer.commandsFor(p.curlConfigPath, 'win32');
   const curl = '%SystemRoot%\\System32\\curl.exe';
   assert.equal(c.STATUS, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 3 -A vortex-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
   assert.equal(c.END, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 2 -A vortex-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
@@ -289,4 +289,12 @@ test('hasForeignAfterOurs spots a group added after a Vortex group', (t) => {
   data.hooks.Stop.push({ hooks: [{ type: 'command', command: 'late.exe' }] });
   fs.writeFileSync(p.hooksPath, JSON.stringify(data));
   assert.equal(installer.hasForeignAfterOurs(opts(p)), true);
+});
+
+test('POSIX hook commands go through sh with single quotes and /dev/null', (t) => {
+  const p = tmp(t);
+  const c = installer.commandsFor(p.curlConfigPath, 'linux');
+  assert.equal(c.STATUS, `curl -sf -o /dev/null --noproxy '*' --connect-timeout 1 -m 3 -A vortex-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
+  assert.equal(c.PERMIT, `curl -sf --noproxy '*' --connect-timeout 1 -m 55 -A vortex-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
+  assert.throws(() => install(opts(p, { curlConfigPath: path.join(p.dir, "a'b.curl") })), /unsupported/);
 });

@@ -334,7 +334,8 @@ function createPhoneServer({
     }
     if (!final) throw new Error('no free name');
     fs.renameSync(partPath, final);
-    try {
+    // Mark-of-the-web is an NTFS stream: elsewhere "x:Zone.Identifier" would be a stray second file.
+    if (process.platform === 'win32') try {
       fs.writeFileSync(final + ':Zone.Identifier', MOTW);
     } catch {
       // not NTFS (EINVAL/ENOENT): SmartScreen then treats it like a browser download anyway

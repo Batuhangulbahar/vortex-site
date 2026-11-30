@@ -127,11 +127,12 @@ function exists(p) {
 
 // Node for the tap: `where node`, then the default install folder; as a last resort Electron itself
 // (run as Node). Returns {nodePath, nodeIsElectron}.
-function findNode({ where = whereNode, execPath = process.execPath, existsImpl = exists } = {}) {
-  const hit = where().find((p) => /\.exe$/i.test(p) && existsImpl(p));
+function findNode({ where = whereNode, execPath = process.execPath, existsImpl = exists, platform = process.platform } = {}) {
+  const hit = where().find((p) => (platform !== 'win32' || /\.exe$/i.test(p)) && existsImpl(p));
   if (hit) return { nodePath: slash(hit), nodeIsElectron: false };
-  const def = 'C:/Program Files/nodejs/node.exe';
-  if (existsImpl(def)) return { nodePath: def, nodeIsElectron: false };
+  const defs = platform === 'win32' ? ['C:/Program Files/nodejs/node.exe'] : ['/usr/bin/node', '/usr/local/bin/node'];
+  const def = defs.find((p) => existsImpl(p));
+  if (def) return { nodePath: def, nodeIsElectron: false };
   return { nodePath: slash(execPath), nodeIsElectron: !/[\\/]node(\.exe)?$/i.test(execPath) };
 }
 
@@ -152,8 +153,10 @@ function whereNode() {
 }
 
 // Claude Code runs status lines through Git Bash when it is installed.
-function findBash({ env = process.env, existsImpl = exists } = {}) {
-  const candidates = [env.CLAUDE_CODE_GIT_BASH_PATH, 'C:/Program Files/Git/usr/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe'];
+function findBash({ env = process.env, existsImpl = exists, platform = process.platform } = {}) {
+  const candidates = platform === 'win32'
+    ? [env.CLAUDE_CODE_GIT_BASH_PATH, 'C:/Program Files/Git/usr/bin/bash.exe', 'C:/Program Files/Git/bin/bash.exe']
+    : ['/bin/bash', '/usr/bin/bash'];
   const hit = candidates.find((p) => p && existsImpl(p));
   return hit ? slash(hit) : 'bash';
 }

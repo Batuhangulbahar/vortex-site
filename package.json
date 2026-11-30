@@ -2,7 +2,7 @@
   "name": "vortex",
   "productName": "Vortex",
   "version": "0.5.0",
-  "description": "Vortex — a dynamic island for Windows that shows what your AI coding agent is doing.",
+  "description": "Vortex — a dynamic island for Windows and Linux that shows what your AI coding agent is doing.",
   "main": "src/main/main.js",
   "private": true,
   "scripts": {
@@ -10,9 +10,14 @@
     "test": "node --test \"test/*.test.js\"",
     "smoke": "electron . --smoke",
     "icons": "node tools/make-icons.js",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "start:linux": "electron . --ozone-platform=x11",
+    "dist:linux": "electron-builder --linux AppImage"
   },
-  "author": "Batu",
+  "author": {
+    "name": "Batu",
+    "email": "batu@users.noreply.github.com"
+  },
   "license": "UNLICENSED",
   "devDependencies": {
     "electron": "^45.2.1",
@@ -65,6 +70,28 @@
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png",
+      "category": "Utility",
+      "executableArgs": [
+        "--ozone-platform=x11"
+      ],
+      "synopsis": "Dynamic island for AI coding agents",
+      "artifactName": "Vortex-${version}.${ext}",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "vortex"
+        }
+      }
     }
   },
   "dependencies": {

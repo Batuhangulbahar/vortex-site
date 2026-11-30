@@ -40,6 +40,8 @@ contextBridge.exposeInMainWorld('vortex', {
   connect: () => ipcRenderer.invoke('vortex:connect'),
   disconnect: () => ipcRenderer.invoke('vortex:disconnect'),
   setInteractive: (on) => ipcRenderer.send('vortex:interactive', Boolean(on)),
+  // Linux: X11 click-through forwards no mouse moves, so main hit-tests the cursor against these.
+  setHitRects: (rects) => ipcRenderer.send('vortex:hit-rects', Array.isArray(rects) ? rects : []),
   setExpanded: (on) => ipcRenderer.send('vortex:expanded', Boolean(on)),
   ready: () => ipcRenderer.send('vortex:ready'),
 

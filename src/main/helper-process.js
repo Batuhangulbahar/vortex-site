@@ -44,6 +44,23 @@ function unpackedPath(file) {
     : file;
 }
 
+// Linux: every foo.ps1 has a foo.linux.js twin that speaks the same JSON-line protocol. It runs on the
+// Electron binary itself (ELECTRON_RUN_AS_NODE), or on plain Node when tests run under Node.
+function linuxScript(script) {
+  return unpackedPath(String(script).replace(/\.ps1$/i, '.linux.js'));
+}
+
+function launchSpec(platform, command, script, parentPid, args) {
+  if (platform === 'linux' && /\.ps1$/i.test(String(script))) {
+    return {
+      command: process.execPath,
+      args: [linuxScript(script), '--parent', String(parentPid), ...args.map(String)],
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }
+    };
+  }
+  return { command, args: powershellArgs(script, parentPid, args), env: undefined };
+}
+
 function powershellArgs(script, parentPid, args) {
   return [
     '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
@@ -75,6 +92,7 @@ function createHelper({
   spawnImpl = childProcess.spawn,
   command = 'powershell.exe',
   parentPid = process.pid,
+  platform = process.platform,
   noRestartCodes = [],
   timers = {}
 } = {}) {
@@ -169,10 +187,10 @@ function createHelper({
     setStatus('starting');
     let c;
     try {
-      c = spawnImpl(command, powershellArgs(script, parentPid, args), {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe']
-      });
+      const spec = launchSpec(platform, command, script, parentPid, args);
+      const spawnOpts = { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] };
+      if (spec.env) spawnOpts.env = spec.env;
+      c = spawnImpl(spec.command, spec.args, spawnOpts);
     } catch (err) {
       onExit(null, { code: null, signal: null, spawnError: err && err.code });
       return;

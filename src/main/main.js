@@ -19,7 +19,7 @@ const { createClipboardHistory, createClipboardPoller, htmlToText, sha1, hashIma
 const { createNotes, MAX_TEXT: NOTES_MAX_TEXT } = require('./notes');
 // shot: the screenshot service (Electron-free; main injects the capture) and the accelerator helpers
 // shared with the renderer's capture-key recorder.
-const { createScreenshotService, createCapture } = require('./screenshot');
+const { createScreenshotService, createCapture, createLinuxCapture } = require('./screenshot');
 const Accel = require('../shared/accel');
 // phone: the LAN share (Electron-free), the PC's Wi-Fi / Ethernet addresses and the QR modules.
 const { createPhoneServer, lanAddresses, qrModules } = require('./phone-share');
@@ -75,6 +75,22 @@ if (SMOKE) {
 }
 
 app.setAppUserModelId('com.batu.vortex');
+
+// Linux: under Wayland a window may not place itself, stay above others or pass clicks through, which
+// the island needs (top-center, always on top, click-through outside the pill). Run on XWayland
+// instead, unless VORTEX_WAYLAND=1 asks for native Wayland. Must happen before 'ready'.
+// app.commandLine.appendSwitch('ozone-platform') comes too late (the window never maps), so without the
+// flag on the real command line Vortex starts itself again with it and leaves.
+const LINUX_NEEDS_X11 = process.platform === 'linux'
+  && process.env.VORTEX_WAYLAND !== '1'
+  && !!process.env.WAYLAND_DISPLAY
+  && !process.argv.some((a) => /^--ozone-platform(=|$)/.test(a));
+if (LINUX_NEEDS_X11) {
+  // An AppImage is mounted only while its first process runs: start the .AppImage file again instead.
+  if (process.env.APPIMAGE) app.relaunch({ execPath: process.env.APPIMAGE, args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  else app.relaunch({ args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+}
 
 // ---------- Shared state ----------
 
@@ -1767,8 +1783,10 @@ const SETTABLE = {
   spotifyClientId: (v) => typeof v === 'string' && /^[A-Za-z0-9]{0,64}$/.test(v.trim()),
   // v0.4
   effects: isBool,
+  alwaysAnimate: isBool,
   // v0.5: open-panel size ('classic' | 'large'), checked by config.js
   islandSize: (v) => require('./config').isIslandSize(v),
+  uiScale: (v) => require('./config').isUiScale(v),
   // v0.5: what the idle pill shows next to the clock (a date format or 'weather'), checked by config.js
   pillDate: (v) => require('./config').isPillDate(v),
   // limits: warnings on/off, the three thresholds (5..100, ascending), Lumo's sleep threshold, and
@@ -1832,9 +1850,21 @@ function loginItemOptions() {
 
 // startup: the real state, read back from Windows (cached; refreshed at start, after a change and
 // whenever the island opens).
+// Linux: ~/.config/autostart/vortex.desktop (autostart-linux.js). Packaged as an AppImage the entry
+// points at the AppImage file itself ($APPIMAGE), since the mounted path changes every run.
+function linuxAutostart() {
+  const exe = process.env.APPIMAGE || process.execPath;
+  const args = app.isPackaged ? [] : [path.resolve(app.getAppPath())];
+  return require('./autostart-linux').createAutostart({ command: [exe, '--ozone-platform=x11', ...args] });
+}
+
 function readLoginItem() {
   if (SMOKE) {
     ctx.loginItem = { supported: true, on: ctx.config.get().launchAtLogin === true, blocked: false, error: ctx.loginItemError || null };
+    return ctx.loginItem;
+  }
+  if (process.platform === 'linux') {
+    ctx.loginItem = { supported: true, on: linuxAutostart().read().on, blocked: false, error: ctx.loginItemError || null };
     return ctx.loginItem;
   }
   try {
@@ -1856,7 +1886,8 @@ function applyLoginItem(on) {
   try {
     // startup: the same path/args as readLoginItem, or Windows compares another entry; enabled: true
     // because this runs only for an explicit toggle or to re-create a missing entry (see start()).
-    app.setLoginItemSettings({ ...loginItemOptions(), openAtLogin: want, enabled: true });
+    if (process.platform === 'linux') linuxAutostart().set(want);
+    else app.setLoginItemSettings({ ...loginItemOptions(), openAtLogin: want, enabled: true });
     ctx.loginItemError = null;
   } catch (err) {
     console.warn('[vortex] could not change launch-at-login:', errMessage(err));
@@ -1948,6 +1979,8 @@ function setSettings(partial, opts) {
       applyNotificationConfig();
     }
     if ('codexUsage' in patch) applyCodexUsage(patch.codexUsage);
+    if ('uiScale' in patch) applyUiScale();
+    if ('alwaysAnimate' in patch) applyMotion();
     // A changed threshold may already be crossed: that fires on this evaluation, by design.
     if (['limitThresholds', 'lumoSleepAt', 'limitAlerts', 'limitRenewDays', 'limitRenewHourAlert'].some((k) => k in patch)) runLimits();
     scheduleBroadcast();
@@ -1970,8 +2003,15 @@ function registerIpc() {
   });
   ipcMain.on('vortex:interactive', (event, on) => {
     if (!fromIsland(event)) return;
+    if (process.platform === 'linux') return; // the window shape does the click-through (applyLinuxShape)
     if (on) ctx.win.setIgnoreMouseEvents(false);
     else ctx.win.setIgnoreMouseEvents(true, { forward: true });
+  });
+  ipcMain.on('vortex:hit-rects', (event, rects) => {
+    if (!fromIsland(event) || !Array.isArray(rects)) return;
+    if (process.platform !== 'linux') return;
+    ctx.hitRects = rects.slice(0, 4).filter((r) => r && [r.x, r.y, r.width, r.height].every(Number.isFinite));
+    applyLinuxShape();
   });
   ipcMain.on('vortex:expanded', (event, on) => {
     if (!fromIsland(event)) return;
@@ -2269,7 +2309,7 @@ function startScreenshot() {
   try {
     ctx.shot = createScreenshotService({
       picturesDir: SMOKE ? path.join(app.getPath('userData'), 'pictures') : app.getPath('pictures'),
-      capture: SMOKE ? smokeShotCapture : createCapture({ screen, desktopCapturer }),
+      capture: SMOKE ? smokeShotCapture : (process.platform === 'linux' ? createLinuxCapture() : createCapture({ screen, desktopCapturer })),
       onSaved: onScreenshotSaved
     });
   } catch (err) {
@@ -2584,6 +2624,69 @@ function afterChange(result) {
 // update: asks GitHub for the latest release (updater.js); in a packaged build the verified
 // installer can be downloaded and run. Unpackaged (npm start) only opens the release page.
 const INSTALL_WATCH_MS = 2000;
+// Linux click-through: XWayland only learns where the cursor is while it is over an X11 window that
+// takes input, so an ignoring window can never notice the pointer arriving. Instead the window is
+// cut to the shape of the pill / panel (plus room for the shadow): inside it takes clicks like any
+// window, outside them clicks fall through to what is behind. Rects come from the renderer.
+const SHAPE_PAD = 18;
+
+// scale: Settings > Island scale zooms the page and grows the window by the same factor.
+function uiScaleFactor() {
+  const v = ctx.config ? ctx.config.get().uiScale : 100;
+  return Number.isFinite(v) && v >= 50 && v <= 300 ? v / 100 : 1;
+}
+
+// motion: Chromium takes prefers-reduced-motion from the desktop (on Linux GTK's
+// gtk-enable-animations, which KDE turns off with its animation speed at 0). With alwaysAnimate the
+// island page is told "no preference" through the DevTools protocol, live, without a restart.
+function applyMotion() {
+  if (!winAlive() || SMOKE) return;
+  const wc = ctx.win.webContents;
+  const always = !ctx.config || ctx.config.get().alwaysAnimate !== false;
+  try {
+    if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+    wc.debugger.sendCommand('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: always ? 'no-preference' : '' }]
+    }).catch((err) => console.warn('[vortex] motion override failed:', errMessage(err)));
+  } catch (err) {
+    console.warn('[vortex] motion override unavailable:', errMessage(err));
+  }
+}
+
+function applyUiScale() {
+  if (!winAlive()) return;
+  const f = uiScaleFactor();
+  const { positionWindow } = require('./window');
+  positionWindow(ctx.win, f);
+  ctx.win.webContents.setZoomFactor(f);
+  ctx.linuxShapeKey = null;
+  if (process.platform === 'linux') applyLinuxShape();
+}
+function applyLinuxShape() {
+  const win = ctx.win;
+  if (!win || win.isDestroyed() || typeof win.setShape !== 'function') return;
+  const b = win.getBounds();
+  const f = uiScaleFactor(); // renderer rects are CSS px; the shape is in window px
+  const rects = (ctx.hitRects || []).map((r) => {
+    const x = Math.max(0, Math.floor((r.x - SHAPE_PAD) * f));
+    const y = Math.max(0, Math.floor((r.y - SHAPE_PAD) * f));
+    return {
+      x,
+      y,
+      width: Math.max(1, Math.min(b.width - x, Math.ceil((r.width + SHAPE_PAD * 2) * f))),
+      height: Math.max(1, Math.min(b.height - y, Math.ceil((r.height + SHAPE_PAD * 2) * f)))
+    };
+  });
+  if (rects.length === 0) return;
+  const key = JSON.stringify(rects);
+  if (key === ctx.linuxShapeKey) return;
+  ctx.linuxShapeKey = key;
+  win.setIgnoreMouseEvents(false);
+  win.setShape(rects);
+}
+
+// Linux: the release carries a Windows installer, so an update only opens the release page there.
+const CAN_SELF_INSTALL = app.isPackaged && process.platform === 'win32';
 
 function startUpdater() {
   ctx.updater = createUpdater({
@@ -2591,7 +2694,7 @@ function startUpdater() {
     fetch: (...a) => net.fetch(...a),
     dir: app.getPath('userData'),
     tmpDir: path.join(app.getPath('temp'), 'vortex-update'),
-    packaged: app.isPackaged,
+    packaged: CAN_SELF_INSTALL,
     isEnabled: () => ctx.config.get().autoUpdateCheck !== false,
     onChange: scheduleBroadcast,
     onAvailable: (latest) => signalRenderer({ type: 'update', phase: 'available', version: latest.version }),
@@ -2613,7 +2716,7 @@ function updateState() {
 // can let the process start and kill it at once (exit status 0xC0E90002, seen on this PC with
 // an unsigned compiler); 'spawn' alone would then quit Vortex with nothing installed.
 function installUpdate() {
-  const plan = app.isPackaged && ctx.updater ? ctx.updater.installable() : null;
+  const plan = CAN_SELF_INSTALL && ctx.updater ? ctx.updater.installable() : null;
   if (!plan) return INVALID;
   flushStores(); // the installer may close Vortex.exe before shutdown() runs
   ctx.updateInstalling = true;
@@ -2662,7 +2765,7 @@ function installUpdate() {
 
 function registerIpcUpdate() {
   handleIsland('vortex:update-check', () => (ctx.updater ? ctx.updater.check({ manual: true }).then(afterChange) : INVALID));
-  handleIsland('vortex:update-download', () => (app.isPackaged && ctx.updater ? ctx.updater.download().then(afterChange) : INVALID));
+  handleIsland('vortex:update-download', () => (CAN_SELF_INSTALL && ctx.updater ? ctx.updater.download().then(afterChange) : INVALID));
   handleIsland('vortex:update-install', () => installUpdate());
   handleIsland('vortex:update-open', (target) => {
     if (!ctx.updater) return INVALID;
@@ -3042,6 +3145,7 @@ function createWindow() {
   if (typeof storedTheme === 'string') params.set('theme', storedTheme);
   const search = [DEMO ? 'demo' : SMOKE ? 'smoke' : '', params.toString()].filter(Boolean).join('&');
   const win = createIslandWindow({
+    scale: uiScaleFactor(),
     search: search || undefined,
     onLoadError: (err) => {
       if (SMOKE) failSmoke(new Error(`island UI failed to load: ${errMessage(err)}`));
@@ -3067,11 +3171,14 @@ function createWindow() {
   const resetInteraction = () => {
     if (!winAlive()) return;
     ctx.win.setIgnoreMouseEvents(true, { forward: true });
+    ctx.linuxShapeKey = null;
     ctx.expanded = false;
     watchDrawer(false); // the new page starts closed and will not report it
   };
   win.webContents.on('did-finish-load', () => {
     resetInteraction();
+    win.webContents.setZoomFactor(uiScaleFactor());
+    applyMotion();
     ctx.artSent.clear();
     sendStateNow();
   });
@@ -3088,7 +3195,7 @@ function createWindow() {
   let recenterTimer = null;
   const recenter = () => {
     clearTimeout(recenterTimer);
-    recenterTimer = setTimeout(() => positionWindow(ctx.win), 150);
+    recenterTimer = setTimeout(() => positionWindow(ctx.win, uiScaleFactor()), 150);
   };
   screen.on('display-metrics-changed', recenter);
   screen.on('display-added', recenter);
@@ -3272,7 +3379,9 @@ process.on('unhandledRejection', (err) => {
   console.error('[vortex] unhandled rejection:', err);
 });
 
-if (!app.requestSingleInstanceLock()) {
+if (LINUX_NEEDS_X11) {
+  // Leaving: the copy started above with --ozone-platform=x11 takes the single-instance lock.
+} else if (!app.requestSingleInstanceLock()) {
   if (SMOKE) {
     console.error('[vortex-smoke] FAILED: another Vortex instance uses the same data directory');
     app.exit(1);

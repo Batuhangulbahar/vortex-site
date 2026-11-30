@@ -275,13 +275,13 @@ test('clear, markRead and the unread count', () => {
 });
 
 test('open launches explorer with the app id as a single argv entry, no shell', async () => {
-  const { n, toast, spawned } = setup();
+  const { n, toast, spawned } = setup({}, { options: { platform: 'win32' } });
   toast(1, { appId: 'Microsoft.YourPhone_8wekyb3d8bbwe!App' });
   toast(2);
   assert.equal(await n.open(1), true);
   assert.equal(spawned.length, 1);
   assert.ok(/explorer\.exe$/i.test(spawned[0].file));
-  assert.ok(path.isAbsolute(spawned[0].file));
+  assert.ok(path.win32.isAbsolute(spawned[0].file));
   assert.deepEqual(spawned[0].args, ['shell:AppsFolder\\Microsoft.YourPhone_8wekyb3d8bbwe!App']);
   assert.equal(spawned[0].opts.shell, false);
   assert.deepEqual(n.getState().items.map((i) => i.id), [2]); // the clicked card is gone
@@ -392,4 +392,14 @@ test('strip: the arrive payload hides title and body when notificationContent is
   assert.equal(arrived[0].body, '');
   assert.equal(arrived[0].contentHidden, true);
   assert.ok(!JSON.stringify(arrived).includes('secret'));
+});
+
+test('on Linux open runs gtk-launch with the desktop-file id, no shell', async () => {
+  const { n, toast, spawned } = setup({}, { options: { platform: 'linux' } });
+  toast(1, { appId: 'org.telegram.desktop' });
+  assert.equal(await n.open(1), true);
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].file, 'gtk-launch');
+  assert.deepEqual(spawned[0].args, ['org.telegram.desktop']);
+  assert.equal(spawned[0].opts.shell, false);
 });

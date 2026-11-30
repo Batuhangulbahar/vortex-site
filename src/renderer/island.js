@@ -336,6 +336,7 @@
     effectsHint: $('effectsHint'),
     launchAtLoginHint: $('launchAtLoginHint'), // startup:
     sizeSeg: $('sizeSeg'),
+    scaleSeg: $('scaleSeg'),
     pillDateSeg: $('pillDateSeg'),
     // renew
     renewDaysSeg: $('renewDaysSeg'),
@@ -420,6 +421,8 @@
   let hoverTimer = null;
   let minuteTimer = null;
   let interactive = false;
+  let lastHitRects = ''; // Linux window shape (reportHitRects)
+  let shapeAnimUntil = 0;
   let pillMode = 'idle';
   // Motion (see "v0.6 motion" in island.css).
   const SIZE_MS = 320; // the panel's glide to a new frame (--size-dur in island.css)
@@ -614,7 +617,7 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V', screenshotShortcut: 'Control+Alt+S',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, islandSize: 'classic',
+      focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, alwaysAnimate: true, islandSize: 'classic', uiScale: 100,
       pillDate: 'short', theme: 'formal', themeAccent: 'azure',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
@@ -1891,8 +1894,9 @@
     if (peekCurrent) return 'peek';
     if (osd) return 'osd';
     if (tone === 'done' || tone === 'error') return 'claude';
-    if (timerActive()) return 'idle'; // timer: the countdown outranks the music
+    // timer: playing music takes the pill; the countdown stays as the ring around the cover art
     if (musicVisible(now)) return 'music';
+    if (timerActive()) return 'idle';
     return 'idle';
   }
 
@@ -6475,6 +6479,15 @@
       b.setAttribute('aria-checked', String(checked));
       b.tabIndex = checked ? 0 : -1;
     }
+    // scale: the zoom choice
+    const scale = Number(state.settings.uiScale) || 100;
+    if (dom.scaleSeg) {
+      for (const b of dom.scaleSeg.querySelectorAll('button[data-scale]')) {
+        const checked = Number(b.dataset.scale) === scale;
+        b.setAttribute('aria-checked', String(checked));
+        b.tabIndex = checked ? 0 : -1;
+      }
+    }
     renderPillDateChoices();
     renderSwitches();
     renderHideTabs(); // tabs:
@@ -6930,6 +6943,8 @@
   }
 
   function setExpanded(next, opts) {
+    shapeAnimUntil = Date.now() + 700; // Linux window shape: the whole window while it opens / closes
+    setTimeout(reportHitRects, 0);
     const options = opts || {};
     const value = !!next;
     if (value === expanded) {
@@ -7158,6 +7173,27 @@
     api.setInteractive(want);
   }
 
+  // Linux: the window gets no mouse moves while it lets clicks through, so it can never notice the
+  // pointer arriving. Main polls the cursor against the visible pill / panel rects sent from here.
+  function reportHitRects() {
+    if (typeof api.setHitRects !== 'function') return;
+    const nodes = expanded ? [dom.panel] : [dom.pill];
+    const rects = [];
+    if (Date.now() < shapeAnimUntil) {
+      rects.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+      nodes.length = 0;
+    }
+    for (const node of nodes) {
+      if (!node) continue;
+      const r = node.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) rects.push({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+    }
+    const key = JSON.stringify(rects);
+    if (key === lastHitRects) return;
+    lastHitRects = key;
+    api.setHitRects(rects);
+  }
+
   function recheckHover() {
     clearTimeout(hoverTimer);
     syncInteractive();
@@ -7193,6 +7229,7 @@
   }
 
   function bindEvents() {
+    setInterval(reportHitRects, 80);
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
     bindTimerEvents(); // timer:
@@ -7471,6 +7508,22 @@
         const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
         const next = buttons[(current + step + buttons.length) % buttons.length];
         changeSetting({ themeAccent: next.dataset.accentChoice });
+        next.focus();
+      });
+    }
+    if (dom.scaleSeg) {
+      dom.scaleSeg.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-scale]');
+        if (b) changeSetting({ uiScale: Number(b.dataset.scale) });
+      });
+      dom.scaleSeg.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const buttons = [...dom.scaleSeg.querySelectorAll('button[data-scale]')];
+        const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+        const next = buttons[(current + step + buttons.length) % buttons.length];
+        changeSetting({ uiScale: Number(next.dataset.scale) });
         next.focus();
       });
     }

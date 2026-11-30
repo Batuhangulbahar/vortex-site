@@ -376,8 +376,8 @@ test('upload of two files lands in the downloads dir with unique sanitized names
   // Mark-of-the-Web, where the volume supports alternate data streams.
   const probe = path.join(ctx.downloads, 'probe.txt');
   fs.writeFileSync(probe, 'p');
-  let ads = true;
-  try {
+  let ads = process.platform === 'win32'; // elsewhere a ':' name is just another file, never MOTW
+  if (ads) try {
     fs.writeFileSync(probe + ':Zone.Identifier', '');
   } catch {
     ads = false;

@@ -121,7 +121,7 @@ test('tray keys exist in both locales when the locale files are present', (t) =>
 });
 
 const V01_BRIDGE = ['connect', 'decide', 'disconnect', 'onCommand', 'onSignal', 'onState', 'ready', 'setExpanded',
-  'setInteractive', 'setSettings'];
+  'setInteractive', 'setHitRects', 'setSettings'];
 const V02_BRIDGE = ['onArt', 'media', 'seek', 'setVolume', 'mute', 'stepVolume', 'weatherSearch', 'weatherRefresh',
   'notificationOpen', 'notificationDismiss', 'notificationsClear', 'notificationsMarkRead', 'ytmSearch', 'ytmPlay',
   'ytmConnect', 'spotifyConnect', 'spotifyDisconnect', 'spotifySearch', 'spotifyPlay'];
@@ -465,7 +465,8 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
   assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'\]/);
   assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
   assert.match(js, /sig\.late === true/, 'the late end path');
-  assert.match(js, /if \(timerActive\(\)\) return 'idle';/, 'the running timer outranks the music');
+  assert.match(js, /if \(musicVisible\(now\)\) return 'music';\n    if \(timerActive\(\)\) return 'idle';/, 'music takes the pill, the timer stays as a ring');
+  assert.match(fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8'), /\.island\[data-timer\]\[data-mode="music"\] \.pill__art::after/, 'the timer ring around the cover art');
   const sound = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'sound.js'), 'utf8');
   assert.match(sound, /\n    alarm\(t\) \{/);
   const css = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.css'), 'utf8');

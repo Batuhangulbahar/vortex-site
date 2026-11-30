@@ -28,7 +28,10 @@ const CONFIG_CACHE_MS = 10 * 1000;
 const STATUSES = new Set(['connected', 'not-running', 'unauthorized', 'api-disabled', 'unknown']);
 
 function defaultAppConfigPath() {
-  const appData = process.env.APPDATA || '';
+  // Windows: %APPDATA%; Linux: $XDG_CONFIG_HOME or ~/.config (where Electron keeps userData).
+  const appData = process.platform === 'win32'
+    ? (process.env.APPDATA || '')
+    : (process.env.XDG_CONFIG_HOME || (process.env.HOME ? path.join(process.env.HOME, '.config') : ''));
   return appData ? path.join(appData, 'YouTube Music', 'config.json') : '';
 }
 

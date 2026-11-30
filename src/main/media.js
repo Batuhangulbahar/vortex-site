@@ -26,6 +26,10 @@ function friendlyApp(id, fallback) {
   if (s.includes('opera')) return 'Opera';
   if (s.includes('firefox') || s === '308046b0af4a39cb') return 'Firefox';
   if (s.includes('chrome')) return 'Chrome';
+  if (s.includes('chromium')) return 'Chromium';
+  if (s.includes('brave')) return 'Brave';
+  if (s.includes('vivaldi')) return 'Vivaldi';
+  if (/^vlc(\.|$)/.test(s)) return 'VLC';
   let name = raw.replace(/#\d+$/, '');
   if (/[\\/]/.test(name)) name = name.split(/[\\/]/).pop();
   if (name.includes('!')) name = name.split('!').pop();

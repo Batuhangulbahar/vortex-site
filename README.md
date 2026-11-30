@@ -37,6 +37,19 @@ Masaüstündeki **Vortex** kısayolu da aynı işi yapar.
 - **Başlatıcı**: alt şeritteki yeni Başlatıcı sekmesi sık açtığın uygulamaları, kısayolları, klasörleri ve dosyaları tutar (en çok 24). **Ekle** düğmesi Windows'un dosya seçicisini açar ya da öğeleri sekmeye sürükleyip bırakırsın; Başlat menüsündeki bir kısayolu sürüklemek ayarlarını korur. Tıkla → açılır, ada kapanır. × kaldırır; sürükleyerek ya da Alt+← / Alt+→ ile sıralanır. Liste `launcher.json` dosyasında; Vortex dosyaların kendisini kopyalamaz.
 - **Güncellemeler**: Vortex açıldıktan yaklaşık 30 sn sonra ve 6 saatte bir GitHub'daki son sürümü denetler (Ayarlar › Hakkında'dan kapatılır; **Şimdi denetle** her zaman çalışır). Yeni sürüm varsa durum çizgisi bir kez mavi olur, Ana sayfada küçük bir kart çıkar; pencere açılmaz. Kurulu sürümde **İndir** dosyayı yalnız GitHub'dan indirir, boyutunu (ve GitHub verdiyse SHA-256 özetini) denetler, sonra **Yeniden başlat ve kur** sessiz kurar ve Vortex'i yeniden açar. Proje klasöründen çalışan kopyada düğme sürüm sayfasını tarayıcıda açar. Kurulum dosyası imzasız olduğu için Windows SmartScreen uyarabilir, Akıllı Uygulama Denetimi açıksa engelleyebilir; o zaman dosyayı göster ya da sürüm sayfasından elle kur. GitHub'a kimlik bilgisi gönderilmez.
 
+## Linux
+
+Linux'ta (KDE Plasma, Wayland veya X11) çalışır. / Runs on Linux (KDE Plasma, Wayland or X11).
+
+- Çalıştır / Run: `npm run start:linux` (or `npm start`; under Wayland Vortex restarts itself with `--ozone-platform=x11`, set `VORTEX_WAYLAND=1` to stay native).
+- Paket / Package: `npm run dist:linux` → `dist/Vortex-<version>.AppImage` (needs `fuse2` to run; `dist/linux-unpacked/vortex` runs without it).
+- Ada XWayland'de açılır: Wayland'de pencere kendini üstte ortaya koyamaz ve tıklamaları geçiremez. / The island runs on XWayland: native Wayland windows cannot place themselves or pass clicks through.
+- Yardımcılar / Helpers: every `src/helpers/*.ps1` has a `*.linux.js` twin with the same JSON-line protocol:
+  media → `playerctl` (MPRIS), audio → `wpctl` (PipeWire, `pactl` fallback), notifications → `busctl monitor` on `org.freedesktop.Notifications`.
+- Ekran görüntüsü / Screenshot: `spectacle`, then `grim`, `gnome-screenshot`, `scrot`.
+- Oturum açılışında başlat / Launch at login: `~/.config/autostart/vortex.desktop`.
+- Güncelleme / Updates: Linux only opens the release page (the release carries a Windows installer).
+
 ## Geliştirme / Development
 
 ```

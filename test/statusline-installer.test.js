@@ -243,9 +243,12 @@ test('electron fallback: the bash-only prefix runs Electron as Node', () => {
   const cmd = S.buildTapCommand({ nodePath: 'C:\\Apps\\Vortex\\electron.exe', nodeIsElectron: true, tapPath: 'C:\\x\\vortex-statusline-tap.js', port: 1, token: TOKEN, original: 'echo hi', bashPath: 'bash' });
   assert.ok(cmd.startsWith('ELECTRON_RUN_AS_NODE=1 "C:/Apps/Vortex/electron.exe"'));
   assert.equal(S.parseTapCommand(cmd).original, 'echo hi');
-  assert.deepEqual(S.findNode({ where: () => [], execPath: 'C:\\Apps\\Vortex\\electron.exe', existsImpl: () => false }),
+  assert.deepEqual(S.findNode({ where: () => [], execPath: 'C:\\Apps\\Vortex\\electron.exe', existsImpl: () => false, platform: 'win32' }),
     { nodePath: 'C:/Apps/Vortex/electron.exe', nodeIsElectron: true });
-  assert.deepEqual(S.findNode({ where: () => ['C:\\nvm\\node.exe'], existsImpl: () => true }), { nodePath: 'C:/nvm/node.exe', nodeIsElectron: false });
-  assert.equal(S.findBash({ env: { CLAUDE_CODE_GIT_BASH_PATH: 'D:\\Git\\bin\\bash.exe' }, existsImpl: () => true }), 'D:/Git/bin/bash.exe');
-  assert.equal(S.findBash({ env: {}, existsImpl: () => false }), 'bash');
+  assert.deepEqual(S.findNode({ where: () => ['C:\\nvm\\node.exe'], existsImpl: () => true, platform: 'win32' }), { nodePath: 'C:/nvm/node.exe', nodeIsElectron: false });
+  assert.equal(S.findBash({ env: { CLAUDE_CODE_GIT_BASH_PATH: 'D:\\Git\\bin\\bash.exe' }, existsImpl: () => true, platform: 'win32' }), 'D:/Git/bin/bash.exe');
+  assert.equal(S.findBash({ env: {}, existsImpl: () => false, platform: 'win32' }), 'bash');
+  // Linux: node from PATH (no .exe), bash from /bin.
+  assert.deepEqual(S.findNode({ where: () => ['/usr/bin/node'], existsImpl: () => true, platform: 'linux' }), { nodePath: '/usr/bin/node', nodeIsElectron: false });
+  assert.equal(S.findBash({ env: {}, existsImpl: (p) => p === '/bin/bash', platform: 'linux' }), '/bin/bash');
 });

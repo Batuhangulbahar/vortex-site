@@ -116,6 +116,38 @@ function createCapture({ screen, desktopCapturer } = {}) {
   };
 }
 
+// Linux (Wayland or X11): the desktop's own screenshot tool writes a PNG of the screen under the cursor
+// without asking. KDE spectacle first, then grim (wlroots), gnome-screenshot, scrot (X11).
+const LINUX_TOOLS = [
+  ['spectacle', (f) => ['-b', '-n', '-m', '-o', f]],
+  ['grim', (f) => [f]],
+  ['gnome-screenshot', (f) => ['-f', f]],
+  ['scrot', (f) => ['-o', f]]
+];
+
+function createLinuxCapture({ execFile = require('node:child_process').execFile, fs = nodeFs, os = require('node:os') } = {}) {
+  return async function captureWithTool() {
+    const tmp = path.join(os.tmpdir(), `vortex-shot-${process.pid}-${Date.now()}.png`);
+    try {
+      for (const [cmd, argv] of LINUX_TOOLS) {
+        const res = await new Promise((resolve) => {
+          execFile(cmd, argv(tmp), { timeout: 15000 }, (err) => resolve(err ? (err.code === 'ENOENT' ? 'missing' : 'failed') : 'ok'));
+        });
+        if (res === 'missing') continue;
+        if (res !== 'ok' || !fs.existsSync(tmp)) return { error: 'capture-failed' };
+        const png = fs.readFileSync(tmp);
+        if (!png.length || png[0] !== 0x89) return { error: 'capture-failed' };
+        return { png, width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
+      }
+      return { error: 'no-source' };
+    } catch {
+      return { error: 'capture-failed' };
+    } finally {
+      try { fs.unlinkSync(tmp); } catch { /* not written */ }
+    }
+  };
+}
+
 function createScreenshotService({ picturesDir, capture, now = Date.now, fs = nodeFs, onSaved } = {}) {
   const folder = typeof picturesDir === 'string' && picturesDir ? path.join(picturesDir, DIR_NAME) : null;
   let lastError = null;
@@ -188,6 +220,7 @@ module.exports = {
   createScreenshotService,
   createCapture,
   screenshotFileName,
+  createLinuxCapture,
   uniqueFile,
   pickDisplay,
   matchSource,

@@ -11,6 +11,9 @@ const FILE_NAME = 'config.json';
 // Open-panel sizes. Settings always opens larger; this picks the size of every other view.
 const ISLAND_SIZES = ['classic', 'large'];
 const DEFAULT_ISLAND_SIZE = 'classic';
+// scale: the whole island (pill, panel, Settings) is zoomed by this percentage.
+const UI_SCALES = [100, 115, 130, 150];
+const DEFAULT_UI_SCALE = 100;
 
 // What the idle closed pill shows next to the clock: a date in one of four formats, the
 // weather (the earlier look) or the countdown to the nearest limit renewal.
@@ -82,7 +85,11 @@ function defaultConfig() {
     spotifyRefresh: null, // written by spotify.js, encrypted with safeStorage ("safe:<base64>")
     // v0.4
     effects: true, // WebGL light behind the island (renderer/shader.js)
+    // motion: true keeps Vortex's animations on even when the system asks for reduced motion
+    // (KDE with animations off reports that to Chromium); false follows the system.
+    alwaysAnimate: true,
     // v0.5
+    uiScale: DEFAULT_UI_SCALE, // scale: 100 | 115 | 130 | 150 (%)
     islandSize: DEFAULT_ISLAND_SIZE, // 'classic' (smaller, narrower) or 'large' (the 560 x 218 panel)
     pillDate: DEFAULT_PILL_DATE, // next to the clock on the closed pill: a date format or 'weather'
     // limits
@@ -107,6 +114,10 @@ function defaultConfig() {
     // (see createConfig) and the flag keeps any later choice from being overridden again.
     themeMigratedClassic: true
   };
+}
+
+function isUiScale(value) {
+  return UI_SCALES.includes(value);
 }
 
 function isIslandSize(value) {
@@ -154,6 +165,7 @@ function isLumoSleepAt(value) {
 // default when read from disk.
 const CHOICES = {
   islandSize: { valid: isIslandSize, fallback: DEFAULT_ISLAND_SIZE },
+  uiScale: { valid: isUiScale, fallback: DEFAULT_UI_SCALE },
   pillDate: { valid: isPillDate, fallback: DEFAULT_PILL_DATE },
   limitThresholds: { valid: isLimitThresholds, fallback: DEFAULT_LIMIT_THRESHOLDS },
   lumoSleepAt: { valid: isLumoSleepAt, fallback: DEFAULT_LUMO_SLEEP_AT },
@@ -328,7 +340,7 @@ function publicView(cfg) {
 }
 
 module.exports = {
-  createConfig, defaultConfig, generateToken, publicView, isIslandSize, isPillDate, isLimitThresholds, isLumoSleepAt,
+  createConfig, defaultConfig, generateToken, publicView, isIslandSize, isUiScale, UI_SCALES, DEFAULT_UI_SCALE, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
   isTheme, isThemeAccent, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
   DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,

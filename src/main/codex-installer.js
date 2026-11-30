@@ -61,20 +61,30 @@ function checkCurlConfigPath(curlConfigPath) {
     throw new Error('Vortex: the Codex hook needs an absolute curl config path');
   }
   // The path is quoted inside a cmd.exe command line: these characters would break out of it.
-  if (/["\r\n%]/.test(curlConfigPath)) {
+  if (/["'\r\n%]/.test(curlConfigPath)) {
     throw new Error(`Vortex: unsupported characters in the curl config path: ${curlConfigPath}`);
   }
 }
 
-function buildCommand(kind, curlConfigPath) {
+// POSIX (Linux/macOS): the same hook through sh. Single quotes keep * and the path literal.
+const KINDS_POSIX = {
+  STATUS: "-sf -o /dev/null --noproxy '*' --connect-timeout 1 -m 3",
+  END: "-sf -o /dev/null --noproxy '*' --connect-timeout 1 -m 2",
+  PERMIT: "-sf --noproxy '*' --connect-timeout 1 -m 55"
+};
+
+function buildCommand(kind, curlConfigPath, platform = process.platform) {
+  if (platform !== 'win32') {
+    return `curl ${KINDS_POSIX[kind]} -A ${MARKER} -K '${curlConfigPath}' --data-binary @- || true`;
+  }
   return `${CURL} ${KINDS[kind]} -A ${MARKER} -K "${curlConfigPath}" --data-binary @- || exit /b 0`;
 }
 
-function commandsFor(curlConfigPath) {
+function commandsFor(curlConfigPath, platform = process.platform) {
   return {
-    STATUS: buildCommand('STATUS', curlConfigPath),
-    END: buildCommand('END', curlConfigPath),
-    PERMIT: buildCommand('PERMIT', curlConfigPath)
+    STATUS: buildCommand('STATUS', curlConfigPath, platform),
+    END: buildCommand('END', curlConfigPath, platform),
+    PERMIT: buildCommand('PERMIT', curlConfigPath, platform)
   };
 }
 

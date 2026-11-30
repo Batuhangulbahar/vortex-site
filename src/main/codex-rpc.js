@@ -22,25 +22,34 @@ function readVersion() {
 
 let cachedBin; // undefined = not looked up yet; null = not found
 
-// Finds codex.exe: VORTEX_CODEX_BIN, then `where codex.exe`, then the default install folder.
-function resolveCodexBin({ refresh = false, env = process.env, where = whereCodex, exists = fs.existsSync } = {}) {
+// Finds codex: VORTEX_CODEX_BIN, then `where codex.exe` (Windows) / PATH (Linux, macOS), then the
+// default install folders.
+function resolveCodexBin({ refresh = false, env = process.env, where = whereCodex, exists = fs.existsSync, platform = process.platform } = {}) {
   if (!refresh && cachedBin !== undefined) return cachedBin;
   let found = null;
   if (env.VORTEX_CODEX_BIN && exists(env.VORTEX_CODEX_BIN)) found = env.VORTEX_CODEX_BIN;
   if (!found) {
-    const hit = where().find((p) => /\.exe$/i.test(p) && exists(p));
+    const hit = where().find((p) => (platform !== 'win32' || /\.exe$/i.test(p)) && exists(p));
     if (hit) found = hit;
   }
-  if (!found && env.LOCALAPPDATA) {
-    const def = path.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe');
+  if (!found && platform === 'win32' && env.LOCALAPPDATA) {
+    const def = path.win32.join(env.LOCALAPPDATA, 'Programs', 'OpenAI', 'Codex', 'bin', 'codex.exe');
     if (exists(def)) found = def;
+  }
+  if (!found && platform !== 'win32' && env.HOME) {
+    for (const def of [path.join(env.HOME, '.local', 'bin', 'codex'), path.join(env.HOME, '.npm-global', 'bin', 'codex'), '/usr/local/bin/codex', '/usr/bin/codex']) {
+      if (exists(def)) { found = def; break; }
+    }
   }
   cachedBin = found;
   return found;
 }
 
 function whereCodex() {
-  if (process.platform !== 'win32') return [];
+  if (process.platform !== 'win32') {
+    const dirs = String(process.env.PATH || '').split(path.delimiter).filter(Boolean);
+    return dirs.map((d) => path.join(d, 'codex'));
+  }
   try {
     const out = execFileSync('where.exe', ['codex.exe'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
     return out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);

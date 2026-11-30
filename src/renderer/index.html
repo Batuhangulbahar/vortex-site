@@ -592,6 +592,20 @@
                   </div>
                 </div>
 
+                <!-- scale: zooms the whole island (pill, panel, Settings) -->
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="scaleLabel" class="setting__label" data-i18n="settings.uiScale">Island scale</span>
+                    <span class="setting__hint" data-i18n="settings.uiScaleHint"></span>
+                  </div>
+                  <div id="scaleSeg" class="segmented segmented--4" role="radiogroup" aria-labelledby="scaleLabel">
+                    <button type="button" role="radio" data-scale="100">100%</button>
+                    <button type="button" role="radio" data-scale="115">115%</button>
+                    <button type="button" role="radio" data-scale="130">130%</button>
+                    <button type="button" role="radio" data-scale="150">150%</button>
+                  </div>
+                </div>
+
                 <!-- tabs: one checkbox chip per dock tab except Home (checked = hidden); island.js
                      renderHideTabs builds them with the tab's own icon and name. -->
                 <div class="setting setting--column">
@@ -649,6 +663,15 @@
                     <span id="effectsHint" class="setting__hint" data-i18n="settings.effectsHint"></span>
                   </div>
                   <button type="button" class="switch" role="switch" data-setting="effects" data-i18n-label="settings.effects"><span class="switch__knob"></span></button>
+                </div>
+
+                <!-- motion: animations even when the desktop asks for reduced motion -->
+                <div class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.alwaysAnimate">Always animate</span>
+                    <span class="setting__hint" data-i18n="settings.alwaysAnimateHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="alwaysAnimate" data-i18n-label="settings.alwaysAnimate"><span class="switch__knob"></span></button>
                 </div>
 
                 <div class="setting">

@@ -5,8 +5,8 @@ derleme adımı, çerçeve (framework), dış yazı tipi ya da dış betik yok. 
 **göreli** (`assets/...`, `css/...`), bu yüzden site hem GitHub Pages'te hem kendi sunucunda
 (VDS) hiçbir değişiklik yapmadan çalışır.
 
-- Yayın adresi (GitHub Pages): https://batuhangulbahar2011-cpu.github.io/vortex-site/
-- Depo: https://github.com/batuhangulbahar2011-cpu/vortex-site
+- Yayın adresi (GitHub Pages): https://batuhangulbahar.github.io/vortex-site/
+- Depo: https://github.com/Batuhangulbahar/vortex-site
 - Varsayılan dil İngilizce; sağ üstteki **EN / TR** düğmesiyle Türkçeye geçilir. Seçim tarayıcıda
   hatırlanır (`localStorage`, anahtar `vortex-lang`). `?lang=tr` ya da `?lang=en` ile doğrudan bir
   dilde açılır. JavaScript kapalıysa sayfa İngilizce olarak tam görünür.
@@ -118,12 +118,12 @@ Yeni video hazır olunca:
 1. GitHub'da **public** bir depo aç: `vortex-site` (README, .gitignore ya da lisans ekleme).
 2. Bu klasörde (depo zaten `git init` ile hazır, dal `main`):
    ```
-   git remote add origin https://github.com/batuhangulbahar2011-cpu/vortex-site.git
+   git remote add origin https://github.com/Batuhangulbahar/vortex-site.git
    git push -u origin main
    ```
 3. Depoda **Settings › Pages** → *Build and deployment* → *Source: Deploy from a branch* →
    *Branch: `main`*, klasör *`/ (root)`* → **Save**. Birkaç dakika sonra site
-   https://batuhangulbahar2011-cpu.github.io/vortex-site/ adresinde açılır.
+   https://batuhangulbahar.github.io/vortex-site/ adresinde açılır.
 4. **Kurulum dosyasını yayınla:** depoda **Releases › Draft a new release** → etiket (tag) `v0.5.0`
    → dosya olarak `_calisma/release/Vortex-Setup-0.5.0.exe` dosyasını sürükle → **Publish release**.
    Etiket ve dosya adı birebir `v0.5.0` / `Vortex-Setup-0.5.0.exe` olmalı; sitedeki indirme düğmeleri
@@ -137,7 +137,7 @@ Yeni video hazır olunca:
 1. Alan adını aldığın yerde DNS kaydı ekle:
    - Kök alan (`ornek.com`) için GitHub Pages'in **A** kayıtları:
      `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`
-   - `www.ornek.com` için **CNAME** → `batuhangulbahar2011-cpu.github.io`
+   - `www.ornek.com` için **CNAME** → `batuhangulbahar.github.io`
 2. Depoda **Settings › Pages › Custom domain** kutusuna alan adını yaz → Save. GitHub depoya
    `CNAME` adlı bir dosya ekler (içinde yalnız alan adı yazar). İstersen bu dosyayı kendin de
    oluşturabilirsin: kök klasörde `CNAME`, içinde tek satır `ornek.com`.
@@ -153,7 +153,7 @@ Site statik olduğu için sunucuda yalnız dosyaları sunmak yeterli; Node, PHP 
    ```
    scp -r index.html 404.html css js assets robots.txt sitemap.xml site.webmanifest kullanici@SUNUCU_IP:/var/www/vortex/
    ```
-   ya da sunucuda `git clone https://github.com/batuhangulbahar2011-cpu/vortex-site.git /var/www/vortex`
+   ya da sunucuda `git clone https://github.com/Batuhangulbahar/vortex-site.git /var/www/vortex`
    (sonraki güncellemeler için `git pull`).
 3. nginx ayarı: `/etc/nginx/sites-available/vortex`
    ```nginx
@@ -205,7 +205,7 @@ Bulmak için: `grep -rn "github.io/vortex-site" index.html 404.html robots.txt s
 GitHub Pages proje sitesinde `robots.txt` `/vortex-site/robots.txt` adresinde durur. Arama motorları
 yalnız alan adının kökündeki `/robots.txt`'yi okur, bu yüzden github.io üzerindeyken bu dosya (ve
 içindeki `Sitemap:` satırı) **işe yaramaz**. O süre boyunca `sitemap.xml`'i elle bildir: Google Search
-Console ve Bing Webmaster Tools'a `https://batuhangulbahar2011-cpu.github.io/vortex-site/sitemap.xml`
+Console ve Bing Webmaster Tools'a `https://batuhangulbahar.github.io/vortex-site/sitemap.xml`
 adresini ekle. Site kendi alan adının köküne taşınınca dosya kendiliğinden çalışmaya başlar.
 
 ## Yayından önce son kontrol
@@ -214,8 +214,8 @@ Depo public olarak gönderilip `v0.5.0` sürümü yayımlanmadan sitedeki dış 
 verir (indirme düğmeleri ve altbilgideki GitHub deposu bağlantısı). Pages'i açtıktan sonra:
 
 ```
-curl -sI https://github.com/batuhangulbahar2011-cpu/vortex-site | head -1
-curl -sIL https://github.com/batuhangulbahar2011-cpu/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe | grep -i "^HTTP\|content-length"
+curl -sI https://github.com/Batuhangulbahar/vortex-site | head -1
+curl -sIL https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe | grep -i "^HTTP\|content-length"
 ```
 
 İlki `200`, ikincisi bir `302` ardından `200` ve 121565657 baytlık bir dosya göstermeli. Sitedeki

@@ -211,7 +211,7 @@ kbd {
 }
 .screen::before {
   content: ""; display: block; height: 7px; margin: 0 calc(-1 * var(--pad));
-  background: linear-gradient(#20254f, #1a1f45);
+  background: linear-gradient(#1c1c1f, #0b0b0c);
 }
 .island-area { position: relative; max-width: 800px; margin: -1px auto 0; aspect-ratio: 1138 / 400; }
 .island {
@@ -296,7 +296,7 @@ kbd {
   box-shadow: var(--shadow-sm); overflow: hidden; text-align: left; padding-bottom: 16px;
 }
 .mini { isolation: isolate; background: linear-gradient(160deg, #f4f2ff, #eef7fd); padding: 0 16px 8px; margin-bottom: 12px; }
-.mini::before { content: ""; display: block; height: 5px; margin: 0 -16px; background: #1c2149; }
+.mini::before { content: ""; display: block; height: 5px; margin: 0 -16px; background: #0b0b0c; }
 .mini img { height: 52px; width: auto; max-width: 100%; margin: -1px auto 0; object-fit: contain; object-position: top; }
 .state-t { font-size: 16px; font-weight: 650; padding: 0 18px; }
 .state p { padding: 4px 18px 0; font-size: 14.5px; color: var(--muted); line-height: 1.5; }
@@ -338,6 +338,9 @@ kbd {
   display: inline-grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; flex: none;
   background: var(--tint); color: var(--strong); font: 700 14px/1 var(--font-display); letter-spacing: .02em;
 }
+.video-alt { margin-top: 14px; text-align: center; font-size: 15px; font-weight: 600; }
+.video-alt a { color: var(--accent-ink); }
+.video-credit { margin-top: 10px; text-align: center; font-size: 12.5px; color: var(--muted); }
 .feat h3 { margin-top: 14px; font-size: 19px; font-weight: 650; }
 .feat-btn { all: unset; color: var(--ink); border-radius: 6px; }
 .feat-btn:focus-visible { outline: none; }
@@ -353,7 +356,7 @@ kbd {
   margin: 16px -20px -18px;
   aspect-ratio: var(--fw) / 392;
   background: linear-gradient(var(--tint), #fff 95%);
-  border-top: 5px solid #1c2149;
+  border-top: 5px solid #0b0b0c;
   border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px);
 }
 .feat-shot .feat-img {
@@ -404,7 +407,7 @@ kbd {
   padding: 0 22px;
   aspect-ratio: 986 / 408;   /* the island only: transparent margins of the shots are cropped */
 }
-.stage-screen::before { content: ""; display: block; height: 7px; margin: 0 -22px; background: linear-gradient(#20254f, #1a1f45); }
+.stage-screen::before { content: ""; display: block; height: 7px; margin: 0 -22px; background: linear-gradient(#1c1c1f, #0b0b0c); }
 .stage-img {
   position: absolute; top: 6px; max-width: none;
   width: calc((100% - 44px) * 1138 / 986); left: calc(22px - (100% - 44px) * 76 / 986);

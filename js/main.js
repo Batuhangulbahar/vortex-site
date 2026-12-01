@@ -26,25 +26,39 @@
   each('[data-i18n-aria]', function (el) { EN[el.getAttribute('data-i18n-aria')] = el.getAttribute('aria-label'); });
   each('[data-i18n-content]', function (el) { EN[el.getAttribute('data-i18n-content')] = el.getAttribute('content'); });
 
+  EN['video.toEn'] = 'Watch the English version'; // the HTML only holds the default (Turkish) link text
+
   function t(key) {
     var dict = lang === 'tr' ? TR : EN;
     return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : EN[key];
   }
   function locSrc(src) { return src.replace(/-(en|tr)\.(webp|jpg|mp4)$/, '-' + lang + '.$2'); }
 
-  // The promo video has an English and a Turkish cut (captions in that language).
+  // The promo video: the English cut plays by default in both site languages; the link under it
+  // swaps to the Turkish cut and back (independent of the EN / TR site switch).
   var video = document.getElementById('promo');
-  function locVideo() {
-    if (!video) return;
-    var source = video.querySelector('source');
-    var next = locSrc(source.getAttribute('src'));
-    if (next === source.getAttribute('src')) return;
-    if (!video.paused) return; // never swap under someone who is watching
-    video.setAttribute('poster', locSrc(video.getAttribute('poster')));
-    source.setAttribute('src', next);
-    each('a', function (a) { a.setAttribute('href', locSrc(a.getAttribute('href'))); }, video);
-    video.load();
+  var videoSwitch = document.getElementById('video-switch');
+  var videoLang = 'en';
+  function vidSrc(src, vl) { return src.replace(/-(en|tr)\.(jpg|mp4)$/, '-' + vl + '.$2'); }
+  function videoSwitchLabel() {
+    if (videoSwitch) videoSwitch.textContent = t(videoLang === 'en' ? 'video.toTr' : 'video.toEn');
   }
+  function setVideo(vl, play) {
+    if (!video) return;
+    videoLang = vl;
+    var source = video.querySelector('source');
+    video.pause();
+    video.setAttribute('poster', vidSrc(video.getAttribute('poster'), vl));
+    source.setAttribute('src', vidSrc(source.getAttribute('src'), vl));
+    each('a', function (a) { a.setAttribute('href', vidSrc(a.getAttribute('href'), vl)); }, video);
+    video.load();
+    if (play) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+    videoSwitchLabel();
+  }
+  if (videoSwitch) videoSwitch.addEventListener('click', function (e) {
+    e.preventDefault();
+    setVideo(videoLang === 'en' ? 'tr' : 'en', true);
+  });
 
   function applyLang(next, save) {
     lang = next === 'tr' ? 'tr' : 'en';
@@ -56,7 +70,7 @@
     each('[data-i18n-content]', function (el) { el.setAttribute('content', t(el.getAttribute('data-i18n-content'))); });
     each('img.loc', function (img) { img.src = locSrc(img.getAttribute('src')); });
     each('a.loc-href', function (a) { a.setAttribute('href', locSrc(a.getAttribute('href'))); });
-    locVideo();
+    videoSwitchLabel();
     each('.lang button', function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-lang') === lang)); });
     if (current) showFeature(current, true, true);
     if (save) {

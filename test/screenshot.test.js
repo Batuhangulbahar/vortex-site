@@ -39,7 +39,7 @@ test('screenshotFileName uses local time with zero padding and the fixed prefix'
   assert.equal(screenshotFileName(new Date(2026, 0, 5, 7, 4, 9)), 'Ekran-2026-01-05-070409.png');
   assert.equal(screenshotFileName(new Date(2026, 11, 31, 0, 0, 0)), 'Ekran-2026-12-31-000000.png');
   assert.equal(PREFIX, 'Ekran-');
-  assert.equal(DIR_NAME, 'Vortex');
+  assert.equal(DIR_NAME, 'Vortex2');
   // A millisecond number works too; an invalid date falls back to "now" instead of throwing.
   const d = new Date(2026, 5, 1, 12, 0, 0);
   assert.equal(screenshotFileName(d.getTime()), 'Ekran-2026-06-01-120000.png');
@@ -48,7 +48,7 @@ test('screenshotFileName uses local time with zero padding and the fixed prefix'
 });
 
 test('uniqueFile adds " (2)", " (3)" … before the extension while the name is taken', () => {
-  const dir = path.join('C:', 'Pics', 'Vortex');
+  const dir = path.join('C:', 'Pics', 'Vortex2');
   const none = () => false;
   assert.equal(uniqueFile(dir, 'Ekran-2026-11-09-153042.png', none), path.join(dir, 'Ekran-2026-11-09-153042.png'));
   const taken = new Set([path.join(dir, 'a.png'), path.join(dir, 'a (2).png'), path.join(dir, 'a (3).png')]);

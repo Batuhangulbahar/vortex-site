@@ -36,7 +36,7 @@ const DEFAULT_THEME_ACCENT = 'azure';
 const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
 
 // tabs: the dock tabs in order (island.js TABS); every one except Home can be hidden.
-const TAB_IDS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'];
+const TAB_IDS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer'];
 const HIDEABLE_TABS = TAB_IDS.filter((id) => id !== 'home');
 
 // renew: the reminder days validator lives next to the engine that reads them.
@@ -49,7 +49,7 @@ function defaultConfig() {
     notifications: true,
     answerPermissions: true,
     permissionWaitSeconds: 120,
-    port: 47931,
+    port: 47941,
     token: generateToken(),
     hooksInstalled: false,
     codexHooksInstalled: false, // Codex: set by connect / disconnect, never from the renderer
@@ -77,7 +77,7 @@ function defaultConfig() {
     // battery: the battery glyph on the closed pill and the Home chip (low-battery strip warnings stay on)
     batteryIndicator: true,
     // update: ask GitHub for a newer release 30 s after start and every 6 h (nothing is downloaded unasked)
-    autoUpdateCheck: true,
+    autoUpdateCheck: false, // Vortex2: no own release feed yet; never pulls Vortex releases
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
@@ -112,7 +112,9 @@ function defaultConfig() {
     themeMigratedVivid: true,
     // theme: a brand-new config already starts on Classic (formal); an older file is moved there once
     // (see createConfig) and the flag keeps any later choice from being overridden again.
-    themeMigratedClassic: true
+    themeMigratedClassic: true,
+    // tour (Vortex2): the first-run welcome tour shows until finished or skipped
+    tourDone: false
   };
 }
 

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Vortex2
+Comment=Vortex2 — dynamic island (deneme kopyası)
+Exec=/home/batu/Projeler/Vortex2/node_modules/.bin/electron /home/batu/Projeler/Vortex2 --ozone-platform=x11
+Icon=/home/batu/Projeler/Vortex2/assets/icon.png
+Terminal=false
+Categories=Utility;
+StartupWMClass=Vortex2

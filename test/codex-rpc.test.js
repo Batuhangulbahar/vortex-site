@@ -48,7 +48,7 @@ function fakeSpawn(answer, log = []) {
 const HOOKS_PATH = 'C:\\Users\\me\\.codex\\hooks.json';
 const ourHook = (event, trustStatus, extra = {}) => ({
   key: `${HOOKS_PATH}:${event}:0:0`, eventName: event, handlerType: 'command',
-  command: '%SystemRoot%\\System32\\curl.exe -sf -A vortex-codex-hook -K "x" --data-binary @- || exit /b 0',
+  command: '%SystemRoot%\\System32\\curl.exe -sf -A vortex2-codex-hook -K "x" --data-binary @- || exit /b 0',
   async: true, sourcePath: HOOKS_PATH, source: 'user', isManaged: false, trustStatus, ...extra
 });
 

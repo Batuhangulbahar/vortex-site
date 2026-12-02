@@ -9,7 +9,7 @@ const path = require('node:path');
 const installer = require('../src/main/codex-installer');
 
 const { install, uninstall, status, writeCurlConfig, onlyCurlConfigStale, EVENTS, EVENT_NAMES, MAX_BACKUPS } = installer;
-const PORT = 47931;
+const PORT = 47941;
 const TOKEN = 'f'.repeat(48);
 
 function tmp(t) {
@@ -56,9 +56,9 @@ test('the hook commands are exact and never contain the port or the token', (t) 
   const p = tmp(t);
   const c = installer.commandsFor(p.curlConfigPath, 'win32');
   const curl = '%SystemRoot%\\System32\\curl.exe';
-  assert.equal(c.STATUS, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 3 -A vortex-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
-  assert.equal(c.END, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 2 -A vortex-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
-  assert.equal(c.PERMIT, `${curl} -sf --noproxy * --connect-timeout 1 -m 55 -A vortex-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
+  assert.equal(c.STATUS, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 3 -A vortex2-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
+  assert.equal(c.END, `${curl} -sf -o NUL --noproxy * --connect-timeout 1 -m 2 -A vortex2-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
+  assert.equal(c.PERMIT, `${curl} -sf --noproxy * --connect-timeout 1 -m 55 -A vortex2-codex-hook -K "${p.curlConfigPath}" --data-binary @- || exit /b 0`);
   for (const cmd of Object.values(c)) {
     assert.ok(!cmd.includes(String(PORT)));
     assert.ok(!cmd.includes(TOKEN));
@@ -89,7 +89,7 @@ test('install into {} appends one group per event with the exact shape', (t) => 
   assert.equal(data.hooks.SessionEnd[0].hooks[0].timeout, 3);
   // The curl config carries the port and token.
   assert.equal(fs.readFileSync(p.curlConfigPath, 'utf8'),
-    `url = "http://127.0.0.1:${PORT}/vortex-hook/codex"\nheader = "X-Vortex-Token: ${TOKEN}"\n` +
+    `url = "http://127.0.0.1:${PORT}/vortex2-hook/codex"\nheader = "X-Vortex-Token: ${TOKEN}"\n` +
     'header = "Content-Type: application/json"\nheader = "Expect:"\n');
 });
 
@@ -236,7 +236,7 @@ test('a port change rewrites only the curl config; hooks.json stays byte for byt
   assert.equal(onlyCurlConfigStale(opts(p, { port: PORT + 1 })), true);
   assert.deepEqual(writeCurlConfig(opts(p, { port: PORT + 1 })), { changed: true });
   assert.deepEqual(writeCurlConfig(opts(p, { port: PORT + 1 })), { changed: false });
-  assert.match(fs.readFileSync(p.curlConfigPath, 'utf8'), /127\.0\.0\.1:47932\/vortex-hook\/codex/);
+  assert.match(fs.readFileSync(p.curlConfigPath, 'utf8'), /127\.0\.0\.1:47942\/vortex2-hook\/codex/);
   assert.deepEqual(fs.readFileSync(p.hooksPath), hooksBefore);
   assert.equal(status(opts(p, { port: PORT + 1 })).upToDate, true);
   // A new token likewise.
@@ -294,7 +294,7 @@ test('hasForeignAfterOurs spots a group added after a Vortex group', (t) => {
 test('POSIX hook commands go through sh with single quotes and /dev/null', (t) => {
   const p = tmp(t);
   const c = installer.commandsFor(p.curlConfigPath, 'linux');
-  assert.equal(c.STATUS, `curl -sf -o /dev/null --noproxy '*' --connect-timeout 1 -m 3 -A vortex-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
-  assert.equal(c.PERMIT, `curl -sf --noproxy '*' --connect-timeout 1 -m 55 -A vortex-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
+  assert.equal(c.STATUS, `curl -sf -o /dev/null --noproxy '*' --connect-timeout 1 -m 3 -A vortex2-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
+  assert.equal(c.PERMIT, `curl -sf --noproxy '*' --connect-timeout 1 -m 55 -A vortex2-codex-hook -K '${p.curlConfigPath}' --data-binary @- || true`);
   assert.throws(() => install(opts(p, { curlConfigPath: path.join(p.dir, "a'b.curl") })), /unsupported/);
 });

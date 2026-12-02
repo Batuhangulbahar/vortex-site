@@ -76,7 +76,7 @@ test('tray menu template is localized and reflects state', () => {
 
   const tpl = buildMenuTemplate({ lang: 'tr', visible: true, installed: false, codexInstalled: false, language: 'tr' }, t, actions);
   const labels = tpl.filter((i) => i.label).map((i) => i.label);
-  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.focus', 'tr:tray.connect',
+  assert.deepEqual(labels, ['tr:tray.hide', 'tr:tray.expand', 'tr:tray.settings', 'tr:tray.focus', 'tr:tray.safeGraphics', 'tr:tray.connect',
     'tr:tray.codexConnect', 'tr:tray.language', 'tr:tray.quit']);
   // focus: a checkbox that mirrors the setting and toggles it.
   const focus = tpl.find((i) => i.label === 'tr:tray.focus');
@@ -131,6 +131,7 @@ const LIMITS_BRIDGE = ['statuslineConnect', 'statuslineDisconnect', 'usageRefres
 const TIMER_BRIDGE = ['timerStart', 'timerPause', 'timerResume', 'timerReset', 'timerAck'];
 const CLIPBOARD_BRIDGE = ['clipboardCopy', 'clipboardRemove', 'clipboardPin', 'clipboardClear', 'clipboardThumb'];
 const NOTES_BRIDGE = ['notesAdd', 'notesUpdate', 'notesRemove', 'notesRestore', 'notesPin', 'notesToggle'];
+const ASK_BRIDGE = ['ask', 'askCancel', 'askClear', 'askDropImage', 'askWindow', 'reply']; // ask (Vortex2)
 const SHOT_BRIDGE = ['screenshot'];
 const PHONE_BRIDGE = ['phoneStart', 'phoneStop', 'phoneAdapters'];
 const LAUNCHER_BRIDGE = ['launcherAdd', 'launcherPick', 'launcherOpen', 'launcherRemove', 'launcherMove', 'launcherIcon'];
@@ -176,7 +177,7 @@ test('preload exposes exactly the spec bridge over the spec channels', async () 
   withMockElectron(mock, () => require(file));
   assert.equal(exposed.name, 'vortex');
   const api = exposed.api;
-  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE, ...LAUNCHER_BRIDGE, ...UPDATE_BRIDGE].sort());
+  assert.deepEqual(Object.keys(api).sort(), [...V01_BRIDGE, ...V02_BRIDGE, ...DRAWER_BRIDGE, ...CODEX_BRIDGE, ...LIMITS_BRIDGE, ...TIMER_BRIDGE, ...CLIPBOARD_BRIDGE, ...NOTES_BRIDGE, ...ASK_BRIDGE, ...SHOT_BRIDGE, ...PHONE_BRIDGE, ...LAUNCHER_BRIDGE, ...UPDATE_BRIDGE].sort());
 
   const got = [];
   const off = api.onState((s) => got.push(s));
@@ -282,7 +283,7 @@ test('main registers a fromIsland-checked handler for every preload invoke chann
   const preload = fs.readFileSync(path.join(ROOT, 'src', 'preload', 'preload.js'), 'utf8');
   const main = fs.readFileSync(path.join(ROOT, 'src', 'main', 'main.js'), 'utf8');
   const invokes = [...preload.matchAll(/ipcRenderer\.invoke\('([^']+)'/g)].map((m) => m[1]);
-  assert.equal(new Set(invokes).size, 63);
+  assert.equal(new Set(invokes).size, 69);
   for (const ch of new Set(invokes)) {
     assert.ok(main.includes(`'${ch}'`), `main.js has no handler for ${ch}`);
   }
@@ -367,7 +368,7 @@ test('limits: the Limits tab has its top-strip title in both locales and sits af
   }
   const order = [...html.matchAll(/data-tab="(\w+)"/g)].map((m) => m[1]);
   // tabs: the ten-tab dock order (launcher: before the Drawer)
-  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer']);
+  assert.deepEqual(order, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer']);
   assert.ok(html.indexOf('id="viewUsage"') < html.indexOf('id="viewSettings"'), '#viewUsage comes before #viewSettings');
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
   assert.match(js, /usage: \['head\.usageA', 'head\.usageB'\]/);
@@ -462,7 +463,7 @@ test('timer: the tab markup, the dock order, the alarm, the ring property and th
     }
   }
   const js = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'island.js'), 'utf8');
-  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'\]/);
+  assert.match(js, /const TABS = \['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer'\]/);
   assert.match(js, /focus: \['head\.focusA', 'head\.focusB'\]/);
   assert.match(js, /sig\.late === true/, 'the late end path');
   assert.match(js, /if \(musicVisible\(now\)\) return 'music';\n    if \(timerActive\(\)\) return 'idle';/, 'music takes the pill, the timer stays as a ring');
@@ -792,7 +793,7 @@ test('launcher: markup, dock, renderer hooks, main wiring, bridge channels and s
   assert.ok(title > css.indexOf('/* ===== Battery ===== */') && title < css.indexOf('/* ===== Theme: vivid ===== */'), 'Launcher after Battery, before the themes');
   const section = css.slice(title, css.indexOf('/* ===== Theme: vivid ===== */'));
   assert.ok(!section.includes('.section--perm'), 'no dead .section--perm rule');
-  assert.ok(css.includes('.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab { min-width: 27px; padding: 0 6px; }'), 'ten tabs fit the Compact dock');
+  assert.ok(css.includes('.island[data-size="classic"]:not([data-tab="settings"]) .dock .tabs__tab { min-width: 24px; padding: 0 4px; }'), 'eleven tabs fit the Compact dock');
 
   const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'en.json'), 'utf8'));
   const tr = JSON.parse(fs.readFileSync(path.join(ROOT, 'src', 'shared', 'locales', 'tr.json'), 'utf8'));

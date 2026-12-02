@@ -23,6 +23,7 @@ const { createScreenshotService, createCapture, createLinuxCapture } = require('
 const Accel = require('../shared/accel');
 // phone: the LAN share (Electron-free), the PC's Wi-Fi / Ethernet addresses and the QR modules.
 const { createPhoneServer, lanAddresses, qrModules } = require('./phone-share');
+const { createAsk, MAX_PROMPT: ASK_MAX_PROMPT } = require('./ask'); // ask (Vortex2): quick question / window question
 const { createUpdater, isReleasePageUrl, INTERVAL_MS: UPDATE_INTERVAL_MS, RELEASE_DOWNLOAD_PREFIX } = require('./updater'); // update:
 const { spawn } = require('node:child_process'); // update: the verified installer
 
@@ -74,7 +75,31 @@ if (SMOKE) {
   process.env.VORTEX_CODEX_HOOKS = path.join(app.getPath('userData'), 'codex-hooks.smoke.json');
 }
 
-app.setAppUserModelId('com.batu.vortex');
+app.setAppUserModelId('com.batu.vortex2');
+
+// safe graphics (Vortex2): the tray switch writes userData/graphics.json and restarts; read before
+// the app is ready because hardware acceleration can only be turned off then.
+const GRAPHICS_FILE = path.join(app.getPath('userData'), 'graphics.json');
+function readSafeGraphics() {
+  try {
+    return JSON.parse(fs.readFileSync(GRAPHICS_FILE, 'utf8')).safe === true;
+  } catch {
+    return false;
+  }
+}
+const SAFE_GRAPHICS = !SMOKE && readSafeGraphics();
+if (SAFE_GRAPHICS) app.disableHardwareAcceleration();
+function setSafeGraphics(on) {
+  try {
+    fs.mkdirSync(path.dirname(GRAPHICS_FILE), { recursive: true });
+    fs.writeFileSync(GRAPHICS_FILE, JSON.stringify({ safe: on === true }) + '\n');
+  } catch (err) {
+    console.warn('[vortex] graphics.json not written:', errMessage(err));
+    return;
+  }
+  app.relaunch();
+  app.exit(0);
+}
 
 // Linux: under Wayland a window may not place itself, stay above others or pass clicks through, which
 // the island needs (top-center, always on top, click-through outside the pill). Run on XWayland
@@ -164,6 +189,8 @@ const ctx = {
   timer: null, // timer: the focus timer store (userData/timer.json; in memory only in smoke)
   clipboardHistory: null, // clipboard: the history store (userData/clipboard.json; in memory only in smoke)
   clipboardPoller: null, // clipboard: reads the system clipboard every ~700 ms (never in smoke)
+  ask: null, // ask (Vortex2): the claude -p runner
+  askImage: null, // ask (Vortex2): the last window screenshot waiting for a question
   notes: null, // notes: the quick notes store (userData/notes.json; in memory only in smoke)
   // phone: the LAN share server, whether its panel is open (a logical state that survives the island
   // collapsing), the last start error, the cached address list, Drawer evictions in the current
@@ -356,6 +383,8 @@ function buildState() {
     timer: ctx.fake && ctx.fake.timer ? ctx.fake.timer : (ctx.timer ? ctx.timer.getState() : null), // timer:
     clipboard: ctx.fake && ctx.fake.clipboard ? ctx.fake.clipboard : clipboardState(), // clipboard:
     notes: ctx.fake && ctx.fake.notes ? ctx.fake.notes : notesState(), // notes:
+    ask: ctx.fake && ctx.fake.ask ? ctx.fake.ask : askState(), // ask (Vortex2)
+    replyWaiting: ctx.smokeReplyWaiting ? ctx.smokeReplyWaiting : ctx.fake && ctx.fake.replyWaiting ? ctx.fake.replyWaiting : safeCall(() => (ctx.server ? ctx.server.waitingReplies() : []), []), // reply (Vortex2)
     phone: ctx.fake && ctx.fake.phone ? ctx.fake.phone : phoneState(), // phone:
     launcher: ctx.fake && ctx.fake.launcher ? ctx.fake.launcher : launcherState(), // launcher:
     update: ctx.fake && ctx.fake.update ? ctx.fake.update : updateState(), // update:
@@ -1061,6 +1090,7 @@ function createPipeline(historyFile) {
   const server = createHookServer({
     store,
     getConfig: () => ctx.config.get(),
+    onReplyChange: () => scheduleBroadcast(), // reply (Vortex2)
     onSpotifyCallback,
     onStatusline: (body, raw) => {
       if (store === ctx.store) onStatusline(body, raw);
@@ -1815,7 +1845,9 @@ const SETTABLE = {
   // battery: Settings › General › Show battery
   batteryIndicator: isBool,
   // update: Settings › About › Check for updates automatically
-  autoUpdateCheck: isBool
+  autoUpdateCheck: isBool,
+  // tour (Vortex2): the first-run welcome tour was finished or skipped
+  tourDone: isBool
 };
 
 function validCity(v) {
@@ -2000,6 +2032,11 @@ function registerIpc() {
     sendStateNow();
     resendArt();
     ctx.readyResolve();
+    // tour (Vortex2): the first start opens the island once so the welcome tour is seen.
+    if (!SMOKE && !ctx.tourShown && ctx.config && ctx.config.get().tourDone !== true) {
+      ctx.tourShown = true;
+      setTimeout(() => { showIsland(); sendCommand('expand'); }, 1200);
+    }
   });
   ipcMain.on('vortex:interactive', (event, on) => {
     if (!fromIsland(event)) return;
@@ -2024,6 +2061,11 @@ function registerIpc() {
     // launcher: re-check the entries when the island opens (off the main thread)
     if (ctx.expanded && ctx.launcher) ctx.launcher.refreshAsync().then((changed) => changed && scheduleBroadcast(), () => {});
     scheduleBroadcast();
+  });
+  // reply (Vortex2): text typed in the island for a session whose Stop hook waits for it.
+  handleIsland('vortex:reply', (sessionId, text) => {
+    if (typeof sessionId !== 'string' || typeof text !== 'string' || !text.trim() || text.length > 8000 || !ctx.server) return INVALID;
+    return { ok: Boolean(ctx.server.reply(sessionId, text)) };
   });
   ipcMain.handle('vortex:decide', (event, id, behavior) => {
     if (!fromIsland(event) || typeof id !== 'string') return false;
@@ -2054,6 +2096,7 @@ function registerIpc() {
   registerIpcTimer();
   registerIpcClipboard();
   registerIpcNotes();
+  registerIpcAsk(); // ask (Vortex2)
   registerIpcScreenshot();
   registerIpcPhone();
 }
@@ -2250,6 +2293,92 @@ function registerIpcClipboard() {
   });
 }
 
+// ---------- ask (Vortex2): quick question and window question ----------
+
+function askState() {
+  const base = ctx.ask ? safeCall(() => ctx.ask.state(), { busy: null, history: [] }) : { busy: null, history: [] };
+  return Object.assign({}, base, { image: ctx.askImage ? { at: ctx.askImage.at } : null });
+}
+
+function startAsk() {
+  ctx.ask = createAsk({ onChange: scheduleBroadcast });
+}
+
+// Takes a screenshot of the monitor under the pointer with KDE spectacle (-m). On Wayland
+// spectacle's "window under cursor" mode waits for a click, so the whole monitor is taken and the
+// drop point is passed to Claude, which looks at the window under it.
+function captureMonitor(file) {
+  return new Promise((resolve) => {
+    const { execFile } = require('node:child_process');
+    execFile('spectacle', ['-b', '-n', '-m', '-o', file], { timeout: 15000 }, (err) => {
+      resolve(!err && fs.existsSync(file) ? 'ok' : (err && err.code === 'ENOENT' ? 'missing' : 'failed'));
+    });
+  });
+}
+
+// The drop point in the screenshot's pixels (spectacle saves physical pixels).
+function dropPointInShot(file, point) {
+  try {
+    const size = nativeImage.createFromPath(file).getSize();
+    const display = screen.getDisplayNearestPoint(point);
+    const b = display.bounds;
+    const sx = size.width / b.width;
+    const sy = size.height / b.height;
+    const x = Math.round((point.x - b.x) * sx);
+    const y = Math.round((point.y - b.y) * sy);
+    if (x < 0 || y < 0 || x > size.width || y > size.height) return null;
+    return { x, y, width: size.width, height: size.height };
+  } catch {
+    return null;
+  }
+}
+
+function registerIpcAsk() {
+  handleIsland('vortex:ask', async (question, useImage) => {
+    if (typeof question !== 'string' || question.length > ASK_MAX_PROMPT || !ctx.ask) return INVALID;
+    if (!question.trim() && !(useImage === true && ctx.askImage)) return INVALID;
+    const shot = useImage === true && ctx.askImage ? ctx.askImage : null;
+    if (shot) ctx.askImage = null;
+    const res = await ctx.ask.ask(question, { lang: currentLang() === 'tr' ? 'tr' : 'en', image: shot ? shot.file : null, point: shot ? shot.point : null });
+    scheduleBroadcast();
+    return res;
+  });
+  handleIsland('vortex:ask-cancel', () => ({ ok: Boolean(ctx.ask && ctx.ask.cancel()) }));
+  handleIsland('vortex:ask-clear', () => {
+    if (ctx.ask) ctx.ask.clear();
+    return { ok: true };
+  });
+  handleIsland('vortex:ask-drop-image', () => {
+    ctx.askImage = null;
+    scheduleBroadcast();
+    return { ok: true };
+  });
+  // Lumo was dragged out of the island and released over another window.
+  handleIsland('vortex:ask-window', async (x, y) => {
+    if (!ctx.ask || !winAlive() || !Number.isFinite(x) || !Number.isFinite(y)) return INVALID;
+    if (SMOKE) {
+      ctx.askImage = { file: '/smoke/shot.png', at: Date.now() };
+      scheduleBroadcast();
+      return { ok: true };
+    }
+    const dir = ctx.ask.makeShotDir();
+    const file = path.join(dir, 'pencere.png');
+    const opacity = ctx.win.getOpacity();
+    ctx.win.setOpacity(0);
+    await new Promise((r) => setTimeout(r, 180));
+    let result = 'failed';
+    try {
+      result = await captureMonitor(file);
+    } finally {
+      if (winAlive()) ctx.win.setOpacity(opacity || 1);
+    }
+    if (result !== 'ok') return { error: result };
+    ctx.askImage = { file, at: Date.now(), point: dropPointInShot(file, { x: Math.round(x), y: Math.round(y) }) };
+    scheduleBroadcast();
+    return { ok: true };
+  });
+}
+
 // ---------- notes: quick notes ----------
 
 function notesState() {
@@ -2402,7 +2531,7 @@ function startPhone() {
   try {
     ctx.phone = createPhoneServer({
       getFiles: () => (ctx.drawer ? ctx.drawer.list() : []),
-      downloadsDir: SMOKE ? path.join(app.getPath('userData'), 'downloads', 'Vortex') : path.join(app.getPath('downloads'), 'Vortex'),
+      downloadsDir: SMOKE ? path.join(app.getPath('userData'), 'downloads', 'Vortex2') : path.join(app.getPath('downloads'), 'Vortex2'),
       onUpload: onPhoneUpload,
       onProgress: onPhoneProgress,
       onStop: onPhoneStop,
@@ -2693,7 +2822,7 @@ function startUpdater() {
     currentVersion: app.getVersion(),
     fetch: (...a) => net.fetch(...a),
     dir: app.getPath('userData'),
-    tmpDir: path.join(app.getPath('temp'), 'vortex-update'),
+    tmpDir: path.join(app.getPath('temp'), 'vortex2-update'),
     packaged: CAN_SELF_INSTALL,
     isEnabled: () => ctx.config.get().autoUpdateCheck !== false,
     onChange: scheduleBroadcast,
@@ -3212,6 +3341,7 @@ function createAppTray() {
       installed: ctx.connection.installed,
       codexInstalled: Boolean(ctx.connection.codex && ctx.connection.codex.installed),
       focus: ctx.config.get().focusMode === true,
+      safeGraphics: SAFE_GRAPHICS, // Vortex2
       language: ctx.config.get().language
     }),
     actions: {
@@ -3227,6 +3357,7 @@ function createAppTray() {
       codexConnect: () => connectCodex(),
       codexDisconnect: () => disconnectCodex(),
       toggleFocus: () => setSettings({ focusMode: ctx.config.get().focusMode !== true }),
+      toggleSafeGraphics: () => setSafeGraphics(!SAFE_GRAPHICS), // Vortex2
       setLanguage: (language) => setSettings({ language }),
       quit: () => app.quit()
     }
@@ -3268,6 +3399,7 @@ async function start() {
   startClipboard();
   // notes: userData/notes.json (memory only in smoke).
   startNotes();
+  startAsk(); // ask (Vortex2)
   // shot: Pictures\Vortex (userData\pictures and a fake capture in smoke).
   startScreenshot();
   // phone: the LAN share; it only listens while the Drawer's phone panel is open.
@@ -3508,7 +3640,7 @@ function feed(event) {
   ctx.store.handle({ transcript_path: '', permission_mode: 'default', ...event });
 }
 
-function postHook(body, hookPath = '/vortex-hook') {
+function postHook(body, hookPath = '/vortex2-hook') {
   return new Promise((resolve) => {
     const data = JSON.stringify(body);
     const req = http.request(
@@ -3669,6 +3801,13 @@ async function smokeLanguage(lang, written) {
   feed({ hook_event_name: 'SessionEnd', session_id: B, cwd: cwdB, reason: 'other' });
   feed({ hook_event_name: 'Stop', session_id: A, cwd: cwdA, stop_hook_active: false, last_assistant_message: text.done });
   await capture('done', lang, written);
+  // reply (Vortex2): the finished session's card with the reply box (its Stop hook waits).
+  ctx.smokeReplyWaiting = [A];
+  await setView('expanded');
+  await smokeTab('claude');
+  await capture('reply-card', lang, written);
+  ctx.smokeReplyWaiting = null;
+  await setView('compact');
 
   feed({ hook_event_name: 'UserPromptSubmit', session_id: A, cwd: cwdA, prompt: text.promptA2 });
   feed({
@@ -4222,7 +4361,7 @@ async function smokeCodex(lang, written) {
     hook_event_name: 'PermissionRequest', session_id: C, cwd: cwdC, turn_id: 'turn-1',
     transcript_path: '', permission_mode: 'default', tool_name: 'Bash', tool_input: deploy, tool_use_id: 'c2'
   };
-  const reply = postHook(permission, '/vortex-hook/codex');
+  const reply = postHook(permission, '/vortex2-hook/codex');
   const pending = await waitForPending(C, 3000);
   if (!pending) throw new Error('the Codex route did not create a pending request');
   if (pending.agent !== 'codex') throw new Error(`pending request agent is ${pending.agent}`);
@@ -4481,7 +4620,7 @@ const LIMITS_SCENE = {
 // Plus two (countdown / celebrate): the closed pill counting down to the 5-hour renewal, and the
 // renewed card with a happy Lumo after a renewal signal.
 // tabs: the number of tabs in the dock (7 with the timer; 8 with the clipboard, 9 with notes).
-const EXPECTED_TABS = 10;
+const EXPECTED_TABS = 11;
 
 // tabs: the Compact dock holds its tabs: none cut or overflowing, clear of the speaker (right) and
 // the gear (left), and no active label cut. Every shown tab is made active once, so each label is
@@ -5287,6 +5426,41 @@ function smokeNoteItems(lang) {
 // notes: the tab in both sizes and its empty state; not pictured: a real checkbox click, Enter in the
 // new-note box, Esc in an inline edit (cancels, the island stays open) and delete + undo, all against
 // the in-memory store.
+// ask (Vortex2): the Ask tab with an answered question, a window screenshot attached and a question
+// still running; then the first-run tour over the panel.
+async function smokeAsk(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  const tr = lang === 'tr';
+  ctx.fake.ask = {
+    busy: { id: 'a2', question: tr ? 'Bu hata ne demek?' : 'What does this error mean?', hasImage: true, startedAt: SMOKE_NOW },
+    history: [{
+      id: 'a1',
+      question: tr ? 'Python\'da liste nasıl ters çevrilir?' : 'How do I reverse a list in Python?',
+      answer: tr ? 'İki yol var: liste.reverse() listeyi yerinde çevirir, liste[::-1] ise yeni bir kopya verir.' : 'Two ways: list.reverse() reverses in place, list[::-1] gives a new reversed copy.',
+      error: null,
+      hasImage: false,
+      at: SMOKE_NOW - 60000
+    }],
+    image: { at: SMOKE_NOW }
+  };
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('expanded');
+  await smokeTab('ask');
+  sendStateNow();
+  await captureSizes('ask-tab', lang, written);
+  // tour
+  await testHook('(() => { window.__vortexTourDemo = true; return true; })()');
+  await testHook('window.__vortexTest && window.__vortexTest.settle ? window.__vortexTest.settle().then(() => true) : false');
+  sendStateNow();
+  await capture('tour', lang, written);
+  await testHook('(() => { window.__vortexTourDemo = false; return true; })()');
+  sendStateNow();
+  await setView('compact');
+}
+
 async function smokeNotes(lang, written) {
   await resetPipeline();
   ctx.fake = smokeBaseline(lang);
@@ -5401,7 +5575,7 @@ async function smokeTabs(lang, written) {
   await setView('settings');
   await smokeScrollSettings('tabs');
   const chips = await testHook(`JSON.stringify([...document.querySelectorAll('#hideTabs [data-hide-tab]')].map((b) => b.dataset.hideTab))`);
-  if (chips !== JSON.stringify(['music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'])) throw new Error(`the Hide tabs chips: ${chips}`);
+  if (chips !== JSON.stringify(['music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer'])) throw new Error(`the Hide tabs chips: ${chips}`);
   await click('#hideTabs [data-hide-tab="music"]');
   await waitFor('music hidden', () => (ctx.config.get().hiddenTabs || []).includes('music'));
   await click('#hideTabs [data-hide-tab="usage"]');
@@ -5478,7 +5652,7 @@ async function smokeScreenshot(lang, written) {
   if (!shot || !shot.file) throw new Error(`takeScreenshot failed: ${JSON.stringify(shot)}`);
   const name = path.basename(shot.file);
   if (!/^Ekran-\d{4}-\d{2}-\d{2}-\d{6}\.png$/.test(name)) throw new Error(`screenshot file name ${name}`);
-  if (path.dirname(shot.file) !== path.join(app.getPath('userData'), 'pictures', 'Vortex') || !fs.existsSync(shot.file)) {
+  if (path.dirname(shot.file) !== path.join(app.getPath('userData'), 'pictures', 'Vortex2') || !fs.existsSync(shot.file)) {
     throw new Error(`screenshot file missing or outside the pictures folder: ${shot.file}`);
   }
   const top = buildState().clipboard.items[0];
@@ -5518,11 +5692,11 @@ async function smokeScreenshot(lang, written) {
     capture: async () => ({ error: 'display-mismatch' }),
     onSaved: onScreenshotSaved
   });
-  const files = fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex')).length;
+  const files = fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex2')).length;
   const bad = await takeScreenshot('key');
   ctx.shot = good;
   if (!bad || bad.error !== 'display-mismatch' || ctx.shotError !== 'display-mismatch') throw new Error(`a failed capture: ${JSON.stringify(bad)}`);
-  if (fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex')).length !== files) throw new Error('a failed capture wrote a file');
+  if (fs.readdirSync(path.join(app.getPath('userData'), 'pictures', 'Vortex2')).length !== files) throw new Error('a failed capture wrote a file');
   await waitFor('the red strip', async () => (await testHook('window.__vortexTest.getStrip()')) === 'red');
   if ((await testHook('window.__vortexTest.getMode()')) === 'status') throw new Error('a failed capture shows the status flash');
   await smokeTestHook('setStrip', 'idle');
@@ -5597,7 +5771,7 @@ async function smokeScreenshot(lang, written) {
   sendStateNow();
   console.log(`[vortex-smoke] screenshot (${lang}): ${name} in the pictures folder, the clipboard history and the drawer; camera chip, failure, recorder, AltGr, taken and Off ok`);
   ctx.clipboardHistory.clear({ keepPinned: false });
-  const shotDir = path.join(app.getPath('userData'), 'pictures', 'Vortex');
+  const shotDir = path.join(app.getPath('userData'), 'pictures', 'Vortex2');
   for (const it of ctx.drawer.list()) if (path.dirname(it.path) === shotDir) ctx.drawer.remove(it.id);
   sendStateNow();
   await setView('compact');
@@ -5657,7 +5831,7 @@ async function smokePhone(lang, written) {
   ]);
   const up = await smokeHttp(info.port, 'POST', pagePath + 'u', { 'Content-Type': `multipart/form-data; boundary=${boundary}`, 'Content-Length': String(body.length), Accept: 'text/html' }, body);
   if (up.status !== 303 || !String(up.headers.location || '').endsWith('?done=1')) throw new Error(`phone upload: status ${up.status}`);
-  const downloads = path.join(app.getPath('userData'), 'downloads', 'Vortex');
+  const downloads = path.join(app.getPath('userData'), 'downloads', 'Vortex2');
   const top = buildState().drawer.items[0];
   if (!top || top.name !== fileName || path.dirname(top.path) !== downloads || !fs.existsSync(top.path)) {
     throw new Error(`the uploaded file is not first in the drawer: ${top ? top.name : 'none'}`);
@@ -6210,6 +6384,7 @@ async function runSmoke() {
     await smokeTimer(lang, written);
     await smokeClipboard(lang, written);
     await smokeNotes(lang, written);
+    await smokeAsk(lang, written); // ask (Vortex2)
     await smokeTabs(lang, written);
     await smokeScreenshot(lang, written);
     await smokePhone(lang, written);
@@ -6238,7 +6413,7 @@ async function runSmoke() {
   // the + menu and the empty state) and the 3 drop scenes (files held over the Drawer, also in Large,
   // and the "added" line) and the 4 update scenes (the Home card, also in Large, Settings › About
   // while downloading and when ready).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4) * SMOKE_LANGS.length;
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4 + 4 /* Vortex2: ask x2, reply-card, tour */) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

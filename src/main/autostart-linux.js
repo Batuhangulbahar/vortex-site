@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const FILE_NAME = 'vortex.desktop';
+const FILE_NAME = 'vortex2.desktop';
 
 function autostartDir(env = process.env) {
   const base = env.XDG_CONFIG_HOME || path.join(env.HOME || os.homedir(), '.config');
@@ -26,7 +26,7 @@ function desktopEntry(command) {
   return [
     '[Desktop Entry]',
     'Type=Application',
-    'Name=Vortex',
+    'Name=Vortex2',
     'Comment=Dynamic island for AI coding agents',
     `Exec=${exec}`,
     'Terminal=false',

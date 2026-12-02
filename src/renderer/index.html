@@ -91,6 +91,19 @@
         <!-- Effects: WebGL light behind everything in the panel (shader.js). -->
         <canvas id="fxPanel" class="fx fx--panel" aria-hidden="true"></canvas>
         <!-- Top strip: tab name (second word in the tab colour) | date + time | context chip + ··· -->
+        <!-- tour (Vortex2): first-run welcome, four short steps over the panel -->
+        <div id="tour" class="tour" role="dialog" aria-modal="false" aria-labelledby="tourTitle" hidden>
+          <span id="tourLumo" class="tour__lumo"></span>
+          <div class="tour__body">
+            <h2 id="tourTitle" class="tour__title"></h2>
+            <p id="tourText" class="tour__text"></p>
+          </div>
+          <div class="tour__foot">
+            <span id="tourDots" class="tour__dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            <button id="tourSkip" class="link-btn" type="button" data-i18n="tour.skip">Skip</button>
+            <button id="tourNext" class="btn" type="button"></button>
+          </div>
+        </div>
         <header id="panelHeader" class="panel__header">
           <div class="hd__start">
             <span id="headerLumo" class="panel__lumo"></span>
@@ -483,6 +496,24 @@
             <span data-i18n="notes.deleted">Note deleted</span>
             <button id="noteUndo" class="link-btn" type="button" data-i18n="notes.undo">Undo</button>
           </p>
+        </div>
+
+        <!-- ask (Vortex2): a quick question to Claude Code; drag Lumo onto a window to attach it. -->
+        <div id="viewAsk" class="view view--ask" role="tabpanel" aria-labelledby="tabAsk" hidden>
+          <ul id="askLog" class="ask__log" aria-live="polite"></ul>
+          <p id="askImage" class="ask__image" hidden>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.4" y="3.4" width="11.2" height="9.2" rx="1.6"/><path d="M2.6 10.6l3-3 2.6 2.6 1.6-1.6 3.6 3.4"/></svg>
+            <span data-i18n="ask.attached">Window screenshot attached</span>
+            <button id="askImageDrop" class="link-btn" type="button" data-i18n="ask.remove">Remove</button>
+          </p>
+          <form id="askForm" class="ask__form" autocomplete="off">
+            <span id="askLumo" class="ask__lumo" data-i18n-label="ask.dragLumo"></span>
+            <textarea id="askInput" class="input ask__input" rows="1" maxlength="4000" spellcheck="false" data-i18n-placeholder="ask.placeholder"></textarea>
+            <button id="askSend" class="btn ask__send" type="submit" data-i18n="ask.send">Ask</button>
+            <button id="askClear" class="icon-btn icon-btn--sm ask__clear" type="button" data-i18n-label="ask.clear" hidden>
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.6 4.6h8.8M6.4 4.6V3.2h3.2v1.4M4.8 4.6l.6 8.2h5.2l.6-8.2"/></svg>
+            </button>
+          </form>
         </div>
 
         <!-- launcher: apps, shortcuts, folders and files the user pinned; a click opens them. -->
@@ -1075,6 +1106,11 @@
             <button id="tabNotes" class="tabs__tab" type="button" role="tab" data-tab="notes" aria-controls="viewNotes">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.6h5.4l2.2 2.2v8.6H4.2zM6.2 7.4h3.6M6.2 10h3.6"/></svg>
               <span data-i18n="tab.notes">Notes</span>
+            </button>
+            <!-- ask (Vortex2): a speech bubble with a small spark -->
+            <button id="tabAsk" class="tabs__tab" type="button" role="tab" data-tab="ask" aria-controls="viewAsk">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.4h10c.6 0 1 .4 1 1v5.6c0 .6-.4 1-1 1H7.2L4.4 13.2v-2.2H3c-.6 0-1-.4-1-1V4.4c0-.6.4-1 1-1z"/><path d="M8 5.2v3M6.5 6.7h3"/></svg>
+              <span data-i18n="tab.ask">Ask</span>
             </button>
             <!-- launcher: a 2x2 grid of rounded squares -->
             <button id="tabLauncher" class="tabs__tab" type="button" role="tab" data-tab="launcher" aria-controls="viewLauncher">

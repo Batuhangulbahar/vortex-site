@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 trap { exit 4 }   # an unexpected failure ends the helper quietly (stderr could otherwise echo message text)
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 
-$OwnAumid = 'com.batu.vortex'
+$OwnAumid = 'com.batu.vortex2'
 $TitleMax = 300
 $BodyMax = 600
 $AppMax = 80

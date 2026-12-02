@@ -7,6 +7,7 @@
 (function () {
   const NS = 'http://www.w3.org/2000/svg';
   const MOODS = ['idle', 'working', 'waiting', 'happy', 'error', 'sleeping'];
+  const EXPRESSIONS = ['wink', 'love', 'dizzy'];
   let counter = 0;
 
   function el(name, attrs, parent) {
@@ -111,6 +112,19 @@
       }, g);
     }
 
+    // Vortex2 expressions (poke): a wink (right eye closed) and heart eyes.
+    const wink = el('g', { class: 'lumo__wink' }, face);
+    el('ellipse', { class: 'lumo__eye', cx: '19.6', cy: '27.6', rx: '2.05', ry: '2.85' }, wink);
+    el('path', { d: 'M26.2 28.2Q28.4 26.4 30.6 28.2', class: 'lumo__line' }, wink);
+    const love = el('g', { class: 'lumo__love' }, face);
+    for (const x of [19.6, 28.4]) {
+      el('path', {
+        class: 'lumo__heart',
+        d: `M${x} 30.2C${x - 3.4} 27.6 ${x - 2.6} 24.6 ${x - 1.2} 24.9C${x - 0.5} 25.0 ${x} 25.6 ${x} 26.1` +
+          `C${x} 25.6 ${x + 0.5} 25.0 ${x + 1.2} 24.9C${x + 2.6} 24.6 ${x + 3.4} 27.6 ${x} 30.2Z`
+      }, love);
+    }
+
     // Mouths, one per mood family.
     el('path', { class: 'lumo__mouth lumo__mouth--soft lumo__line', d: 'M22.5 32.6Q24 33.7 25.5 32.6' }, face);
     el('path', { class: 'lumo__mouth lumo__mouth--focus lumo__line', d: 'M22.8 33H25.2' }, face);
@@ -138,6 +152,15 @@
     return svg;
   }
 
+  // Poke rhythm (Vortex2): one poke winks, a few quick pokes show hearts, too many make Lumo dizzy.
+  // times: poke timestamps (ms), newest last. Pure, so tests can call it.
+  function pokeReaction(times, now) {
+    const recent = times.filter((t) => now - t <= 4000);
+    if (recent.length >= 6) return { expr: 'dizzy', ms: 3200 };
+    if (recent.filter((t) => now - t <= 2000).length >= 3) return { expr: 'love', ms: 1800 };
+    return { expr: 'wink', ms: 900 };
+  }
+
   // Creates a Lumo inside `container`. Returns { el, setMood, mood }.
   function create(container, opts) {
     const options = opts || {};
@@ -156,9 +179,23 @@
         mood = m;
       }
     };
+    // Vortex2: a short expression on top of the mood (wink | love | dizzy), then back to the mood.
+    let exprTimer = null;
+    let expr = null;
+    api.express = function (name, ms) {
+      if (!EXPRESSIONS.includes(name)) return;
+      if (expr) svg.classList.remove('lumo--x-' + expr);
+      clearTimeout(exprTimer);
+      expr = name;
+      svg.classList.add('lumo--x', 'lumo--x-' + name);
+      exprTimer = setTimeout(() => {
+        svg.classList.remove('lumo--x', 'lumo--x-' + name);
+        expr = null;
+      }, ms || 1400);
+    };
     if (options.mood) api.setMood(options.mood);
     return api;
   }
 
-  window.Lumo = { create, MOODS };
+  window.Lumo = { create, MOODS, EXPRESSIONS, pokeReaction };
 })();

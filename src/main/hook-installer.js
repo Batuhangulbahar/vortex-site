@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { readSettings, serialize, writeAtomic, makeBackup, isPlainObject, MAX_BACKUPS } = require('./json-file');
 
-const HOOK_PATH = '/vortex-hook';
+const HOOK_PATH = '/vortex2-hook';
 
 // Event name -> timeout (seconds). Order here is the order entries are appended.
 const EVENTS = [
@@ -40,7 +40,41 @@ function hookUrl(port) {
   return `http://127.0.0.1:${port}${HOOK_PATH}`;
 }
 
+// reply (Vortex2): an asyncRewake Stop hook (bash + curl) that waits for a message typed in the
+// island and hands it to Claude (exit 2 + stderr wakes the model). Linux / macOS shells only.
+const REPLY_PATH = HOOK_PATH + '/reply';
+const REPLY_TIMEOUT = 600;
+const REPLY_SUPPORTED = process.platform !== 'win32';
+// VORTEX2_REPLY_HOOK=0 leaves the reply hook out (the older installer tests check the HTTP hooks alone).
+function replyOn() {
+  return REPLY_SUPPORTED && process.env.VORTEX2_REPLY_HOOK !== '0';
+}
+
+function replyCommand(port, token) {
+  return `r=$(curl -sf --noproxy '*' --connect-timeout 2 -m 590 -H 'X-Vortex-Token: ${token}' ` +
+    `-H 'Content-Type: application/json' --data-binary @- http://127.0.0.1:${port}${REPLY_PATH}) && ` +
+    `[ -n "$r" ] && { printf '%s\n' "$r" >&2; exit 2; }; exit 0`;
+}
+
+function isReplyHook(hook) {
+  return !!hook && typeof hook === 'object' && typeof hook.command === 'string' && hook.command.includes(REPLY_PATH);
+}
+
+function buildReplyGroup(port, token) {
+  return {
+    hooks: [{
+      type: 'command',
+      command: replyCommand(port, token),
+      asyncRewake: true,
+      rewakeSummary: 'Vortex2 reply',
+      rewakeMessage: 'The user replied from the Vortex2 island:',
+      timeout: REPLY_TIMEOUT
+    }]
+  };
+}
+
 function isVortexHook(hook) {
+  if (isReplyHook(hook)) return true;
   return !!hook && typeof hook === 'object' && typeof hook.url === 'string' && hook.url.includes(HOOK_PATH);
 }
 
@@ -99,6 +133,7 @@ function install({ settingsPath, port, token, now = Date.now } = {}) {
     if (!Array.isArray(hooks[event])) hooks[event] = [];
     hooks[event].push(buildGroup(event, timeout, port, token));
   }
+  if (replyOn()) hooks.Stop.push(buildReplyGroup(port, token));
   for (const event of touched) {
     if (!EVENT_NAMES.includes(event) && hooks[event].length === 0) delete hooks[event];
   }
@@ -163,11 +198,16 @@ function status({ settingsPath, port, token } = {}) {
   }
   const hooks = isPlainObject(cur.data.hooks) ? cur.data.hooks : {};
   const found = new Map(); // event -> list of { group, hook }
+  const replyFound = []; // reply (Vortex2)
   for (const [event, groups] of Object.entries(hooks)) {
     for (const group of groups) {
       if (!isPlainObject(group) || !Array.isArray(group.hooks)) continue;
       for (const hook of group.hooks) {
         if (!isVortexHook(hook)) continue;
+        if (isReplyHook(hook)) {
+          replyFound.push({ event, group, hook });
+          continue;
+        }
         if (!found.has(event)) found.set(event, []);
         found.get(event).push({ group, hook });
       }
@@ -182,6 +222,11 @@ function status({ settingsPath, port, token } = {}) {
     upToDate = list.length === 1 && list[0].group.hooks.length === 1 &&
       hookMatches(event, list[0].group, list[0].hook, timeout, port, token);
   }
+  if (upToDate && replyOn()) {
+    upToDate = replyFound.length === 1 && replyFound[0].event === 'Stop' && replyFound[0].group.hooks.length === 1 &&
+      replyFound[0].hook.asyncRewake === true &&
+      (port === undefined || port === null || token === undefined || token === null || replyFound[0].hook.command === replyCommand(port, token));
+  } else if (upToDate && replyFound.length > 0) upToDate = false;
   return { installed, upToDate, events };
 }
 
@@ -191,6 +236,9 @@ module.exports = {
   status,
   defaultSettingsPath,
   isVortexHook,
+  isReplyHook,
+  replyCommand,
+  REPLY_SUPPORTED,
   EVENTS,
   EVENT_NAMES,
   HOOK_PATH,

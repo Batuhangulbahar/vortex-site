@@ -8,8 +8,13 @@ const crypto = require('node:crypto');
 const { normalizeCodexEvent } = require('./codex-events');
 
 const HOST = '127.0.0.1';
-const HOOK_PATH = '/vortex-hook';
-const CODEX_HOOK_PATH = '/vortex-hook/codex';
+const HOOK_PATH = '/vortex2-hook';
+const CODEX_HOOK_PATH = '/vortex2-hook/codex';
+// reply (Vortex2): Claude Code's asyncRewake Stop hook (curl) waits here for a message typed in the
+// island. The answer text wakes Claude in the same terminal session; an empty answer means "none".
+const REPLY_PATH = '/vortex2-hook/reply';
+const REPLY_WAIT_MS = 580 * 1000; // the hook's curl gives up at 590 s
+const REPLY_MAX = 8000;
 const HEALTH_PATH = '/vortex-health';
 // limits: the statusline tap posts Claude Code's status-line JSON here.
 const STATUSLINE_PATH = '/vortex-statusline';
@@ -131,8 +136,9 @@ function decisionBody(behavior, agent = 'claude') {
 // onHookEvent(event): every hook event after the store saw it (Codex events already normalized).
 // onDecision(agent, behavior): an Allow or Deny given in Vortex reached the agent (timeouts and
 // answers given in the terminal never call it).
-function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent, onDecision } = {}) {
+function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent, onDecision, onReplyChange } = {}) {
   const held = new Map(); // pending id -> { res, timer, agent }
+  const replies = new Map(); // reply (Vortex2): session id -> { res, timer, since }
   let server = null;
   let port = null;
 
@@ -180,9 +186,69 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     }
   }
 
+  // ---- reply (Vortex2) ----
+  function replyChanged() {
+    if (typeof onReplyChange === 'function') {
+      try { onReplyChange(); } catch { /* observers never break the answer */ }
+    }
+  }
+
+  function releaseReply(sessionId, text) {
+    const entry = replies.get(sessionId);
+    if (!entry) return false;
+    replies.delete(sessionId);
+    clearTimeout(entry.timer);
+    if (!entry.res.writableEnded) {
+      const body = Buffer.from(text || '', 'utf8');
+      entry.res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Content-Length': body.length });
+      entry.res.end(body);
+    }
+    replyChanged();
+    return true;
+  }
+
+  function holdReply(req, res) {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => { size += c.length; if (size <= BODY_LIMIT) chunks.push(c); });
+    req.on('end', () => {
+      let body = null;
+      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { body = null; }
+      const sid = body && typeof body.session_id === 'string' ? body.session_id.slice(0, 200) : '';
+      if (!sid || size > BODY_LIMIT) { sendEmpty(res, 400); return; }
+      releaseReply(sid, ''); // an older wait for this session gives way
+      const entry = { res, since: Date.now(), timer: setTimeout(() => releaseReply(sid, ''), REPLY_WAIT_MS) };
+      replies.set(sid, entry);
+      res.on('close', () => {
+        if (replies.get(sid) === entry) {
+          replies.delete(sid);
+          clearTimeout(entry.timer);
+          replyChanged();
+        }
+      });
+      replyChanged();
+    });
+    req.on('error', () => sendEmpty(res, 400));
+  }
+
+  // Sends text typed in the island to the waiting session. false: nobody waits for that session.
+  function reply(sessionId, text) {
+    const t = String(text || '').trim().slice(0, REPLY_MAX);
+    if (!t || !replies.has(sessionId)) return false;
+    return releaseReply(sessionId, t);
+  }
+
+  function waitingReplies() {
+    return [...replies.keys()];
+  }
+
   function processBody(raw, res, agent) {
     const body = agent === 'codex' ? normalizeCodexEvent(raw) : { ...raw, agent: 'claude' };
     const isPermission = body.hook_event_name === 'PermissionRequest';
+    // reply (Vortex2): the user typed in the terminal or the session ended: the island reply is moot.
+    if (body.session_id && (body.hook_event_name === 'UserPromptSubmit' || body.hook_event_name === 'SessionEnd')) {
+      releaseReply(body.session_id, '');
+    }
     try {
       store.handle(body);
     } catch {
@@ -336,6 +402,15 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
       readStatusline(req, res);
       return;
     }
+    if (req.method === 'POST' && url === REPLY_PATH) {
+      if (!tokenMatches(req.headers['x-vortex-token'], config().token)) {
+        sendEmpty(res, 401);
+        req.resume();
+        return;
+      }
+      holdReply(req, res);
+      return;
+    }
     const agent = url === HOOK_PATH ? 'claude' : url === CODEX_HOOK_PATH ? 'codex' : null;
     if (req.method !== 'POST' || !agent) {
       sendEmpty(res, 404);
@@ -391,6 +466,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
   }
 
   function stop() {
+    for (const sid of [...replies.keys()]) releaseReply(sid, '');
     for (const id of [...held.keys()]) {
       const entry = settle(id);
       store.resolvePending(id, { keepWaiting: true });
@@ -426,6 +502,8 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     start,
     stop,
     decide,
+    reply,
+    waitingReplies,
     get port() {
       return port;
     }
@@ -438,6 +516,7 @@ module.exports = {
   decisionBody,
   HOOK_PATH,
   CODEX_HOOK_PATH,
+  REPLY_PATH,
   CODEX_MAX_WAIT_S,
   HEALTH_PATH,
   STATUSLINE_PATH,

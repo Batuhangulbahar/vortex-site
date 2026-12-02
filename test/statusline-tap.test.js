@@ -45,7 +45,7 @@ let original;
 
 test.before(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-tap-'));
-  tap = path.join(dir, 'vortex-statusline-tap.js');
+  tap = path.join(dir, 'vortex2-statusline-tap.js');
   fs.copyFileSync(TAP_SOURCE, tap);
   const fake = path.join(dir, 'fake-orig.js');
   fs.writeFileSync(fake, FAKE_ORIG);

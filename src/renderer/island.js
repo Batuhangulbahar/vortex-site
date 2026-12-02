@@ -54,7 +54,7 @@
   const KINDS = ['read', 'edit', 'write', 'run', 'search', 'web', 'agent', 'think', 'tool'];
   const TONE_RANK = { idle: 0, done: 1, error: 2, working: 3, waiting: 4 };
   const LUMO_MOOD = { idle: 'idle', working: 'working', waiting: 'waiting', done: 'happy', error: 'error' };
-  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer'];
+  const TABS = ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer'];
   const LIMIT_FLASH_MS = 6000; // limits: how long a warning holds the pill
   const LAUNCH_CARD_MS = 8000; // launch: how long the start-up usage card holds the pill
   const USAGE_PULSE_MS = 1200; // limits: the Limits page row of a fresh warning pulses once
@@ -101,6 +101,7 @@
     focus: ['head.focusA', 'head.focusB'], // timer:
     clipboard: ['head.clipboardA', 'head.clipboardB'], // clipboard:
     notes: ['head.notesA', 'head.notesB'], // notes:
+    ask: ['head.askA', 'head.askB'], // ask (Vortex2)
     launcher: ['head.launcherA', 'head.launcherB'], // launcher:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
@@ -231,6 +232,17 @@
     noteStatus: $('noteStatus'),
     noteUndo: $('noteUndo'),
     tabNotes: $('tabNotes'),
+    // ask (Vortex2)
+    viewAsk: $('viewAsk'),
+    tabAsk: $('tabAsk'),
+    askLog: $('askLog'),
+    askImage: $('askImage'),
+    askImageDrop: $('askImageDrop'),
+    askForm: $('askForm'),
+    askInput: $('askInput'),
+    askSend: $('askSend'),
+    askClear: $('askClear'),
+    askLumo: $('askLumo'),
     // tabs
     dockSettings: $('dockSettings'),
     hideTabs: $('hideTabs'),
@@ -385,8 +397,65 @@
     pill: Lumo.create($('pillLumo'), { size: 26 }),
     header: Lumo.create($('headerLumo'), { size: 22 }),
     empty: Lumo.create($('emptyLumo'), { size: 52 }),
-    usage: Lumo.create($('usageSleepLumo'), { size: 22, mood: 'sleeping' })
+    usage: Lumo.create($('usageSleepLumo'), { size: 22, mood: 'sleeping' }),
+    ask: Lumo.create($('askLumo'), { size: 30 }), // ask (Vortex2): drag me onto a window
+    tour: Lumo.create($('tourLumo'), { size: 44, mood: 'happy' }) // tour (Vortex2)
   };
+
+  // tour (Vortex2): four steps over the open panel on the first start; Skip or the last step ends it.
+  const TOUR_KEYS = [
+    ['tour.step1Title', 'tour.step1'],
+    ['tour.step2Title', 'tour.step2'],
+    ['tour.step3Title', 'tour.step3'],
+    ['tour.step4Title', 'tour.step4']
+  ];
+  const TOUR_STEPS = TOUR_KEYS.length;
+  let tourStep = 0;
+  let tourClosed = false;
+  function renderTour() {
+    const box = $('tour');
+    const show = !SMOKE_TOUR_OFF() && !tourClosed && expanded && state.settings && state.settings.tourDone === false;
+    box.hidden = !show;
+    if (!show) return;
+    const n = tourStep + 1;
+    setText($('tourTitle'), t(TOUR_KEYS[tourStep][0]));
+    setText($('tourText'), t(TOUR_KEYS[tourStep][1]));
+    setText($('tourNext'), t(n === TOUR_STEPS ? 'tour.done' : 'tour.next'));
+    $('tourDots').querySelectorAll('i').forEach((dot, i) => dot.classList.toggle('is-on', i === tourStep));
+    lumos.tour.setMood(['happy', 'working', 'waiting', 'happy'][tourStep]);
+  }
+  function SMOKE_TOUR_OFF() {
+    return SMOKE && window.__vortexTourDemo !== true; // smoke shows the tour only in its own scene
+  }
+  function endTour() {
+    tourClosed = true;
+    $('tour').hidden = true;
+    api.setSettings({ tourDone: true });
+  }
+  $('tourNext').addEventListener('click', () => {
+    if (tourStep >= TOUR_STEPS - 1) { endTour(); return; }
+    tourStep += 1;
+    lumos.tour.express('wink', 700);
+    renderTour();
+  });
+  $('tourSkip').addEventListener('click', endTour);
+
+  // Vortex2: poke Lumo in the open panel (header or empty state). One poke winks, quick pokes show
+  // hearts, too many make Lumo dizzy for a moment.
+  const pokeTimes = [];
+  function pokeLumo(ev) {
+    ev.stopPropagation();
+    const now = Date.now();
+    pokeTimes.push(now);
+    while (pokeTimes.length > 12) pokeTimes.shift();
+    const r = Lumo.pokeReaction(pokeTimes, now);
+    for (const key of ['header', 'empty', 'pill', 'ask']) lumos[key].express(r.expr, r.ms);
+    if (r.expr === 'dizzy') pokeTimes.length = 0;
+  }
+  for (const id of ['headerLumo', 'emptyLumo']) {
+    const host = $(id);
+    if (host) { host.classList.add('lumo-pokable'); host.addEventListener('click', pokeLumo); }
+  }
 
   const VIEWS = {
     home: dom.viewHome,
@@ -397,6 +466,7 @@
     focus: dom.viewFocus, // timer:
     clipboard: dom.viewClipboard, // clipboard:
     notes: dom.viewNotes, // notes:
+    ask: dom.viewAsk, // ask (Vortex2)
     launcher: dom.viewLauncher, // launcher:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
@@ -663,6 +733,8 @@
       timer: normTimer(src.timer), // timer:
       clipboard: normClipboard(src.clipboard), // clipboard:
       notes: normNotes(src.notes), // notes:
+      ask: normAsk(src.ask), // ask (Vortex2)
+      replyWaiting: (Array.isArray(src.replyWaiting) ? src.replyWaiting : []).filter((x) => typeof x === 'string').slice(0, 50), // reply (Vortex2)
       phone: normPhone(src.phone), // phone:
       launcher: normLauncher(src.launcher), // launcher:
       update: normUpdate(src.update), // update:
@@ -1205,7 +1277,7 @@
   }
 
   function hookPort() {
-    const p = state.connection.port || state.settings.port || 47931;
+    const p = state.connection.port || state.settings.port || 47941;
     return String(p);
   }
 
@@ -1385,6 +1457,8 @@
     dom.clipSearchInput.placeholder = t('clip.search'); // clipboard:
     // notes: the new-note box says how it works (Enter saves, Shift+Enter adds a line)
     dom.noteNew.placeholder = t('notes.placeholder');
+    dom.askInput.placeholder = t('ask.placeholder'); // ask (Vortex2)
+    dom.askInput.setAttribute('aria-label', t('ask.placeholder'));
     dom.noteNew.setAttribute('aria-label', t('notes.placeholder'));
     dom.noteSearchInput.placeholder = t('notes.search');
   }
@@ -2725,6 +2799,130 @@
       return;
     }
     area.style.height = Math.min(max, area.scrollHeight) + 'px';
+  }
+
+  // ---------- ask (Vortex2): quick question, window question ----------
+
+  function normAsk(src) {
+    const o = isObj(src) ? src : {};
+    const busy = isObj(o.busy) ? { question: String(o.busy.question || '').slice(0, 4000), hasImage: o.busy.hasImage === true } : null;
+    const history = (Array.isArray(o.history) ? o.history : []).slice(0, 20).filter(isObj).map((h) => ({
+      id: String(h.id || ''),
+      question: String(h.question || '').slice(0, 4000),
+      answer: String(h.answer || '').slice(0, 20000),
+      error: typeof h.error === 'string' ? h.error.slice(0, 40) : null,
+      hasImage: h.hasImage === true
+    }));
+    return { busy, history, image: isObj(o.image) };
+  }
+
+  const ASK_ERROR_KEYS = {
+    'no-claude': 'ask.error.no-claude',
+    timeout: 'ask.error.timeout',
+    busy: 'ask.error.busy',
+    spawn: 'ask.error.spawn',
+    empty: 'ask.error.empty',
+    'bad-output': 'ask.error.bad-output',
+    'claude-error': 'ask.error.claude-error'
+  };
+  let askRendered = '';
+  function renderAsk() {
+    const a = state.ask || { busy: null, history: [], image: false };
+    dom.askImage.hidden = !a.image;
+    dom.askSend.disabled = Boolean(a.busy);
+    dom.askClear.hidden = a.history.length === 0 || Boolean(a.busy);
+    lumos.ask.setMood(a.busy ? 'working' : restMood('idle'));
+    const key = JSON.stringify([a.busy, a.history.map((h) => h.id), currentLangKey()]);
+    if (key === askRendered) return;
+    askRendered = key;
+    dom.askLog.textContent = '';
+    const items = a.history.slice().reverse(); // oldest first, newest at the bottom
+    for (const h of items) {
+      const li = make('li', 'ask__item');
+      li.append(make('p', 'ask__q' + (h.hasImage ? ' ask__q--img' : ''), h.question || t('ask.windowDefault')));
+      if (h.error) li.append(make('p', 'ask__a ask__a--err', t(ASK_ERROR_KEYS[h.error] || 'ask.error.generic')));
+      else li.append(make('p', 'ask__a', h.answer));
+      dom.askLog.append(li);
+    }
+    if (a.busy) {
+      const li = make('li', 'ask__item');
+      li.append(make('p', 'ask__q' + (a.busy.hasImage ? ' ask__q--img' : ''), a.busy.question || t('ask.windowDefault')));
+      const wait = make('p', 'ask__a ask__a--wait');
+      wait.append(make('span', 'ask__dots'), make('span', null, t('ask.thinking')));
+      li.append(wait);
+      dom.askLog.append(li);
+    }
+    if (!items.length && !a.busy) {
+      const li = make('li', 'ask__empty');
+      li.append(make('p', 'ask__hint', t('ask.hint')), make('p', null, t('ask.empty')));
+      dom.askLog.append(li);
+    }
+    dom.askLog.scrollTop = dom.askLog.scrollHeight;
+  }
+
+  function currentLangKey() {
+    return document.documentElement.lang || '';
+  }
+
+  function sendAsk() {
+    const q = dom.askInput.value.trim();
+    const withImage = Boolean(state.ask && state.ask.image);
+    if (!q && !withImage) return;
+    dom.askInput.value = '';
+    api.ask(q, withImage).then(() => {}, () => {});
+  }
+
+  // Drag Lumo (in the Ask tab) out of the island and release it over a window: Vortex2 takes a
+  // screenshot of the window under the pointer and attaches it to the next question.
+  function bindAskEvents() {
+    dom.askForm.addEventListener('submit', (e) => { e.preventDefault(); sendAsk(); });
+    dom.askInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendAsk(); }
+    });
+    dom.askImageDrop.addEventListener('click', () => api.askDropImage());
+    dom.askClear.addEventListener('click', () => api.askClear());
+    const host = dom.askLumo;
+    host.classList.add('lumo-pokable', 'ask__lumo--drag');
+    let drag = null;
+    host.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      drag = { x: e.screenX, y: e.screenY, moved: false, id: e.pointerId };
+      host.setPointerCapture(e.pointerId);
+    });
+    host.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.screenX - drag.x;
+      const dy = e.screenY - drag.y;
+      if (!drag.moved && Math.hypot(dx, dy) > 8) {
+        drag.moved = true;
+        dom.island.classList.add('is-lumo-drag');
+      }
+      if (drag.moved) host.style.transform = `translate(${dx}px, ${dy}px) scale(1.15)`;
+    });
+    const end = (e, cancelled) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      try { host.releasePointerCapture(d.id); } catch { /* released */ }
+      host.style.transform = '';
+      dom.island.classList.remove('is-lumo-drag');
+      if (!d.moved) { pokeLumo(e); return; }
+      if (cancelled) return;
+      // Dropped inside the island: nothing to capture.
+      const r = dom.island.querySelector('.panel').getBoundingClientRect();
+      if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
+      lumos.ask.setMood('working');
+      api.askWindow(e.screenX, e.screenY).then((res) => {
+        if (res && res.ok) {
+          lumos.ask.express('wink', 900);
+          dom.askInput.focus();
+        } else {
+          lumos.ask.express('dizzy', 1600);
+        }
+      }, () => lumos.ask.express('dizzy', 1600));
+    };
+    host.addEventListener('pointerup', (e) => end(e, false));
+    host.addEventListener('pointercancel', (e) => end(e, true));
   }
 
   function renderNotes() {
@@ -4084,6 +4282,7 @@
     // Under a permission card the session cards shrink to one line (name + status).
     dom.viewMain.classList.toggle('has-perm', state.pending.length > 0);
     renderVolumeCards();
+    renderTour(); // tour (Vortex2)
     if (settings) {
       renderSettings();
       if (!navPinned) syncSettingsNav();
@@ -4100,6 +4299,7 @@
     else if (panelView === 'focus') renderTimerTab(); // timer:
     else if (panelView === 'clipboard') renderClipboard(); // clipboard:
     else if (panelView === 'notes') renderNotes(); // notes:
+    else if (panelView === 'ask') renderAsk(); // ask (Vortex2)
     else if (panelView === 'launcher') renderLauncher(); // launcher:
     else if (panelView === 'drawer') renderDrawer();
   }
@@ -4369,12 +4569,43 @@
     // limits: context fullness, session time and cost (Claude, from the status line); time only for Codex.
     const meta = make('div', 'session__meta');
     const footer = make('div', 'session__footer');
-    root.append(head, prompt, activity, message, recent, meta, footer);
-    return { root, dot, project, agent, chip, prompt, activity, message, recent, meta, footer, sig: '' };
+    // reply (Vortex2): shown while the session's Stop hook waits for a message from the island.
+    const reply = make('form', 'session__reply');
+    reply.hidden = true;
+    reply.autocomplete = 'off';
+    const replyInput = make('input', 'input session__reply-input');
+    replyInput.type = 'text';
+    replyInput.maxLength = 8000;
+    replyInput.spellcheck = false;
+    const replySend = make('button', 'btn session__reply-send');
+    replySend.type = 'submit';
+    reply.append(replyInput, replySend);
+    const refs = { root, dot, project, agent, chip, prompt, activity, message, recent, meta, footer, reply, replyInput, replySend, sessionId: null, sig: '' };
+    reply.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const text = replyInput.value.trim();
+      if (!text || !refs.sessionId) return;
+      replySend.disabled = true;
+      api.reply(refs.sessionId, text).then((res) => {
+        replySend.disabled = false;
+        if (res && res.ok) replyInput.value = '';
+        else { replyInput.classList.add('is-error'); setTimeout(() => replyInput.classList.remove('is-error'), 1200); }
+      }, () => { replySend.disabled = false; });
+    });
+    root.append(head, prompt, activity, message, recent, meta, reply, footer);
+    return refs;
   }
 
   function updateSessionCard(refs, s) {
     const status = ['idle', 'working', 'waiting', 'done', 'error'].includes(s.status) ? s.status : 'idle';
+    // reply (Vortex2)
+    refs.sessionId = s.id;
+    const canReply = state.replyWaiting.includes(s.id) && status !== 'working' && status !== 'waiting';
+    if (refs.reply.hidden === canReply) {
+      refs.reply.hidden = !canReply;
+      refs.replyInput.placeholder = t('reply.placeholder');
+      refs.replySend.textContent = t('reply.send');
+    }
     refs.dot.className = 'dot dot--' + status;
     setText(refs.project, projectName(s));
     refs.project.title = s.cwd || '';
@@ -7236,6 +7467,7 @@
     bindClipboardEvents(); // clipboard:
     bindNotesEvents(); // notes:
     bindTabsEvents(); // tabs:
+    bindAskEvents(); // ask (Vortex2)
     bindShotEvents(); // shot:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.

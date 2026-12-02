@@ -48,7 +48,7 @@ async function connected(routes = {}, extra = {}) {
   let opened = null;
   const f = fakeFetch({ 'POST https://accounts.spotify.com/api/token': TOKEN_OK, 'GET https://api.spotify.com/v1/me': ME_OK, ...routes });
   const sp = createSpotify({
-    ...cfg, safeStorage: fakeSafe, fetchImpl: f.fetchImpl, getPort: () => 47931,
+    ...cfg, safeStorage: fakeSafe, fetchImpl: f.fetchImpl, getPort: () => 47941,
     openExternal: async (u) => { opened = u; }, ...extra
   });
   await sp.connect();
@@ -95,7 +95,7 @@ test('callback exchanges the code with the matching verifier and stores the refr
   assert.equal(body.get('grant_type'), 'authorization_code');
   assert.equal(body.get('code'), 'CODE-1');
   assert.equal(body.get('client_id'), CLIENT);
-  assert.equal(body.get('redirect_uri'), 'http://127.0.0.1:47931/spotify-callback');
+  assert.equal(body.get('redirect_uri'), 'http://127.0.0.1:47941/spotify-callback');
   assert.equal(challengeFor(body.get('code_verifier')), new URL(opened).searchParams.get('code_challenge'));
   assert.equal(tokenCall.headers['Content-Type'], 'application/x-www-form-urlencoded');
   assert.equal(cfg.data.spotifyRefresh, 'safe:' + Buffer.from('enc:RT-1').toString('base64'));
@@ -297,7 +297,7 @@ test('a slow profile fetch does not hold the callback page past the hook server 
     'GET https://api.spotify.com/v1/me': () => new Promise((resolve) => { release = () => resolve(ME_OK()); })
   });
   const sp = createSpotify({
-    ...cfg, safeStorage: fakeSafe, fetchImpl: f.fetchImpl, getPort: () => 47931,
+    ...cfg, safeStorage: fakeSafe, fetchImpl: f.fetchImpl, getPort: () => 47941,
     openExternal: async (u) => { opened = u; }
   });
   await sp.connect();

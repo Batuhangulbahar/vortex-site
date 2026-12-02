@@ -7,11 +7,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { createAutostart, desktopEntry } = require('../src/main/autostart-linux');
 
-test('autostart writes, reads and removes ~/.config/autostart/vortex.desktop', (t) => {
+test('autostart writes, reads and removes ~/.config/autostart/vortex2.desktop', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-autostart-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const a = createAutostart({ command: ['/opt/Vortex.AppImage', '--ozone-platform=x11'], env: { XDG_CONFIG_HOME: dir } });
-  assert.equal(a.file, path.join(dir, 'autostart', 'vortex.desktop'));
+  assert.equal(a.file, path.join(dir, 'autostart', 'vortex2.desktop'));
   assert.equal(a.read().on, false);
   a.set(true);
   assert.equal(a.read().on, true);

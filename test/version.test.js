@@ -11,7 +11,7 @@ const path = require('node:path');
 const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
 
 test('package.json carries the 0.5.0 release as a plain semver', () => {
-  assert.equal(pkg.name, 'vortex');
+  assert.equal(pkg.name, 'vortex2');
   assert.equal(pkg.version, '0.5.0');
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
 });

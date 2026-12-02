@@ -1,6 +1,6 @@
 {
-  "name": "vortex",
-  "productName": "Vortex",
+  "name": "vortex2",
+  "productName": "Vortex2",
   "version": "0.5.0",
   "description": "Vortex — a dynamic island for Windows and Linux that shows what your AI coding agent is doing.",
   "main": "src/main/main.js",
@@ -24,8 +24,8 @@
     "electron-builder": "^26.18.0"
   },
   "build": {
-    "appId": "com.batu.vortex",
-    "productName": "Vortex",
+    "appId": "com.batu.vortex2",
+    "productName": "Vortex2",
     "directories": {
       "output": "dist"
     },
@@ -66,7 +66,7 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Vortex",
-      "artifactName": "Vortex-Setup-${version}.${ext}",
+      "artifactName": "Vortex2-Setup-${version}.${ext}",
       "installerIcon": "assets/icon.ico",
       "uninstallerIcon": "assets/icon.ico",
       "deleteAppDataOnUninstall": false
@@ -86,7 +86,7 @@
         "--ozone-platform=x11"
       ],
       "synopsis": "Dynamic island for AI coding agents",
-      "artifactName": "Vortex-${version}.${ext}",
+      "artifactName": "Vortex2-${version}.${ext}",
       "desktop": {
         "entry": {
           "StartupWMClass": "vortex"

@@ -23,12 +23,12 @@ test('creates defaults with a generated token and writes the file', () => {
   assert.equal(value.notifications, true);
   assert.equal(value.answerPermissions, true);
   assert.equal(value.permissionWaitSeconds, 120);
-  assert.equal(value.port, 47931);
+  assert.equal(value.port, 47941);
   assert.equal(value.hooksInstalled, false);
   assert.equal(value.codexHooksInstalled, false);
   assert.equal(value.launchAtLogin, false);
   assert.equal(value.batteryIndicator, true); // battery:
-  assert.equal(value.autoUpdateCheck, true); // update:
+  assert.equal(value.autoUpdateCheck, false); // update:
   assert.equal(value.shortcut, 'Control+Alt+V');
   assert.equal(value.screenshotShortcut, 'Control+Alt+S'); // shot:
   assert.match(value.token, /^[0-9a-f]{48}$/);
@@ -135,7 +135,7 @@ test('clipboard: clipboardPaused and clipboardAutoClear defaults, and a bad auto
 
 test('tabs: hiddenTabs defaults to [], drops Home, unknown ids and duplicates, and keeps the dock order', () => {
   const { TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs } = require('../src/main/config');
-  assert.deepEqual(TAB_IDS, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'launcher', 'drawer']);
+  assert.deepEqual(TAB_IDS, ['home', 'music', 'notifications', 'claude', 'usage', 'focus', 'clipboard', 'notes', 'ask', 'launcher', 'drawer']);
   assert.deepEqual(HIDEABLE_TABS, TAB_IDS.slice(1));
   assert.deepEqual(defaultConfig().hiddenTabs, []);
   assert.deepEqual(createConfig(tempDir()).get().hiddenTabs, []);

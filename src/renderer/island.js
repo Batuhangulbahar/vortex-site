@@ -301,6 +301,7 @@
     homeNotifList: $('homeNotifList'),
     homeNotifEmpty: $('homeNotifEmpty'),
     homeClaude: $('homeClaude'),
+    homeLooks: $('homeLooks'), // looks (Vortex2)
     homeClaudeDot: $('homeClaudeDot'),
     homeClaudeText: $('homeClaudeText'),
     chipFocus: $('chipFocus'),
@@ -1926,6 +1927,7 @@
     else delete dom.island.dataset.alert;
     dom.island.classList.toggle('is-celebrating', celebrating);
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
+    syncLux(tone, mode); // lux (Vortex2)
     // theme: on #island (scoped rules, read by shader.js) and on <html> (page-level tokens).
     const theme = themeName();
     dom.island.dataset.theme = theme;
@@ -4753,10 +4755,198 @@
 
   function renderHome() {
     const now = clockNow();
+    // looks (Vortex2): Dials and Colours take the whole page; Classic is the page as it was.
+    const style = homeStyle();
+    dom.viewHome.dataset.homeStyle = style;
+    dom.homeLooks.hidden = style === 'classic';
+    if (style !== 'classic') {
+      renderHomeLooks(style);
+      return;
+    }
     renderUpdate(); // update: the Home card
     renderHomeWeather(now);
     renderNowMini();
     renderHomeNotifications();
+  }
+
+  // ---------- looks (Vortex2): the Dials and Colours Home styles ----------
+
+  // What the three Home pieces say: the song, Claude (its 5-hour limit and what it is doing) and
+  // the focus timer. The same facts feed both styles.
+  function homeLooksFacts() {
+    const now = limitsNow();
+    const f = featured();
+    const hasSong = Boolean(f && (f.title || f.artist));
+    const playing = Boolean(hasSong && f.status === 'playing');
+    const dur = hasSong ? num(f.duration) : 0;
+    const song = {
+      has: hasSong,
+      playing,
+      art: hasSong ? artFor(f) : null,
+      // rounded to the gauge's steps so the page is rebuilt only when a tick changes
+      part: hasSong && dur > 0 ? Math.round(clamp(mediaPosition(f) / dur, 0, 1) * 40) / 40 : 0,
+      title: hasSong ? oneLine(f.title, 120) || t('music.unknownTitle') : t('looks.noMusic'),
+      artist: hasSong ? oneLine(f.artist, 80) || oneLine(f.app, 30) : t('looks.noMusicSub'),
+      canToggle: hasSong && f.canPlayPause !== false,
+      toggleLabel: playing ? t('music.pause') : t('music.play')
+    };
+
+    const top = primary();
+    const tone = top ? top.tone : 'idle';
+    const u = state.limits && state.limits.usage ? state.limits.usage.claude : null;
+    const five = u ? Limits.orderedWindows(u).find((w) => w.kind === 'fiveHour') : null;
+    const fresh = five && !Limits.isPast(five, now);
+    const pct = fresh ? Limits.roundPct(five.usedPct) : null;
+    const project = top && top.session ? oneLine(top.session.project, 40) : '';
+    let line;
+    if (tone === 'working') line = [t('status.working'), project].filter(Boolean).join(' · ');
+    else if (tone === 'waiting') line = t('status.waiting');
+    else if (tone === 'done') line = [t('status.done'), project].filter(Boolean).join(' · ');
+    else if (tone === 'error') line = t('status.error');
+    else if (pct != null) {
+      const left = Number(five.resetsAt) > now ? Limits.compactDuration(t, five.resetsAt - now) : '';
+      line = [Limits.windowLabel(t, five.kind, five.windowMins), left].filter(Boolean).join(' · ');
+    } else line = t('looks.noLimits');
+    const ai = {
+      pct,
+      level: pct != null ? limitLevel(pct) : 0,
+      line,
+      tone,
+      live: tone === 'working' || tone === 'waiting'
+    };
+
+    const active = timerActive();
+    const total = num(state.timer.durationMs);
+    const left = active ? timerRemaining() : total;
+    const focus = {
+      on: active,
+      running: state.timer.status === 'running',
+      time: timerText(left),
+      part: active && total > 0 ? Math.round(clamp(1 - left / total, 0, 1) * 36) / 36 : 0,
+      sub: state.timer.status === 'paused' ? t('looks.paused')
+        : active ? t('looks.left', { time: Limits.compactDuration(t, left) }) : t('looks.ready')
+    };
+    return { song, ai, focus };
+  }
+
+  function renderHomeLooks(style) {
+    const d = homeLooksFacts();
+    const size = islandSize();
+    const sig = JSON.stringify([lang, style, size, d]);
+    if (dom.homeLooks.dataset.sig === sig) return;
+    dom.homeLooks.dataset.sig = sig;
+    const hadFocus = dom.homeLooks.contains(document.activeElement)
+      ? (document.activeElement.dataset.go || document.activeElement.dataset.act) : null;
+    clear(dom.homeLooks);
+    dom.homeLooks.append(style === 'colours' ? homeColours(d) : homeDials(d, size));
+    if (hadFocus) {
+      const again = dom.homeLooks.querySelector('[data-go="' + hadFocus + '"], [data-act="' + hadFocus + '"]');
+      if (again) again.focus({ preventScroll: true });
+    }
+  }
+
+  function homePlayButton(song, className) {
+    if (!song.has) return null;
+    const b = make('button', 'hl-play' + (className ? ' ' + className : ''));
+    b.type = 'button';
+    b.dataset.act = 'music-toggle';
+    b.disabled = !song.canToggle;
+    b.setAttribute('aria-label', song.toggleLabel);
+    b.title = song.toggleLabel;
+    b.append(playIcon(song.playing));
+    return b;
+  }
+
+  function homeArt(song, className) {
+    const art = make('span', 'hl-art' + (className ? ' ' + className : ''));
+    if (song.art) art.style.backgroundImage = 'url("' + song.art + '")';
+    else art.append(svgIcon(['M6 11.5V4l6-1.5V10', 'M4.6 10a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z', 'M10.6 8.5a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 1 0 0-3.2z'], 'hl-art__ph', '0 0 16 16'));
+    return art;
+  }
+
+  // Dials: like a car's rev counters. Music on the left (how far the song is), Claude in the middle
+  // (how much of the 5-hour limit is used), the focus timer on the right (how far it has run).
+  function homeDials(d, size) {
+    const big = size === 'large' ? 140 : 120;
+    const small = size === 'large' ? 118 : 102;
+    const wrap = make('div', 'hl-dials');
+    const music = Looks.dial({ size: small, part: d.song.part, tone: 'music', go: 'music', live: d.song.playing, ticks: 36, className: 'hl-dial hl-dial--music', label: t('tab.music') },
+      [homeArt(d.song), make('span', 'hl-t1', d.song.title), make('span', 'hl-t2', d.song.artist)]);
+    const play = homePlayButton(d.song, 'lk-dial__foot');
+    if (play) music.append(play);
+    const ai = Looks.dial({
+      size: big,
+      part: d.ai.pct != null ? d.ai.pct / 100 : 0,
+      tone: 'claude',
+      tick: d.ai.level > 0 ? 'var(--c-lim-' + d.ai.level + ')' : '',
+      go: 'usage',
+      live: d.ai.live,
+      ticks: 48,
+      className: 'hl-dial hl-dial--ai',
+      label: t('tab.usage')
+    }, [
+      make('span', 'hl-lab', 'CLAUDE'),
+      d.ai.pct != null ? Looks.count(d.ai.pct, lang === 'tr' ? '%{n}' : '{n}%', 'hl-num') : make('span', 'hl-num', '—'),
+      make('span', 'hl-t2', d.ai.line)
+    ]);
+    ai.dataset.level = String(d.ai.level);
+    const focus = Looks.dial({ size: small, part: d.focus.part, tone: 'focus', go: 'focus', live: d.focus.running, ticks: 36, className: 'hl-dial hl-dial--focus', label: t('tab.focus') },
+      [make('span', 'hl-lab', t('looks.focusLabel')), make('span', 'hl-num hl-num--time', d.focus.time), make('span', 'hl-t2', d.focus.sub)]);
+    wrap.append(music, ai, focus);
+    return wrap;
+  }
+
+  // Colours: three slabs of light, side by side; the song's cover fills the middle one.
+  function homeColours(d) {
+    const wrap = make('div', 'hl-slabs');
+    const slab = (go, className, label, nodes) => {
+      const el = make('div', 'hl-slab ' + className);
+      el.dataset.go = go;
+      el.setAttribute('role', 'button');
+      el.setAttribute('aria-label', label);
+      el.tabIndex = 0;
+      el.append(...nodes.filter(Boolean));
+      return el;
+    };
+    const ai = slab('usage', 'hl-slab--ai', t('tab.usage'), [
+      make('span', 'hl-lab', 'CLAUDE'),
+      make('span', 'hl-slab__foot', '')
+    ]);
+    ai.dataset.level = String(d.ai.level);
+    if (d.ai.live) ai.classList.add('is-live');
+    ai.lastChild.append(
+      d.ai.pct != null ? Looks.count(d.ai.pct, lang === 'tr' ? '%{n}' : '{n}%', 'hl-num') : make('span', 'hl-num', '—'),
+      make('span', 'hl-t2', d.ai.line));
+    // the 5-hour limit as a thin bar along the bottom of the Claude slab
+    const bar = make('i', 'hl-slab__bar');
+    bar.style.setProperty('--p', String(d.ai.pct != null ? d.ai.pct / 100 : 0));
+    ai.append(bar);
+
+    const song = slab('music', 'hl-slab--song', t('tab.music'), []);
+    if (d.song.art) song.style.backgroundImage = 'url("' + d.song.art + '")';
+    const songFoot = make('span', 'hl-slab__song');
+    const words = make('span', 'hl-slab__words');
+    words.append(make('span', 'hl-title', d.song.title), make('span', 'hl-t2', d.song.artist));
+    songFoot.append(words);
+    const play = homePlayButton(d.song, 'hl-play--big');
+    if (play) songFoot.append(play);
+    song.append(songFoot);
+    const songBar = make('i', 'hl-slab__bar');
+    songBar.style.setProperty('--p', String(d.song.part));
+    song.append(songBar);
+
+    const focus = slab('focus', 'hl-slab--focus', t('tab.focus'), [
+      make('span', 'hl-lab', t('looks.focusLabel')),
+      make('span', 'hl-slab__foot', '')
+    ]);
+    if (d.focus.running) focus.classList.add('is-live');
+    focus.lastChild.append(make('span', 'hl-num hl-num--time', d.focus.time), make('span', 'hl-t2', d.focus.sub));
+    const focusBar = make('i', 'hl-slab__bar');
+    focusBar.style.setProperty('--p', String(d.focus.part));
+    focus.append(focusBar);
+
+    wrap.append(ai, song, focus);
+    return wrap;
   }
 
   function forecastDays(w, now) {
@@ -6537,9 +6727,117 @@
 
   let looksShown = ''; // looks (Vortex2): the page (and Home style) the fill last played on
 
-  // looks (Vortex2): the Home page style; 'classic' until the Home styles step adds the others.
+  // ---------- lux (Vortex2): Classic's colour-as-light ----------
+  // The island stays black; what is going on shows only as soft light inside it: a warm apricot
+  // while the agent works, amber (breathing) while it waits for you, a blue ripple once when it is
+  // done, violet for a running focus timer, and the song's cover colours drifting while music
+  // plays. Moments move the shape: one hop when the agent is done, two knocks every 3.2 s while it
+  // waits. The panel gets the same light, quieter, behind its page.
+  let luxPrevTone = 'idle';
+  let luxHopTimer = null;
+  const luxCover = new Map(); // art url -> [r, g, b] (null while it is being read)
+
+  if (SMOKE) document.documentElement.classList.add('lux-still'); // stable screenshots
+
+  function luxOn() {
+    return themeName() === 'formal' && !(state.settings && state.settings.lux === false);
+  }
+
+  function syncLux(tone, mode) {
+    const on = luxOn();
+    dom.island.dataset.lux = on ? 'on' : 'off';
+    if (!on) {
+      luxPrevTone = tone;
+      return;
+    }
+    let light = 'rest';
+    if (mode === 'claude' && tone === 'working') light = 'claude';
+    else if (mode === 'claude' && tone === 'waiting') light = 'ask';
+    else if (mode === 'claude' && tone === 'done') light = 'done';
+    else if (mode === 'music') light = 'music';
+    else if (state.timer && state.timer.status === 'running') light = 'focus';
+    if (expanded && light === 'rest' && featured() && featured().status === 'playing') light = 'music';
+    dom.island.dataset.light = light;
+    if (tone === 'done' && luxPrevTone !== 'done' && !SMOKE) {
+      dom.island.classList.remove('lux-hop');
+      void dom.island.offsetWidth; // restart
+      dom.island.classList.add('lux-hop');
+      clearTimeout(luxHopTimer);
+      luxHopTimer = setTimeout(() => dom.island.classList.remove('lux-hop'), 1300);
+    }
+    luxPrevTone = tone;
+    if (light === 'music') {
+      const rgb = coverRgb(artFor(featured()));
+      const base = rgb || [224, 31, 76];
+      dom.island.style.setProperty('--lux-c1', base.join(','));
+      dom.island.style.setProperty('--lux-c2', hueShift(base, 48, 0.02).join(','));
+      dom.island.style.setProperty('--lux-c3', hueShift(base, -38, 0.1).join(','));
+    }
+  }
+
+  // The cover's main colour: a 12 x 12 copy, each pixel weighted by how colourful it is (near-black
+  // and grey pixels count little). Read once per cover; render() runs again when it is ready.
+  function coverRgb(url) {
+    if (!url) return null;
+    if (luxCover.has(url)) return luxCover.get(url);
+    luxCover.set(url, null);
+    if (luxCover.size > 24) luxCover.delete(luxCover.keys().next().value);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 12;
+        c.height = 12;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0, 12, 12);
+        const d = g.getImageData(0, 0, 12, 12).data;
+        let r = 0, gr = 0, b = 0, w = 0;
+        for (let i = 0; i < d.length; i += 4) {
+          const mx = Math.max(d[i], d[i + 1], d[i + 2]);
+          const mn = Math.min(d[i], d[i + 1], d[i + 2]);
+          if (mx < 24) continue;
+          const sat = (mx - mn) / 255;
+          const wt = 0.08 + sat * sat * 3;
+          r += d[i] * wt;
+          gr += d[i + 1] * wt;
+          b += d[i + 2] * wt;
+          w += wt;
+        }
+        luxCover.set(url, w ? [r / w, gr / w, b / w].map(Math.round) : [224, 31, 76]);
+        render();
+      } catch {
+        luxCover.set(url, [224, 31, 76]);
+      }
+    };
+    img.src = url;
+    return null;
+  }
+
+  // The colour `deg` degrees round the colour wheel, kept colourful and mid-light, so the three
+  // pools of a cover never turn grey or white.
+  function hueShift(rgb, deg, light) {
+    const [r, g, b] = rgb.map((v) => v / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    let h = 0;
+    if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = ((h * 60 + deg) % 360 + 360) % 360;
+    const s = Math.max(d ? d / (1 - Math.abs(2 * l - 1)) : 0, 0.55);
+    const L = Math.min(0.72, Math.max(0.42, l + (light || 0)));
+    const c = (1 - Math.abs(2 * L - 1)) * s;
+    const x = c * (1 - Math.abs((h / 60) % 2 - 1));
+    const m = L - c / 2;
+    const [a, bb, cc] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return [a, bb, cc].map((v) => Math.round((v + m) * 255));
+  }
+
+  // looks (Vortex2): the Home page style: 'dials' (the default), 'colours' or 'classic' (weather,
+  // the mini player and the latest notifications, as before).
   function homeStyle() {
-    return 'classic';
+    const v = state.settings && state.settings.homeStyle;
+    return v === 'classic' || v === 'colours' ? v : 'dials';
   }
 
   // looks (Vortex2): the current value of a looks setting, as its segmented control shows it.
@@ -7490,7 +7788,10 @@
     for (const node of nodes) {
       if (!node) continue;
       const r = node.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) rects.push({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
+      // lux (Vortex2): the hop and the knock stretch the closed island a few px below its box
+      const bump = !expanded && dom.island.dataset.lux === 'on' &&
+        (dom.island.dataset.light === 'ask' || dom.island.classList.contains('lux-hop')) ? 4 : 0;
+      if (r.width > 0 && r.height > 0) rects.push({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) + bump });
     }
     const key = JSON.stringify(rects);
     if (key === lastHitRects) return;
@@ -7937,6 +8238,24 @@
     dom.homeNowToggle.addEventListener('click', () => mediaCommand('toggle'));
     dom.homeNowNext.addEventListener('click', () => mediaCommand('next'));
     dom.homeNotifAll.addEventListener('click', () => showView('notifications'));
+    // looks (Vortex2): the Dials / Colours page: a play button, else the piece opens its tab.
+    dom.homeLooks.addEventListener('click', (e) => {
+      const act = e.target.closest('[data-act]');
+      if (act && act.dataset.act === 'music-toggle') {
+        e.stopPropagation();
+        if (!act.disabled) mediaCommand('toggle');
+        return;
+      }
+      const go = e.target.closest('[data-go]');
+      if (go) showView(go.dataset.go);
+    });
+    dom.homeLooks.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const go = e.target.closest('[data-go]');
+      if (!go || e.target !== go) return;
+      e.preventDefault();
+      showView(go.dataset.go);
+    });
     dom.homeClaude.addEventListener('click', () => showView('claude'));
 
     // Music
@@ -8646,6 +8965,8 @@
           : which === 'theme' ? rowOf('#themeSeg')
           : which === 'accent' ? rowOf('#accentSeg')
           : which === 'size' ? rowOf('#sizeSeg')
+          : which === 'homeStyle' ? rowOf('#homeStyleSeg') // looks (Vortex2)
+          : which === 'limitStyle' ? rowOf('#limitStyleSeg') // looks (Vortex2)
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')
           : which === 'timerFocus' ? rowOf('[data-setting="timerFocus"]')

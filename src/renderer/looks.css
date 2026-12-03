@@ -28,10 +28,10 @@
   font: inherit;
   text-align: center;
 }
-button.lk-dial { cursor: pointer; transition: transform 120ms ease-out, filter 150ms; }
-button.lk-dial:hover { filter: brightness(1.14); }
-button.lk-dial:active { transform: scale(0.97); }
-button.lk-dial:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
+.lk-dial[data-go] { cursor: pointer; transition: transform 120ms ease-out, filter 150ms; }
+.lk-dial[data-go]:hover { filter: brightness(1.14); }
+.lk-dial[data-go]:active { transform: scale(0.97); }
+.lk-dial[data-go]:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outline-offset: 2px; }
 /* colour as light: a soft disc of the dial's colour behind the ticks */
 .lk-dial__glow {
   position: absolute;
@@ -96,3 +96,303 @@ button.lk-dial:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.6); outl
 /* the gauges carry their own light: the block behind them stays quiet */
 .ublock:has(.ugauges) { gap: 3px; }
 .island .panel .view--usage.is-compact .ublock:has(.ugauges) { gap: 1px; }
+
+/* ---------- Home styles (Dials, Colours) ---------- */
+/* Dials and Colours take the whole page: the Classic pieces step aside. */
+.view--home:not([data-home-style="classic"]) > .hero,
+.view--home:not([data-home-style="classic"]) > .home__side { display: none; }
+.island .view--home:not([data-home-style="classic"]) { display: flex; flex-direction: column; }
+.home-looks[hidden] { display: none; }
+.home-looks { flex: 1 1 auto; align-self: stretch; width: 100%; min-width: 0; min-height: 0; display: flex; grid-column: 1 / -1; }
+
+.hl-lab { color: rgba(255, 255, 255, 0.86); font-family: var(--mono); font-size: 9px; letter-spacing: 0.1em; white-space: nowrap; }
+.hl-num { font-weight: 600; font-size: 30px; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hl-num--time { font-size: 21px; letter-spacing: -0.02em; }
+.hl-t1, .hl-t2, .hl-title { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-t1 { margin-top: 4px; font-size: 11px; font-weight: 700; letter-spacing: -0.01em; }
+.hl-t2 { margin-top: 2px; color: rgba(255, 255, 255, 0.7); font-size: 10px; font-weight: 500; }
+
+/* Dials: three rev counters, the middle one (Claude) a little bigger and a little higher */
+.hl-dials { flex: 1; display: flex; align-items: center; justify-content: space-evenly; min-width: 0; }
+.hl-dial--ai .hl-lab { margin-bottom: 5px; }
+.hl-dial--ai .hl-t2 { margin-top: 6px; }
+.hl-dial--ai[data-level="1"] .hl-num { color: var(--c-lim-1); }
+.hl-dial--ai[data-level="2"] .hl-num { color: var(--c-lim-2); }
+.hl-dial--ai[data-level="3"] .hl-num { color: var(--c-lim-3); }
+.hl-dial--focus .hl-lab { margin-bottom: 5px; }
+.hl-dial--focus .hl-t2 { margin-top: 5px; }
+.hl-dial--music { --hl-art: 24px; }
+.island[data-size="large"] .hl-num { font-size: 36px; }
+.island[data-size="large"] .hl-num--time { font-size: 25px; }
+.island[data-size="large"] .hl-dial--music { --hl-art: 30px; }
+.island[data-size="large"] .hl-t1 { font-size: 12px; }
+.island[data-size="large"] .hl-t2 { font-size: 10.5px; }
+
+.hl-art {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--hl-art, 34px);
+  height: var(--hl-art, 34px);
+  border-radius: 7px;
+  background: linear-gradient(160deg, #d81f49, #4a0a1a) center / cover no-repeat;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+.hl-art__ph { width: 60%; height: 60%; fill: none; stroke: rgba(255, 255, 255, 0.85); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+
+.hl-play {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  color: #000;
+  cursor: pointer;
+  transition: transform 100ms ease-out, background 150ms;
+}
+.hl-play:hover { background: #e5e5ea; }
+.hl-play:active { transform: scale(0.92); }
+.hl-play:disabled { opacity: 0.45; cursor: default; }
+.hl-play svg { width: 12px; height: 12px; fill: currentColor; }
+.hl-play.lk-dial__foot { bottom: -6px; transform: translateX(-50%); max-width: none; }
+.hl-play.lk-dial__foot:active { transform: translateX(-50%) scale(0.92); }
+.hl-play--big { flex: none; width: 32px; height: 32px; }
+.hl-play--big svg { width: 15px; height: 15px; }
+
+/* Colours: three slabs of light, one rounded block; the cover fills the middle one */
+.hl-slabs { flex: 1; display: flex; gap: 3px; min-width: 0; margin: 2px 0 4px; border-radius: 20px; overflow: hidden; }
+.hl-slab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: none;
+  width: 27%;
+  min-width: 0;
+  padding: 11px 12px 12px;
+  overflow: hidden;
+  cursor: pointer;
+  transition: filter 150ms;
+}
+.hl-slab:hover { filter: brightness(1.12); }
+.hl-slab:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.7); outline-offset: -2px; }
+.hl-slab__foot { display: flex; flex-direction: column; min-width: 0; }
+.hl-slab .hl-num { font-size: 26px; }
+.hl-slab .hl-num--time { font-size: 21px; }
+.hl-slab .hl-t2 { margin-top: 4px; color: rgba(255, 255, 255, 0.85); font-size: 10.5px; }
+.hl-slab--ai { background: linear-gradient(180deg, #25120a 0%, #b8582a 100%); }
+.hl-slab--focus { background: linear-gradient(180deg, #161034 0%, #563aa6 100%); }
+.hl-slab--ai[data-level="2"] { background: linear-gradient(180deg, #2a1206 0%, #c45a1c 100%); }
+.hl-slab--ai[data-level="3"] { background: linear-gradient(180deg, #2c0a0a 0%, #b8322a 100%); }
+.hl-slab--song {
+  flex: 1;
+  width: auto;
+  justify-content: flex-end;
+  padding: 12px 14px 14px;
+  background: linear-gradient(160deg, #8a1f3c, #2a0814) center / cover no-repeat;
+}
+.hl-slab--song::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, rgba(0, 0, 0, 0.74)); pointer-events: none; }
+.hl-slab__song { position: relative; display: flex; align-items: flex-end; gap: 10px; min-width: 0; }
+.hl-slab__words { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.hl-title { font-size: 22px; line-height: 1.1; font-weight: 800; letter-spacing: -0.035em; }
+.island[data-size="large"] .hl-title { font-size: 26px; }
+.island[data-size="large"] .hl-slab .hl-num { font-size: 30px; }
+/* how far: a thin line of light along each slab's bottom edge */
+.hl-slab__bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, 0.14); }
+.hl-slab__bar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: calc(var(--p, 0) * 100%);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.6);
+}
+.hl-slab.is-live { animation: lk-breathe 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .hl-slab.is-live { animation: none; } }
+
+/* Settings › General › Home style: a tiny drawing of each page (fixed colours) */
+.segmented--home .seg__home {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 52px;
+  height: 22px;
+  margin-bottom: 4px;
+  border-radius: 3px 3px 8px 8px;
+  background: #000;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  overflow: hidden;
+}
+.seg__home--dials i, .seg__home--dials b { display: block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px dotted rgba(255, 255, 255, 0.75); }
+.seg__home--dials b { width: 15px; height: 15px; border-color: #f2a77e; box-shadow: 0 0 6px rgba(239, 123, 55, 0.6); }
+.seg__home--colours { gap: 1.5px; padding: 3px; }
+.seg__home--colours i, .seg__home--colours b { display: block; height: 100%; border-radius: 2px; }
+.seg__home--colours i:first-child { width: 11px; background: linear-gradient(180deg, #25120a, #b8582a); }
+.seg__home--colours b { flex: 1; background: linear-gradient(160deg, #8a1f3c, #2a0814); }
+.seg__home--colours i:last-child { width: 11px; background: linear-gradient(180deg, #161034, #563aa6); }
+.seg__home--classic { gap: 2px; padding: 3px; }
+.seg__home--classic i, .seg__home--classic b { display: block; height: 100%; border-radius: 2px; background: #1c1c1e; }
+.seg__home--classic i { width: 20px; }
+.seg__home--classic b { flex: 1; }
+.segmented--home button[aria-checked="true"] .seg__home { outline: 1.5px solid rgba(255, 255, 255, 0.7); outline-offset: 2px; }
+.segmented--home .seg__name { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.segmented--home button[aria-checked="true"] .seg__name { color: #fff; }
+.view--settings .segmented--home button { min-height: 56px; justify-content: flex-end; padding: 7px 4px 6px; }
+
+/* ---------- lux (Vortex2): Classic's colour-as-light ----------
+   The island stays black; the state shows only as soft pools of light inside it (island.js
+   syncLux sets data-lux and data-light). Pills: one pool rising from the bottom edge, three cover
+   pools drifting while music plays, a blue ripple once when the agent is done. The panel gets the
+   same light, quieter, behind its page. */
+.lux { display: none; position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.island[data-lux="on"] .lux { display: block; }
+.lux--panel { z-index: -1; }
+.lux i, .lux b { position: absolute; border-radius: 50%; opacity: 0; transition: opacity 700ms ease; }
+.island[data-light="claude"] { --lux-rgb: 232, 134, 95; }
+.island[data-light="ask"] { --lux-rgb: 255, 170, 64; }
+.island[data-light="done"] { --lux-rgb: 10, 132, 255; }
+.island[data-light="focus"] { --lux-rgb: 177, 140, 255; }
+.island { --lux-c1: 224, 31, 76; --lux-c2: 170, 60, 220; --lux-c3: 255, 130, 80; }
+
+/* the closed island */
+.lux--pill i:nth-child(1) {
+  left: 50%;
+  bottom: -30px;
+  width: 88%;
+  height: 58px;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(var(--lux-rgb, 255, 255, 255), 0.72), rgba(var(--lux-rgb, 255, 255, 255), 0.24) 55%, transparent);
+}
+.island[data-light="claude"] .lux--pill i:nth-child(1),
+.island[data-light="ask"] .lux--pill i:nth-child(1),
+.island[data-light="done"] .lux--pill i:nth-child(1),
+.island[data-light="focus"] .lux--pill i:nth-child(1) { opacity: 1; }
+.island[data-light="done"] .lux--pill i:nth-child(1) { opacity: 0.7; }
+.island[data-light="ask"] .lux--pill i:nth-child(1) { animation: lux-breathe 1.6s ease-in-out infinite; }
+@keyframes lux-breathe { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+/* music: the cover's colours, three pools that never stand still */
+.lux--pill i:nth-child(2), .lux--pill i:nth-child(3) { bottom: -26px; height: 54px; }
+.island[data-light="music"] .lux--pill i:nth-child(1) {
+  opacity: 1;
+  left: 22%;
+  width: 40%;
+  background: radial-gradient(closest-side, rgba(var(--lux-c1), 0.66), rgba(var(--lux-c1), 0.22) 55%, transparent);
+  animation: lux-drift1 12s ease-in-out infinite;
+}
+.island[data-light="music"] .lux--pill i:nth-child(2) {
+  opacity: 1;
+  left: 58%;
+  width: 38%;
+  background: radial-gradient(closest-side, rgba(var(--lux-c2), 0.56), rgba(var(--lux-c2), 0.19) 55%, transparent);
+  animation: lux-drift2 14s ease-in-out infinite;
+}
+.island[data-light="music"] .lux--pill i:nth-child(3) {
+  opacity: 1;
+  left: 34%;
+  width: 30%;
+  bottom: -34px;
+  background: radial-gradient(closest-side, rgba(var(--lux-c3), 0.44), rgba(var(--lux-c3), 0.15) 55%, transparent);
+  animation: lux-drift3 10s ease-in-out infinite;
+}
+@keyframes lux-drift1 { 0%, 100% { transform: translateX(-50%); } 50% { transform: translateX(-10%); } }
+@keyframes lux-drift2 { 0%, 100% { transform: translateX(-50%); } 50% { transform: translateX(-95%); } }
+@keyframes lux-drift3 { 0%, 100% { transform: translateX(-50%); } 50% { transform: translateX(-22%); } }
+/* done: a soft blue ripple spreads out once (a glow, not a stroke) */
+.lux--pill b {
+  left: 50%;
+  bottom: -30px;
+  width: 80%;
+  height: 58px;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(10, 132, 255, 0.6), rgba(10, 132, 255, 0.2) 55%, transparent);
+}
+.island.lux-hop .lux--pill b { animation: lux-ripple 1.2s cubic-bezier(0.2, 0.8, 0.3, 1) 1; }
+@keyframes lux-ripple {
+  0% { opacity: 1; transform: translateX(-50%) scale(0.7); }
+  100% { opacity: 0; transform: translateX(-50%) scale(1.5, 1.3); }
+}
+
+/* the moments move the shape: one hop when done, two knocks every 3.2 s while it waits for you.
+   Only the black (ring and face) stretches from the top edge; the words stay where they are. */
+.island[data-lux="on"] .pill__ring,
+.island[data-lux="on"] .pill__face { transform-origin: 50% 0; }
+.island[data-lux="on"].lux-hop:not(.is-expanded) .pill__ring,
+.island[data-lux="on"].lux-hop:not(.is-expanded) .pill__face { animation: lux-hop 480ms ease-in-out 1; }
+@keyframes lux-hop {
+  0% { transform: none; }
+  12% { transform: scaleY(1.055); }
+  38% { transform: scaleY(0.9); }
+  66% { transform: scaleY(1.028); }
+  100% { transform: none; }
+}
+.island[data-lux="on"][data-light="ask"]:not(.is-expanded) .pill__ring,
+.island[data-lux="on"][data-light="ask"]:not(.is-expanded) .pill__face { animation: lux-knock 3.2s ease-in-out infinite; }
+@keyframes lux-knock {
+  0%, 11.25%, 100% { transform: none; }
+  2.8% { transform: scaleY(1.055); }
+  5.6% { transform: none; }
+  8.4% { transform: scaleY(1.055); }
+}
+
+/* the open panel: the same light, quieter, rising behind the page */
+.lux--panel i { bottom: -38%; height: 70%; }
+.lux--panel i:nth-child(1) {
+  left: 50%;
+  width: 70%;
+  transform: translateX(-50%);
+  background: radial-gradient(closest-side, rgba(var(--lux-rgb, 255, 255, 255), 0.3), rgba(var(--lux-rgb, 255, 255, 255), 0.1) 55%, transparent);
+}
+.island[data-light="claude"] .lux--panel i:nth-child(1),
+.island[data-light="ask"] .lux--panel i:nth-child(1),
+.island[data-light="done"] .lux--panel i:nth-child(1),
+.island[data-light="focus"] .lux--panel i:nth-child(1) { opacity: 1; }
+.island[data-light="ask"] .lux--panel i:nth-child(1) { animation: lux-breathe 1.6s ease-in-out infinite; }
+.island[data-light="music"] .lux--panel i:nth-child(1) {
+  opacity: 1;
+  left: 18%;
+  width: 52%;
+  background: radial-gradient(closest-side, rgba(var(--lux-c1), 0.32), rgba(var(--lux-c1), 0.11) 55%, transparent);
+  animation: lux-drift1 14s ease-in-out infinite;
+}
+.island[data-light="music"] .lux--panel i:nth-child(2) {
+  opacity: 1;
+  left: 66%;
+  width: 46%;
+  background: radial-gradient(closest-side, rgba(var(--lux-c2), 0.26), rgba(var(--lux-c2), 0.09) 55%, transparent);
+  animation: lux-drift2 16s ease-in-out infinite;
+}
+.island[data-light="music"] .lux--panel i:nth-child(3) {
+  opacity: 1;
+  left: 42%;
+  width: 36%;
+  bottom: -46%;
+  background: radial-gradient(closest-side, rgba(var(--lux-c3), 0.2), rgba(var(--lux-c3), 0.07) 55%, transparent);
+  animation: lux-drift3 11s ease-in-out infinite;
+}
+/* the cards on the page let a little of that light through */
+.island[data-theme="formal"][data-lux="on"]:not([data-light="rest"]) .view .ublock,
+.island[data-theme="formal"][data-lux="on"]:not([data-light="rest"]) .view .hero,
+.island[data-theme="formal"][data-lux="on"]:not([data-light="rest"]) .view .mini { background: rgba(15, 15, 15, 0.82); }
+
+/* opening: the shape arrives first, then the page materializes in it (blur, scale, fade) */
+.island[data-lux="on"] .view.is-entering-open {
+  transform-origin: 50% 0;
+  animation: lux-arrive 320ms cubic-bezier(0.2, 0.8, 0.2, 1) 90ms backwards;
+}
+@keyframes lux-arrive { from { opacity: 0; filter: blur(8px); transform: scale(0.96); } }
+
+/* reduced motion (or a smoke run): the light stays, nothing moves */
+@media (prefers-reduced-motion: reduce) {
+  .lux i, .lux b { animation: none !important; }
+  .island[data-lux="on"] .pill__ring, .island[data-lux="on"] .pill__face { animation: none !important; }
+  .island[data-lux="on"] .view.is-entering-open { animation: none; }
+}
+html.lux-still .lux i, html.lux-still .lux b { animation: none !important; }
+html.lux-still .island .pill__ring, html.lux-still .island .pill__face { animation: none !important; }

@@ -61,14 +61,17 @@
   }
 
   // A round dial: { size, part, tone: 'claude'|'codex'|'focus'|'music'|{tick,glow}, ticks, live,
-  // go, label } and the middle content (nodes). Returns the element (a button when `go` is set).
+  // go, label } and the middle content (nodes). Returns the element.
   function dial(o, content) {
     const tone = typeof o.tone === 'object' ? o.tone : o.tone === 'focus' ? FOCUS : o.tone === 'music' ? MUSIC : AGENT[o.tone] || AGENT.claude;
-    const el = document.createElement(o.go ? 'button' : 'div');
+    // A div, not a button: a dial may hold its own button (play / pause). With `go` it acts as one
+    // (role, focus, and the page's click / Enter handler reads data-go).
+    const el = document.createElement('div');
     el.className = 'lk-dial' + (o.live ? ' is-live' : '') + (o.className ? ' ' + o.className : '');
     if (o.go) {
-      el.type = 'button';
       el.dataset.go = o.go;
+      el.setAttribute('role', 'button');
+      el.tabIndex = 0;
     }
     if (o.label) el.setAttribute('aria-label', o.label);
     el.style.width = o.size + 'px';

@@ -790,5 +790,20 @@
 
   "settings.limitStyle": "Limit görünümü",
   "looks.gauge": "Kadranlar",
-  "looks.bars": "Çubuklar"
+  "looks.bars": "Çubuklar",
+
+  "settings.homeStyle": "Ana sayfa stili",
+  "looks.home.dials": "Kadranlar",
+  "looks.home.colours": "Renkler",
+  "looks.home.classic": "Klasik",
+  "looks.noMusic": "Çalan bir şey yok",
+  "looks.noMusicSub": "Bir şarkı aç",
+  "looks.noLimits": "Henüz limit verisi yok",
+  "looks.focusLabel": "ODAK",
+  "looks.ready": "Hazır",
+  "looks.left": "{time} kaldı",
+  "looks.paused": "Duraklatıldı",
+
+  "settings.lux": "Lux ışığı",
+  "settings.luxHint": "Klasik tema: renk yalnız yumuşak ışık olarak gelir; ajan bitince ada zıplar, seni beklerken kapıyı çalar"
 }

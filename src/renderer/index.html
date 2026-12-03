@@ -14,7 +14,7 @@
     <!-- Compact pill -->
     <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
       <span class="pill__ring" aria-hidden="true"></span>
-      <span class="pill__face" aria-hidden="true"><canvas id="fxPill" class="fx fx--pill"></canvas></span>
+      <span class="pill__face" aria-hidden="true"><canvas id="fxPill" class="fx fx--pill"></canvas><!-- lux (Vortex2): colour as light inside the black --><span class="lux lux--pill"><i></i><i></i><i></i><b></b></span></span>
       <!-- strip: the thin status line along the bottom edge of the closed pill -->
       <span id="pillStrip" class="pill__strip" aria-hidden="true"></span>
       <span id="pillBody" class="pill__body">
@@ -91,6 +91,8 @@
       <section id="panel" class="panel" aria-hidden="true" tabindex="-1">
         <!-- Effects: WebGL light behind everything in the panel (shader.js). -->
         <canvas id="fxPanel" class="fx fx--panel" aria-hidden="true"></canvas>
+        <!-- lux (Vortex2): in Classic, soft pools of the state's colour (or the cover's) behind the page -->
+        <div class="lux lux--panel" aria-hidden="true"><i></i><i></i><i></i></div>
         <!-- Top strip: tab name (second word in the tab colour) | date + time | context chip + ··· -->
         <!-- tour (Vortex2): first-run welcome, four short steps over the panel -->
         <div id="tour" class="tour" role="dialog" aria-modal="false" aria-labelledby="tourTitle" hidden>
@@ -186,6 +188,8 @@
 
         <!-- Home -->
         <div id="viewHome" class="view view--home" role="tabpanel" aria-labelledby="tabHome" hidden>
+          <!-- looks (Vortex2): the Dials / Colours Home styles (island.js renderHomeLooks); Classic hides it -->
+          <div id="homeLooks" class="home-looks" hidden></div>
           <!-- Left: weather tile. Right: now playing + latest notifications. (Clock/date live in the top strip.) -->
           <div class="hero card">
             <div class="hero__top">
@@ -585,6 +589,27 @@
                     <button type="button" role="radio" data-theme-choice="vivid"><span class="seg__swatch seg__swatch--vivid" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.vivid">Vivid</span></button>
                     <button type="button" role="radio" data-theme-choice="calm"><span class="seg__swatch seg__swatch--calm" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="theme.calm">Calm</span></button>
                   </div>
+                </div>
+
+                <!-- looks (Vortex2): the Home page style, each choice with a small drawing of its page -->
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="homeStyleLabel" class="setting__label" data-i18n="settings.homeStyle">Home style</span>
+                  </div>
+                  <div id="homeStyleSeg" class="segmented segmented--3 segmented--preview segmented--home" role="radiogroup" aria-labelledby="homeStyleLabel" data-looks-key="homeStyle">
+                    <button type="button" role="radio" data-looks-value="dials"><span class="seg__home seg__home--dials" aria-hidden="true"><i></i><b></b><i></i></span><span class="seg__name" data-i18n="looks.home.dials">Dials</span></button>
+                    <button type="button" role="radio" data-looks-value="colours"><span class="seg__home seg__home--colours" aria-hidden="true"><i></i><b></b><i></i></span><span class="seg__name" data-i18n="looks.home.colours">Colours</span></button>
+                    <button type="button" role="radio" data-looks-value="classic"><span class="seg__home seg__home--classic" aria-hidden="true"><i></i><b></b></span><span class="seg__name" data-i18n="looks.home.classic">Classic</span></button>
+                  </div>
+                </div>
+
+                <!-- lux (Vortex2): Classic's light; only the Classic theme uses it -->
+                <div id="luxRow" class="setting">
+                  <div class="setting__text">
+                    <span class="setting__label" data-i18n="settings.lux">Lux light</span>
+                    <span class="setting__hint" data-i18n="settings.luxHint"></span>
+                  </div>
+                  <button type="button" class="switch" role="switch" data-setting="lux" data-i18n-label="settings.lux"><span class="switch__knob"></span></button>
                 </div>
 
                 <!-- theme: the Vivid accent, four soft colours as small swatches; shown only in Vivid. -->

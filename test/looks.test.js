@@ -36,6 +36,24 @@ test('looks: limitStyle defaults to gauge, keeps gauge/bars and refuses anything
   choice('limitStyle', 'gauge', ['bars', 'gauge'], ['dial', '', null, 1, { a: 1 }]);
 });
 
+test('looks: homeStyle defaults to dials, keeps dials/colours/classic and refuses anything else', () => {
+  choice('homeStyle', 'dials', ['colours', 'classic', 'dials'], ['clock', '', null, 1, { a: 1 }]);
+});
+
+test('looks: lux defaults to on and stores a boolean', () => {
+  const dir = tempDir();
+  const cfg = createConfig(dir);
+  assert.equal(cfg.get().lux, true);
+  assert.equal(cfg.set({ lux: false }).lux, false);
+  assert.equal(createConfig(dir).get().lux, false);
+});
+
+test('looks: the lux layers sit in the pill face and the panel', () => {
+  assert.match(html, /class="pill__face"[^]*?<span class="lux lux--pill">/);
+  assert.match(html, /id="fxPanel"[^]*?<div class="lux lux--panel"/);
+  assert.match(html, /data-setting="lux"/);
+});
+
 test('looks: looks.css and looks.js load around island.js', () => {
   const css = html.indexOf('href="island.css"');
   const looksCss = html.indexOf('href="looks.css"');
@@ -46,7 +64,7 @@ test('looks: looks.css and looks.js load around island.js', () => {
 });
 
 test('looks: every looks text exists in English and Turkish', () => {
-  const keys = Object.keys(en).filter((k) => k.startsWith('looks.') || k === 'settings.limitStyle');
-  assert.ok(keys.length >= 3);
+  const keys = Object.keys(en).filter((k) => k.startsWith('looks.') || k === 'settings.limitStyle' || k === 'settings.homeStyle' || k.startsWith('settings.lux'));
+  assert.ok(keys.length >= 14);
   for (const k of keys) assert.ok(typeof tr[k] === 'string' && tr[k].length > 0, k);
 });

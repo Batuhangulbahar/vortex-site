@@ -35,6 +35,11 @@ const DEFAULT_THEME_ACCENT = 'azure';
 // default) or 'bars' (the older thin bars).
 const LIMIT_STYLES = ['gauge', 'bars'];
 const DEFAULT_LIMIT_STYLE = 'gauge';
+// looks (Vortex2): the Home page: 'dials' (rev counters for music, Claude's 5-hour limit and the
+// focus timer; the default), 'colours' (three slabs of light) or 'classic' (weather, mini player
+// and notifications).
+const HOME_STYLES = ['dials', 'colours', 'classic'];
+const DEFAULT_HOME_STYLE = 'dials';
 
 // clipboard: when unpinned clipboard history items are cleared on their own.
 const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
@@ -112,6 +117,8 @@ function defaultConfig() {
     theme: DEFAULT_THEME,
     themeAccent: DEFAULT_THEME_ACCENT,
     limitStyle: DEFAULT_LIMIT_STYLE, // looks (Vortex2)
+    homeStyle: DEFAULT_HOME_STYLE, // looks (Vortex2)
+    lux: true, // lux (Vortex2): Classic's colour-as-light, the hop when done and the knock when asking
     // theme: the older one-time move (0.5, to Vivid) counts as done for a brand-new config, so a
     // 0.5 build reading this file never moves it either.
     themeMigratedVivid: true,
@@ -153,6 +160,10 @@ function isLimitStyle(value) {
   return LIMIT_STYLES.includes(value);
 }
 
+function isHomeStyle(value) {
+  return HOME_STYLES.includes(value);
+}
+
 function isClipboardAutoClear(value) {
   return CLIPBOARD_AUTO_CLEAR.includes(value);
 }
@@ -185,6 +196,7 @@ const CHOICES = {
   theme: { valid: isTheme, fallback: DEFAULT_THEME },
   themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
   limitStyle: { valid: isLimitStyle, fallback: DEFAULT_LIMIT_STYLE }, // looks (Vortex2)
+  homeStyle: { valid: isHomeStyle, fallback: DEFAULT_HOME_STYLE }, // looks (Vortex2)
   clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' }, // clipboard:
   hiddenTabs: { valid: isHiddenTabs, fallback: [], normalize: normalizeHiddenTabs } // tabs:
 };
@@ -354,7 +366,7 @@ function publicView(cfg) {
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isUiScale, UI_SCALES, DEFAULT_UI_SCALE, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
-  isTheme, isThemeAccent, isLimitStyle, LIMIT_STYLES, DEFAULT_LIMIT_STYLE, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
+  isTheme, isThemeAccent, isLimitStyle, LIMIT_STYLES, DEFAULT_LIMIT_STYLE, isHomeStyle, HOME_STYLES, DEFAULT_HOME_STYLE, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
   DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,
   CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear,
   TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs

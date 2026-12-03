@@ -1835,6 +1835,9 @@ const SETTABLE = {
   themeAccent: (v) => require('./config').isThemeAccent(v),
   // looks (Vortex2): the Limits page style ('gauge' | 'bars'), checked by config.js
   limitStyle: (v) => require('./config').isLimitStyle(v),
+  homeStyle: (v) => require('./config').isHomeStyle(v),
+  // lux (Vortex2): Classic's light on / off
+  lux: isBool,
   // timer: focus mode follows the focus timer
   timerFocus: isBool,
   // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
@@ -3540,7 +3543,7 @@ if (LINUX_NEEDS_X11) {
 // ---------- Smoke / screenshot mode ----------
 
 const SMOKE_LANGS = ['en', 'tr'];
-const SMOKE_TIMEOUT_MS = 300 * 1000; // the full run takes about 2.5 min; each feature step adds scenes
+const SMOKE_TIMEOUT_MS = 480 * 1000; // the full run takes about 5 min (looks added ~1 min); each feature step adds scenes
 const SETTLE_MS = 400;
 let smokeFailed = false;
 
@@ -4680,6 +4683,82 @@ async function smokeLooks(lang, written) {
   const bars = await testHook('document.querySelectorAll("#viewUsage .urow").length');
   if (bars < 3) throw new Error(`the bars style shows ${bars} rows, expected 3`);
   setSettings({ limitStyle: 'gauge' });
+  await delay(60);
+
+  // Home: Dials (the default), Colours and Classic, in both sizes for the two new ones, with a
+  // song playing and the focus timer running (8 of 25 minutes gone).
+  const track = smokeTrack(lang);
+  ctx.fake.art = smokeArt();
+  ctx.fake.media = { available: true, featured: track, sessions: [{ ...track }] };
+  sendArt(track.id, ctx.fake.art);
+  ctx.fake.timer = { status: 'running', durationMs: 1500000, endAt: SMOKE_NOW + 1020000, remainingMs: 1020000, presets: [5, 15, 25, 50], finishedAt: null, focusRestore: null };
+  sendStateNow();
+  await smokeTab('home');
+  for (const style of ['dials', 'colours', 'classic']) {
+    setSettings({ homeStyle: style });
+    await delay(80);
+    const shown = await testHook('document.getElementById("viewHome").dataset.homeStyle');
+    if (shown !== style) throw new Error(`Home style ${style} not applied (${JSON.stringify(shown)})`);
+    await capture('looks-home-' + style, lang, written);
+    if (style !== 'classic') {
+      setSettings({ islandSize: 'large' });
+      await capture('looks-home-' + style + '-large', lang, written);
+      setSettings({ islandSize: 'classic' });
+    }
+  }
+  // Settings: the Home style choice clicked for real (renderer -> IPC -> config), then Limits look.
+  await setView('settings');
+  await smokeScrollSettings('homeStyle');
+  const clicked = await testHook(`(() => {
+    const b = document.querySelector('#homeStyleSeg button[data-looks-value="colours"]');
+    if (!b) return false;
+    b.click();
+    return true;
+  })()`);
+  if (!clicked) throw new Error('the Home style choice is missing');
+  const until = Date.now() + 3000;
+  while (Date.now() < until && ctx.config.get().homeStyle !== 'colours') await delay(40);
+  if (ctx.config.get().homeStyle !== 'colours') throw new Error('clicking Colours did not store homeStyle');
+  setSettings({ homeStyle: 'dials' });
+  await delay(120);
+  await capture('looks-settings-home', lang, written);
+  await smokeScrollSettings('limitStyle');
+  await capture('looks-settings-limits', lang, written);
+  delete ctx.fake.timer;
+
+  // lux (Vortex2): Classic's light on the closed island: working, waiting (a permission prompt),
+  // done, then a song (the cover's colours), and the open Home with the song's light behind it.
+  await setView('compact');
+  ctx.fake.media = { available: true, featured: null, sessions: [] };
+  sendStateNow();
+  const L = 'lux-session-1';
+  const cwdL = lang === 'tr' ? '/home/batu/Projeler/vortex2' : '/home/you/projects/vortex2';
+  feed({ hook_event_name: 'SessionStart', session_id: L, cwd: cwdL, source: 'startup', model: 'claude-opus-5-5' });
+  feed({ hook_event_name: 'UserPromptSubmit', session_id: L, cwd: cwdL, prompt: 'Make the limits page prettier' });
+  const luxEdit = { file_path: cwdL + '/src/renderer/looks.css', old_string: 'a', new_string: 'b' };
+  feed({ hook_event_name: 'PreToolUse', session_id: L, cwd: cwdL, tool_name: 'Edit', tool_input: luxEdit, tool_use_id: 'l1' });
+  await delay(80);
+  const lux = await testHook('JSON.stringify({ lux: document.getElementById("island").dataset.lux, light: document.getElementById("island").dataset.light })');
+  if (lux !== JSON.stringify({ lux: 'on', light: 'claude' })) throw new Error(`lux while working: ${lux}`);
+  await capture('looks-lux-working', lang, written);
+  feed({ hook_event_name: 'Notification', session_id: L, cwd: cwdL, notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
+  await delay(80);
+  await capture('looks-lux-waiting', lang, written);
+  feed({ hook_event_name: 'PostToolUse', session_id: L, cwd: cwdL, tool_name: 'Edit', tool_input: luxEdit, tool_response: {}, tool_use_id: 'l1' });
+  feed({ hook_event_name: 'Stop', session_id: L, cwd: cwdL, stop_hook_active: false, last_assistant_message: 'The limits page has gauges now.' });
+  await delay(80);
+  await capture('looks-lux-done', lang, written);
+  feed({ hook_event_name: 'SessionEnd', session_id: L, cwd: cwdL, reason: 'other' });
+  await resetPipeline();
+  ctx.fake.media = { available: true, featured: track, sessions: [{ ...track }] };
+  sendArt(track.id, ctx.fake.art);
+  sendStateNow();
+  await delay(200); // the cover's colour is read from the art
+  await capture('looks-lux-music', lang, written);
+  await setView('expanded');
+  await smokeTab('home');
+  await capture('looks-lux-music-home', lang, written);
+  sendStateNow();
   await delay(60);
 }
 
@@ -6338,7 +6417,9 @@ async function smokeUpdate(lang, written) {
   };
   const read = (id) => testHook(`(() => { const n = document.getElementById(${JSON.stringify(id)}); return n ? JSON.stringify({ hidden: n.hidden || n.offsetParent === null, text: n.textContent, disabled: Boolean(n.disabled) }) : 'null'; })()`).then((r) => JSON.parse(r));
 
-  // 1. Home: the calm card with Download and Later (also in Large).
+  // 1. Home: the calm card with Download and Later (also in Large). looks (Vortex2): the card
+  // lives on the Classic Home style; Dials and Colours leave it to Settings › About.
+  setSettings({ homeStyle: 'classic' });
   await setView('expanded');
   await smokeTab('home');
   await show({});
@@ -6348,6 +6429,7 @@ async function smokeUpdate(lang, written) {
     throw new Error(`update-home: ${JSON.stringify({ card, homeBtn })}`);
   }
   await captureSizes('update-home', lang, written);
+  setSettings({ homeStyle: 'dials' });
 
   // 2. Settings > About while downloading: the bar and the percent.
   await setView('settings');
@@ -6438,7 +6520,7 @@ async function runSmoke() {
   // the + menu and the empty state) and the 3 drop scenes (files held over the Drawer, also in Large,
   // and the "added" line) and the 4 update scenes (the Home card, also in Large, Settings › About
   // while downloading and when ready).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4 + 4 /* Vortex2: ask x2, reply-card, tour */) * SMOKE_LANGS.length;
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4 + 4 /* Vortex2: ask x2, reply-card, tour */ + 14 /* looks (Vortex2): Limits gauges x2, Home styles x5, Settings x2, lux x5 */) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

@@ -790,5 +790,20 @@
 
   "settings.limitStyle": "Limits look",
   "looks.gauge": "Gauges",
-  "looks.bars": "Bars"
+  "looks.bars": "Bars",
+
+  "settings.homeStyle": "Home style",
+  "looks.home.dials": "Dials",
+  "looks.home.colours": "Colours",
+  "looks.home.classic": "Classic",
+  "looks.noMusic": "Nothing playing",
+  "looks.noMusicSub": "Play a song",
+  "looks.noLimits": "No limit data yet",
+  "looks.focusLabel": "FOCUS",
+  "looks.ready": "Ready",
+  "looks.left": "{time} left",
+  "looks.paused": "Paused",
+
+  "settings.lux": "Lux light",
+  "settings.luxHint": "Classic theme: colour only as soft light, a hop when your agent is done, a knock while it waits for you"
 }

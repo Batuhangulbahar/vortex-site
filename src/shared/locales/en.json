@@ -786,5 +786,9 @@
   "tour.step3Title": "Ask about any window",
   "tour.step3": "In the Ask tab, drag me onto a window and ask about it, or type a quick question for Claude.",
   "tour.step4Title": "Reply without the terminal",
-  "tour.step4": "When Claude finishes, write your next message on its card and it goes straight to the same session."
+  "tour.step4": "When Claude finishes, write your next message on its card and it goes straight to the same session.",
+
+  "settings.limitStyle": "Limits look",
+  "looks.gauge": "Gauges",
+  "looks.bars": "Bars"
 }

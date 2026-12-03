@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vortex</title>
   <link rel="stylesheet" href="island.css">
+  <link rel="stylesheet" href="looks.css">
 </head>
 <body>
   <div id="island" class="island" data-view="compact" data-tone="idle" data-mode="idle" data-size="classic" data-theme="formal">
@@ -787,6 +788,16 @@
             <section class="sgroup" data-group="limits">
               <h2 id="setLimits" class="settings__group" data-i18n="settings.limits">Limits</h2>
               <div class="sgroup__card">
+                <!-- looks (Vortex2): gauges (the default) or the older thin bars on the Limits page -->
+                <div class="setting setting--column">
+                  <div class="setting__text">
+                    <span id="limitStyleLabel" class="setting__label" data-i18n="settings.limitStyle">Limits look</span>
+                  </div>
+                  <div id="limitStyleSeg" class="segmented segmented--2" role="radiogroup" aria-labelledby="limitStyleLabel" data-looks-key="limitStyle">
+                    <button type="button" role="radio" data-looks-value="gauge" data-i18n="looks.gauge">Gauges</button>
+                    <button type="button" role="radio" data-looks-value="bars" data-i18n="looks.bars">Bars</button>
+                  </div>
+                </div>
                 <div class="setting">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.limitAlerts">Limit warnings</span>
@@ -1145,6 +1156,7 @@
   <script src="lumo.js"></script>
   <script src="sound.js"></script>
   <script src="weather-icons.js"></script>
+  <script src="looks.js"></script>
   <script src="island.js"></script>
   <script src="shader.js"></script>
 </body>

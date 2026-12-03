@@ -10,6 +10,7 @@
   const Weather = window.VortexWeather;
   const PillDate = window.VortexPillDate;
   const Limits = window.VortexLimitsFormat;
+  const Looks = window.VortexLooks; // looks (Vortex2): gauges and dials (looks.js)
   const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
   const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
@@ -4291,6 +4292,10 @@
     const view = VIEWS[panelView];
     if (view.firstElementChild !== dom.secPermissions) view.insertBefore(dom.secPermissions, view.firstChild);
     renderPermissions();
+    // looks (Vortex2): the gauges fill and the numbers count up once each time a page opens.
+    const looksKey = panelView + '|' + (panelView === 'home' ? homeStyle() : '');
+    const looksPlay = looksKey !== looksShown;
+    looksShown = looksKey;
     if (panelView === 'home') renderHome();
     else if (panelView === 'music') renderMusic();
     else if (panelView === 'notifications') renderNotifications();
@@ -4302,6 +4307,7 @@
     else if (panelView === 'ask') renderAsk(); // ask (Vortex2)
     else if (panelView === 'launcher') renderLauncher(); // launcher:
     else if (panelView === 'drawer') renderDrawer();
+    if (looksPlay) Looks.play(view);
   }
 
   function renderClaude() {
@@ -5124,6 +5130,8 @@
         level: past ? 0 : limitLevel(pct),
         // renew: "Renews Mon 09:00 · in 2 d 4 h" (absolute and relative)
         reset: Limits.renewText(t, w.resetsAt, now, lang),
+        // looks (Vortex2): the short countdown under a gauge ("2 h 18 min" / "3 d 5 h")
+        resetShort: past || !(Number(w.resetsAt) > now) ? '' : Limits.compactDuration(t, w.resetsAt - now),
         pulse: key === pulse
       };
     }) : [];
@@ -5145,7 +5153,10 @@
       statusText,
       settingsLink: (agent === 'claude' && u.status === 'off') || (agent === 'codex' && u.status === 'off'),
       stale: Boolean(stale) && showRows ? t('limits.stale', { agent: limitAgentName(agent) }) : '',
-      busy: agent === 'codex' && usageRefreshBusy
+      busy: agent === 'codex' && usageRefreshBusy,
+      // looks (Vortex2): gauges or bars, and the gauge size (it follows the island size)
+      style: limitStyle(),
+      size: islandSize()
     };
     const sig = JSON.stringify(view);
     if (host.dataset.sig === sig) return;
@@ -5181,7 +5192,40 @@
     }
     host.append(head);
 
-    for (const r of rows) {
+    // looks (Vortex2): one rev-counter dial per window, side by side, the countdown under each.
+    if (view.style === 'gauge' && rows.length) {
+      const strip = make('div', 'ugauges');
+      strip.dataset.count = String(rows.length);
+      const size = view.size === 'large' ? 92 : 80;
+      for (const r of rows) {
+        const cell = make('div', 'ug');
+        cell.dataset.key = r.key;
+        cell.dataset.level = String(r.level);
+        if (r.pulse) cell.classList.add('is-pulse');
+        const pct = Looks.count(r.pct, lang === 'tr' ? '%{n}' : '{n}%', 'ug__pct');
+        const label = make('span', 'ug__label', r.label);
+        const d = Looks.dial({
+          size,
+          part: r.pct / 100,
+          tone: agent,
+          tick: r.level > 0 ? 'var(--c-lim-' + r.level + ')' : '',
+          ticks: 36,
+          live: agent === 'claude' && primary() && primary().tone === 'working'
+        }, [pct, label]);
+        d.title = [r.label, r.used, r.reset].filter(Boolean).join(' · ');
+        // the countdown sits in the gauge's open bottom
+        if (r.resetShort) d.append(make('span', 'ug__reset lk-dial__foot', r.resetShort));
+        cell.append(d);
+        strip.append(cell);
+      }
+      host.append(strip);
+      if (view.pace) {
+        const p = make('p', 'urow__pace', view.pace);
+        p.title = view.pace;
+        host.append(p);
+      }
+    }
+    for (const r of view.style === 'gauge' ? [] : rows) {
       const row = make('div', 'urow');
       row.dataset.key = r.key;
       row.dataset.level = String(r.level);
@@ -6491,6 +6535,25 @@
     return ['calm', 'vivid'].includes(theme) ? theme : 'formal';
   }
 
+  let looksShown = ''; // looks (Vortex2): the page (and Home style) the fill last played on
+
+  // looks (Vortex2): the Home page style; 'classic' until the Home styles step adds the others.
+  function homeStyle() {
+    return 'classic';
+  }
+
+  // looks (Vortex2): the current value of a looks setting, as its segmented control shows it.
+  function looksValue(key) {
+    if (key === 'limitStyle') return limitStyle();
+    if (key === 'homeStyle') return homeStyle();
+    return '';
+  }
+
+  // looks (Vortex2): the Limits page style, 'gauge' unless 'bars' was chosen.
+  function limitStyle() {
+    return state.settings && state.settings.limitStyle === 'bars' ? 'bars' : 'gauge';
+  }
+
   // theme: the Vivid accent, 'azure' unless one of the other three was chosen.
   function accentName() {
     const accent = state.settings && state.settings.themeAccent;
@@ -6700,6 +6763,15 @@
       const accent = accentName();
       for (const b of dom.accentSeg.querySelectorAll('button[data-accent-choice]')) {
         const checked = b.dataset.accentChoice === accent;
+        b.setAttribute('aria-checked', String(checked));
+        b.tabIndex = checked ? 0 : -1;
+      }
+    }
+    // looks (Vortex2): the segmented choices stored under data-looks-key
+    for (const seg of document.querySelectorAll('.segmented[data-looks-key]')) {
+      const value = looksValue(seg.dataset.looksKey);
+      for (const b of seg.querySelectorAll('button[data-looks-value]')) {
+        const checked = b.dataset.looksValue === value;
         b.setAttribute('aria-checked', String(checked));
         b.tabIndex = checked ? 0 : -1;
       }
@@ -7185,6 +7257,7 @@
       return;
     }
     expanded = value;
+    looksShown = ''; // looks (Vortex2): every open plays the fill again
     autoExpanded = value && options.auto === true;
     const focusInside = dom.panel.contains(document.activeElement);
     dom.pill.tabIndex = value ? -1 : 0;
@@ -7756,6 +7829,24 @@
         const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
         const next = buttons[(current + step + buttons.length) % buttons.length];
         changeSetting({ uiScale: Number(next.dataset.scale) });
+        next.focus();
+      });
+    }
+    // looks (Vortex2): click or Arrow keys on any data-looks-key choice
+    for (const seg of document.querySelectorAll('.segmented[data-looks-key]')) {
+      const key = seg.dataset.looksKey;
+      seg.addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-looks-value]');
+        if (b) changeSetting({ [key]: b.dataset.looksValue });
+      });
+      seg.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const buttons = [...seg.querySelectorAll('button[data-looks-value]')];
+        const current = Math.max(0, buttons.findIndex((b) => b.getAttribute('aria-checked') === 'true'));
+        const next = buttons[(current + step + buttons.length) % buttons.length];
+        changeSetting({ [key]: next.dataset.looksValue });
         next.focus();
       });
     }

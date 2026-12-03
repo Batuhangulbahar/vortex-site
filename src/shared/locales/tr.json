@@ -786,5 +786,9 @@
   "tour.step3Title": "Herhangi bir pencereyi sor",
   "tour.step3": "Sor sekmesinde beni bir pencereye sürükle ve onu sor ya da Claude'a kısa bir soru yaz.",
   "tour.step4Title": "Terminale dönmeden cevap ver",
-  "tour.step4": "Claude işini bitirince kartına bir sonraki mesajını yaz; aynı oturuma gider."
+  "tour.step4": "Claude işini bitirince kartına bir sonraki mesajını yaz; aynı oturuma gider.",
+
+  "settings.limitStyle": "Limit görünümü",
+  "looks.gauge": "Kadranlar",
+  "looks.bars": "Çubuklar"
 }

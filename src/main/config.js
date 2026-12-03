@@ -31,6 +31,10 @@ const DEFAULT_THEME = 'formal';
 // theme: the Vivid accent, one of four soft colours.
 const THEME_ACCENTS = ['azure', 'violet', 'teal', 'rose'];
 const DEFAULT_THEME_ACCENT = 'azure';
+// looks (Vortex2): how the Limits page draws each window: 'gauge' (a rev-counter dial, the
+// default) or 'bars' (the older thin bars).
+const LIMIT_STYLES = ['gauge', 'bars'];
+const DEFAULT_LIMIT_STYLE = 'gauge';
 
 // clipboard: when unpinned clipboard history items are cleared on their own.
 const CLIPBOARD_AUTO_CLEAR = ['never', '1h', '24h', 'exit'];
@@ -107,6 +111,7 @@ function defaultConfig() {
     // theme
     theme: DEFAULT_THEME,
     themeAccent: DEFAULT_THEME_ACCENT,
+    limitStyle: DEFAULT_LIMIT_STYLE, // looks (Vortex2)
     // theme: the older one-time move (0.5, to Vivid) counts as done for a brand-new config, so a
     // 0.5 build reading this file never moves it either.
     themeMigratedVivid: true,
@@ -144,6 +149,10 @@ function isThemeAccent(value) {
   return THEME_ACCENTS.includes(value);
 }
 
+function isLimitStyle(value) {
+  return LIMIT_STYLES.includes(value);
+}
+
 function isClipboardAutoClear(value) {
   return CLIPBOARD_AUTO_CLEAR.includes(value);
 }
@@ -175,6 +184,7 @@ const CHOICES = {
   limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
   theme: { valid: isTheme, fallback: DEFAULT_THEME },
   themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
+  limitStyle: { valid: isLimitStyle, fallback: DEFAULT_LIMIT_STYLE }, // looks (Vortex2)
   clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' }, // clipboard:
   hiddenTabs: { valid: isHiddenTabs, fallback: [], normalize: normalizeHiddenTabs } // tabs:
 };
@@ -344,7 +354,7 @@ function publicView(cfg) {
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isUiScale, UI_SCALES, DEFAULT_UI_SCALE, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
-  isTheme, isThemeAccent, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
+  isTheme, isThemeAccent, isLimitStyle, LIMIT_STYLES, DEFAULT_LIMIT_STYLE, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
   DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,
   CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear,
   TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs

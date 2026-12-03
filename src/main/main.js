@@ -1833,6 +1833,8 @@ const SETTABLE = {
   // theme: 'vivid', 'formal' or 'calm', and the Vivid accent, both checked by config.js
   theme: (v) => require('./config').isTheme(v),
   themeAccent: (v) => require('./config').isThemeAccent(v),
+  // looks (Vortex2): the Limits page style ('gauge' | 'bars'), checked by config.js
+  limitStyle: (v) => require('./config').isLimitStyle(v),
   // timer: focus mode follows the focus timer
   timerFocus: isBool,
   // clipboard: the Pause toggle on the Clipboard tab, and when unpinned items are cleared
@@ -4656,6 +4658,31 @@ async function smokeDockCheck(lang, shown, size = 'classic') {
   }
 }
 
+// ---------- Smoke: looks (Vortex2) ----------
+// The TwoCode-style gauges: the Limits page in gauges (Compact and Large) and in bars, and, from
+// the Home styles step on, each Home style.
+async function smokeLooks(lang, written) {
+  await resetPipeline();
+  ctx.fake = smokeBaseline(lang);
+  ctx.fake.usage = smokeUsage();
+  sendStateNow();
+  await smokeTestHook('setNow', SMOKE_NOW);
+  await smokeTestHook('clearPeek');
+  await setView('expanded');
+  await smokeTab('usage');
+  const gauges = await testHook('document.querySelectorAll("#viewUsage .ug").length');
+  if (gauges < 3) throw new Error(`the Limits page shows ${gauges} gauges, expected 3`);
+  await capture('looks-limits', lang, written);
+  setSettings({ islandSize: 'large' });
+  await capture('looks-limits-large', lang, written);
+  setSettings({ islandSize: 'classic', limitStyle: 'bars' });
+  await delay(60);
+  const bars = await testHook('document.querySelectorAll("#viewUsage .urow").length');
+  if (bars < 3) throw new Error(`the bars style shows ${bars} rows, expected 3`);
+  setSettings({ limitStyle: 'gauge' });
+  await delay(60);
+}
+
 async function smokeLimitsUi(lang, written) {
   await resetPipeline();
   ctx.fake = smokeBaseline(lang);
@@ -6372,26 +6399,24 @@ async function runSmoke() {
   console.log(`[vortex-smoke] userData=${app.getPath('userData')} port=${serverPort()} __vortexTest=${JSON.stringify(hook)}`);
 
   const written = [];
+  // VORTEX_SMOKE_ONLY=smokeLimitsUi,smokeLooks runs only those steps (a quick look while working;
+  // the screenshot count is not checked then).
+  const only = String(process.env.VORTEX_SMOKE_ONLY || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const steps = [smokeLanguage, smokeV2, smokeCodex, smokeLimits, smokeLimitsUi, smokeFocusKeys, smokePace,
+    smokeStrip, smokeTimer, smokeClipboard, smokeNotes, smokeAsk /* ask (Vortex2) */, smokeTabs, smokeScreenshot,
+    smokePhone, smokeBattery, smokeLauncher, smokeDrop, smokeUpdate /* update: */, smokeLooks /* looks (Vortex2) */];
   for (const lang of SMOKE_LANGS) {
-    await smokeLanguage(lang, written);
-    await smokeV2(lang, written);
-    await smokeCodex(lang, written);
-    await smokeLimits(lang);
-    await smokeLimitsUi(lang, written);
-    await smokeFocusKeys(lang, written);
-    await smokePace(lang, written);
-    await smokeStrip(lang, written);
-    await smokeTimer(lang, written);
-    await smokeClipboard(lang, written);
-    await smokeNotes(lang, written);
-    await smokeAsk(lang, written); // ask (Vortex2)
-    await smokeTabs(lang, written);
-    await smokeScreenshot(lang, written);
-    await smokePhone(lang, written);
-    await smokeBattery(lang, written);
-    await smokeLauncher(lang, written);
-    await smokeDrop(lang, written);
-    await smokeUpdate(lang, written); // update:
+    for (const step of steps) {
+      if (only.length && !only.includes(step.name)) continue;
+      await step(lang, written);
+    }
+  }
+  if (only.length) {
+    clearTimeout(deadline);
+    console.log(`[vortex-smoke] OK (only ${only.join(', ')}): ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);
+    shutdown();
+    app.exit(0);
+    return;
   }
   // 37 scenes per language (7 of them the pill date shots), 12 also in the Large size, the
   // 2 Codex scenes, the 7 limits scenes, the 4 summary / focus / keys scenes (focus-on is two),

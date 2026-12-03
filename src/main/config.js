@@ -39,6 +39,9 @@ const DEFAULT_LIMIT_STYLE = 'gauge';
 // focus timer; the default), 'colours' (three slabs of light) or 'classic' (weather, mini player
 // and notifications).
 const HOME_STYLES = ['dials', 'colours', 'classic'];
+// ask (Vortex2): the model the Ask tab runs `claude -p` with; 'default' passes no --model.
+const ASK_MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
+const DEFAULT_ASK_MODEL = 'default';
 const DEFAULT_HOME_STYLE = 'dials';
 
 // clipboard: when unpinned clipboard history items are cleared on their own.
@@ -118,6 +121,7 @@ function defaultConfig() {
     themeAccent: DEFAULT_THEME_ACCENT,
     limitStyle: DEFAULT_LIMIT_STYLE, // looks (Vortex2)
     homeStyle: DEFAULT_HOME_STYLE, // looks (Vortex2)
+    askModel: DEFAULT_ASK_MODEL, // ask (Vortex2)
     lux: true, // lux (Vortex2): Classic's colour-as-light, the hop when done and the knock when asking
     // theme: the older one-time move (0.5, to Vivid) counts as done for a brand-new config, so a
     // 0.5 build reading this file never moves it either.
@@ -160,6 +164,10 @@ function isLimitStyle(value) {
   return LIMIT_STYLES.includes(value);
 }
 
+function isAskModel(value) {
+  return ASK_MODELS.includes(value);
+}
+
 function isHomeStyle(value) {
   return HOME_STYLES.includes(value);
 }
@@ -197,6 +205,7 @@ const CHOICES = {
   themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
   limitStyle: { valid: isLimitStyle, fallback: DEFAULT_LIMIT_STYLE }, // looks (Vortex2)
   homeStyle: { valid: isHomeStyle, fallback: DEFAULT_HOME_STYLE }, // looks (Vortex2)
+  askModel: { valid: isAskModel, fallback: DEFAULT_ASK_MODEL }, // ask (Vortex2)
   clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' }, // clipboard:
   hiddenTabs: { valid: isHiddenTabs, fallback: [], normalize: normalizeHiddenTabs } // tabs:
 };
@@ -366,7 +375,7 @@ function publicView(cfg) {
 module.exports = {
   createConfig, defaultConfig, generateToken, publicView, isIslandSize, isUiScale, UI_SCALES, DEFAULT_UI_SCALE, isPillDate, isLimitThresholds, isLumoSleepAt,
   isLimitRenewDays, normalizeRenewDays, RENEW_DAYS_DEFAULT,
-  isTheme, isThemeAccent, isLimitStyle, LIMIT_STYLES, DEFAULT_LIMIT_STYLE, isHomeStyle, HOME_STYLES, DEFAULT_HOME_STYLE, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
+  isTheme, isThemeAccent, isLimitStyle, LIMIT_STYLES, DEFAULT_LIMIT_STYLE, isHomeStyle, HOME_STYLES, DEFAULT_HOME_STYLE, isAskModel, ASK_MODELS, DEFAULT_ASK_MODEL, SECRET_KEYS, ISLAND_SIZES, DEFAULT_ISLAND_SIZE, PILL_DATES, DEFAULT_PILL_DATE,
   DEFAULT_LIMIT_THRESHOLDS, DEFAULT_LUMO_SLEEP_AT, THEMES, DEFAULT_THEME, THEME_ACCENTS, DEFAULT_THEME_ACCENT,
   CLIPBOARD_AUTO_CLEAR, isClipboardAutoClear,
   TAB_IDS, HIDEABLE_TABS, isHiddenTabs, normalizeHiddenTabs

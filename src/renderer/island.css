@@ -5199,6 +5199,14 @@ button.pchip {
 .ask__form { display: flex; align-items: center; gap: 6px; flex: none; }
 .ask__input { flex: 1; height: 30px; min-height: 30px; max-height: 64px; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; line-height: 17px; resize: none; }
 .ask__send { flex: none; }
+/* ask (Vortex2): the model chips under the question box */
+.ask__models { display: flex; align-items: center; gap: 3px; flex: none; margin-top: -3px; font-size: 11px; }
+.ask__models-label { margin-right: 2px; color: var(--dim); }
+.ask__model { height: 18px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; color: var(--dim); font: inherit; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+.ask__model:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+.ask__model.is-on { background: rgba(255,255,255,0.13); color: var(--text); font-weight: 600; }
+.ask__model:focus-visible { outline: 1px solid var(--line); outline-offset: 1px; }
+.ask__tag { align-self: flex-end; margin: -1px 2px 0 0; font-size: 10px; color: var(--dim); }
 @keyframes ask-pulse { 0%, 100% { opacity: 0.3; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 
 /* reply (Vortex2): answer Claude from a finished session card */
@@ -5285,6 +5293,123 @@ button.pchip {
 .update-card .btn { flex: none; }
 .update-card .link-btn { flex: none; }
 .no-anim .update__bar i { transition: none; }
+
+/* ===== tuck (Vortex2): right-click hides the island; a thin line stays at the top of the screen ===== */
+.island { transition: opacity 220ms ease, transform 320ms var(--spring, cubic-bezier(.2, 1.2, .3, 1)); }
+.island.is-tucked { opacity: 0; transform: translateY(-16px) scale(0.9); pointer-events: none; }
+.island.is-tucked * { pointer-events: none !important; }
+
+.tuck {
+  --tuck-c: rgba(255, 255, 255, 0.92);
+  --tuck-fill: 1;
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 100;
+  display: flex;
+  justify-content: center;
+  width: 300px;
+  height: 12px;
+  margin-left: -150px;
+  padding-top: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+body.is-tucked .tuck { opacity: 1; pointer-events: auto; cursor: pointer; transition-delay: 120ms; }
+.tuck__line {
+  position: relative;
+  width: 60px;
+  height: 4px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.28);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35);
+  transition: width 420ms cubic-bezier(.2, 1.2, .3, 1), height 160ms ease;
+}
+body.is-tucked .tuck__line { width: 220px; }
+body.is-tucked .tuck:hover .tuck__line { height: 6px; }
+.tuck__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--tuck-fill) * 100%);
+  border-radius: inherit;
+  background: var(--tuck-c);
+  box-shadow: 0 0 8px var(--tuck-c);
+  transition: width 900ms linear, background 260ms ease, box-shadow 260ms ease;
+}
+.tuck[data-color="idle"]    { --tuck-c: rgba(255, 255, 255, 0.92); }
+.tuck[data-color="working"] { --tuck-c: #ff9a1f; }
+.tuck[data-color="green"]   { --tuck-c: var(--c-green, #34d27a); }
+.tuck[data-color="red"]     { --tuck-c: var(--c-red, #eb5757); }
+.tuck[data-color="blue"]    { --tuck-c: var(--strip-blue, #4ea1ff); }
+.tuck[data-color="amber"]   { --tuck-c: var(--c-amber, #f2c94c); }
+.tuck[data-color="accent"]  { --tuck-c: var(--strip-timer, #b78cff); }
+.tuck[data-color="timer"]   { --tuck-c: #b78cff; }
+.tuck[data-color="idle"] .tuck__fill { box-shadow: none; }
+/* red is dashed (error and done differ by shape too), amber breathes, working runs a sheen along the line */
+.tuck[data-color="red"] .tuck__fill { background: repeating-linear-gradient(90deg, var(--tuck-c) 0 12px, transparent 12px 16px); box-shadow: none; }
+.tuck[data-color="amber"] .tuck__fill { animation: tuck-breathe 1.4s ease-in-out infinite; }
+.tuck[data-color="working"] .tuck__fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.75), transparent) 0 0 / 40% 100% no-repeat;
+  animation: tuck-sheen 1.6s linear infinite;
+}
+@keyframes tuck-breathe { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+@keyframes tuck-sheen { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .island, .tuck, .tuck__line, .tuck__fill { transition: none; }
+  .tuck__fill, .tuck__fill::after { animation: none !important; }
+}
+
+/* ===== bubble (Vortex2): a small island beside the closed pill while the focus timer runs ===== */
+.timer-bubble {
+  position: absolute;
+  top: 0;
+  left: calc(50% + var(--pill-w) / 2 + 8px);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text);
+  font: 600 12px/1 inherit;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateX(-22px) scale(0.5);
+  transform-origin: left center;
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 420ms cubic-bezier(.2, 1.25, .3, 1), left var(--dur, 300ms) var(--spring, ease);
+}
+.island.has-bubble .timer-bubble { opacity: 1; transform: none; pointer-events: auto; }
+.island[data-theme="formal"] .timer-bubble { border-radius: 0 0 13px 13px; background: #000; box-shadow: none; }
+.timer-bubble:hover { filter: brightness(1.25); }
+.timer-bubble:focus-visible { outline: 1px solid var(--line); outline-offset: 2px; }
+.timer-bubble__ring {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: conic-gradient(#b78cff calc(var(--timer-pct) * 360deg), rgba(255, 255, 255, 0.16) 0);
+  -webkit-mask: radial-gradient(circle, transparent 3px, #000 3.5px);
+  mask: radial-gradient(circle, transparent 3px, #000 3.5px);
+  transition: --timer-pct 900ms linear;
+}
+.timer-bubble[data-state="paused"] .timer-bubble__time { color: var(--dim); }
+.timer-bubble[data-state="paused"] .timer-bubble__ring { opacity: 0.55; }
+/* the countdown lives in the bubble now: the pill's own timer rings and the wide clock step aside */
+.island.has-bubble .pill__lumo::after, .island.has-bubble[data-mode="music"] .pill__art::after { display: none; }
+.island.has-bubble .pill__clock { min-width: 0; text-align: inherit; color: inherit; }
+@media (prefers-reduced-motion: reduce) { .timer-bubble, .timer-bubble__ring { transition: none; } }
 
 /* ===== Theme: vivid ===== */
 /* The default theme: deep navy-to-indigo gradient surfaces, a gentle coloured glow (the WebGL light
@@ -5856,4 +5981,3 @@ html[data-theme="formal"], .island[data-theme="formal"] {
 .island[data-theme="formal"] .note__check[aria-checked="true"] { background: #e6e6e6; color: #000000; }
 /* tabs: the dock gear lit like a hovered tab while Settings is open. */
 .island[data-theme="formal"] .dock__gear.is-active { background: #1c1c1c; color: #ffffff; }
-

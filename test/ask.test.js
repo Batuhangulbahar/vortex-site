@@ -3,7 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createAsk, buildPrompt, parseOutput } = require('../src/main/ask');
+const { createAsk, buildPrompt, parseOutput, modelArgs } = require('../src/main/ask');
+const config = require('../src/main/config');
 
 function fakeChild(stdout, { delay = 0 } = {}) {
   const child = new EventEmitter();
@@ -84,6 +85,30 @@ test('ask with a screenshot runs in the screenshot folder; no CLI is a clear err
   const none = createAsk({ fs: { ...fakeFs, accessSync: () => { throw new Error('no'); } }, env: { PATH: '/nope', HOME: '/h' } });
   assert.deepEqual(await none.ask('x'), { ok: false, error: 'no-claude' });
   assert.equal(none.state().history[0].error, 'no-claude');
+});
+
+test('ask model: a known alias adds --model, default or junk adds nothing, history keeps it', async () => {
+  assert.deepEqual(modelArgs('sonnet'), ['--model', 'sonnet']);
+  assert.deepEqual(modelArgs('fable'), ['--model', 'fable']);
+  assert.deepEqual(modelArgs('default'), []);
+  assert.deepEqual(modelArgs('sonnet --dangerously'), []);
+  assert.deepEqual(modelArgs(undefined), []);
+  assert.equal(config.isAskModel('haiku'), true);
+  assert.equal(config.isAskModel('gpt'), false);
+  const calls = [];
+  const a = createAsk({
+    env: { PATH: '/fake' },
+    fs: { accessSync: () => {}, constants: { X_OK: 1 }, mkdtempSync: () => '/tmp/x' },
+    spawn: (bin, args) => { calls.push(args); return fakeChild(JSON.stringify({ type: 'result', subtype: 'success', result: 'ok' })); }
+  });
+  await a.ask('hi', { model: 'sonnet' });
+  await a.ask('hi again', { model: 'default' });
+  const i = calls[0].indexOf('--model');
+  assert.equal(calls[0][i + 1], 'sonnet');
+  assert.equal(calls[1].includes('--model'), false);
+  const h = a.state().history;
+  assert.equal(h[1].model, 'sonnet');
+  assert.equal(h[0].model, null);
 });
 
 test('Lumo poke rhythm: wink, then hearts, then dizzy', () => {

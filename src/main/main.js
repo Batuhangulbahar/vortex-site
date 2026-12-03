@@ -1836,6 +1836,8 @@ const SETTABLE = {
   // looks (Vortex2): the Limits page style ('gauge' | 'bars'), checked by config.js
   limitStyle: (v) => require('./config').isLimitStyle(v),
   homeStyle: (v) => require('./config').isHomeStyle(v),
+  // ask (Vortex2): the Ask tab's model ('default' | 'fable' | 'opus' | 'sonnet' | 'haiku')
+  askModel: (v) => require('./config').isAskModel(v),
   // lux (Vortex2): Classic's light on / off
   lux: isBool,
   // timer: focus mode follows the focus timer
@@ -2344,7 +2346,8 @@ function registerIpcAsk() {
     if (!question.trim() && !(useImage === true && ctx.askImage)) return INVALID;
     const shot = useImage === true && ctx.askImage ? ctx.askImage : null;
     if (shot) ctx.askImage = null;
-    const res = await ctx.ask.ask(question, { lang: currentLang() === 'tr' ? 'tr' : 'en', image: shot ? shot.file : null, point: shot ? shot.point : null });
+    const model = ctx.config ? ctx.config.get().askModel : 'default';
+    const res = await ctx.ask.ask(question, { lang: currentLang() === 'tr' ? 'tr' : 'en', image: shot ? shot.file : null, point: shot ? shot.point : null, model });
     scheduleBroadcast();
     return res;
   });
@@ -2802,13 +2805,15 @@ function applyLinuxShape() {
   const b = win.getBounds();
   const f = uiScaleFactor(); // renderer rects are CSS px; the shape is in window px
   const rects = (ctx.hitRects || []).map((r) => {
-    const x = Math.max(0, Math.floor((r.x - SHAPE_PAD) * f));
-    const y = Math.max(0, Math.floor((r.y - SHAPE_PAD) * f));
+    // tuck (Vortex2): the thin line asks for no shadow room (pad 0), so clicks below it go through.
+    const pad = Number.isFinite(r.pad) && r.pad >= 0 && r.pad <= SHAPE_PAD ? r.pad : SHAPE_PAD;
+    const x = Math.max(0, Math.floor((r.x - pad) * f));
+    const y = Math.max(0, Math.floor((r.y - pad) * f));
     return {
       x,
       y,
-      width: Math.max(1, Math.min(b.width - x, Math.ceil((r.width + SHAPE_PAD * 2) * f))),
-      height: Math.max(1, Math.min(b.height - y, Math.ceil((r.height + SHAPE_PAD * 2) * f)))
+      width: Math.max(1, Math.min(b.width - x, Math.ceil((r.width + pad * 2) * f))),
+      height: Math.max(1, Math.min(b.height - y, Math.ceil((r.height + pad * 2) * f)))
     };
   });
   if (rects.length === 0) return;
@@ -5169,7 +5174,8 @@ async function smokeStrip(lang, written) {
   await setView('compact');
   await expectStrip('idle', 'after collapse');
 
-  // Right-click: on the pill expands, on the panel header collapses; Chromium's menu is suppressed.
+  // tuck (Vortex2): a right-click on the pill or the open panel hides the island to a thin line at the
+  // top; Chromium's menu is suppressed. Opening the island (or a pending request) brings it back.
   const rightClick = (selector) => testHook(`(() => {
     const node = document.querySelector(${JSON.stringify(selector)});
     if (!node) return 'absent';
@@ -5178,14 +5184,35 @@ async function smokeStrip(lang, written) {
     return ev.defaultPrevented ? 'prevented' : 'default';
   })()`);
   const getView = () => testHook('window.__vortexTest.getView()');
+  const getTuck = async () => JSON.parse(await testHook('JSON.stringify(window.__vortexTest.getTuck())'));
   let r = await rightClick('#pill');
-  await delay(150);
+  await delay(450);
   let view = await getView();
-  if (r !== 'prevented' || view !== 'expanded') throw new Error(`a right-click on the pill did not expand the island (${r}, ${view})`);
-  r = await rightClick('#panelHeader');
-  await delay(150);
+  let tk = await getTuck();
+  if (r !== 'prevented' || view !== 'compact' || tk.tucked !== true || tk.color !== 'idle') throw new Error(`a right-click on the pill did not tuck the island (${r}, ${view}, ${JSON.stringify(tk)})`);
+  await capture('tuck-line', lang, written);
+  await smokeTestHook('setStrip', 'green');
+  await delay(300);
+  tk = await getTuck();
+  if (tk.color !== 'green') throw new Error(`the tucked line did not turn green: ${JSON.stringify(tk)}`);
+  await capture('tuck-line-green', lang, written);
+  await smokeTestHook('setStrip', 'blue');
+  await delay(300);
+  if ((await getTuck()).color !== 'blue') throw new Error('the tucked line did not turn blue for a message');
+  if (process.env.VORTEX_SMOKE_EXTRA) await capture('extra-tuck-line-blue', lang, []);
+  await setView('expanded');
+  await delay(200);
+  tk = await getTuck();
   view = await getView();
-  if (r !== 'prevented' || view !== 'compact') throw new Error(`a right-click on the panel header did not collapse the island (${r}, ${view})`);
+  if (tk.tucked !== false || view !== 'expanded') throw new Error(`opening the island did not bring it back from the line (${view}, ${JSON.stringify(tk)})`);
+  r = await rightClick('#panelHeader');
+  await delay(300);
+  view = await getView();
+  tk = await getTuck();
+  if (r !== 'prevented' || view !== 'compact' || tk.tucked !== true) throw new Error(`a right-click on the panel header did not tuck the island (${r}, ${view}, ${JSON.stringify(tk)})`);
+  await testHook('window.__vortexTest.setTucked(false)');
+  await delay(300);
+  if ((await getTuck()).tucked !== false) throw new Error('the island did not come back from the line');
 
   // Popover guard: a right-click on an open popover closes just that, the island stays open.
   await setView('expanded');
@@ -5259,11 +5286,12 @@ async function smokeTimer(lang, written) {
   await smokeTestHook('setNow', SMOKE_NOW);
   await delay(120);
   const pill = await getTimer();
-  if (pill.clock !== '17:42' || pill.attr !== 'running' || (await getMode()) !== 'idle') throw new Error(`timer-pill: the countdown is not on the idle pill: ${JSON.stringify(pill)}`);
+  // bubble (Vortex2): the countdown is in the small island beside the pill; the pill keeps its clock.
+  if (pill.bubble !== '17:42' || pill.clock === '17:42' || pill.attr !== 'running' || (await getMode()) !== 'idle') throw new Error(`timer-pill: the countdown is not in the bubble: ${JSON.stringify(pill)}`);
   await capture('timer-pill', lang, written);
   if (process.env.VORTEX_SMOKE_EXTRA) await captureVivid('extra-timer-pill-vivid', lang, []);
 
-  // 3. A working agent takes the pill; the time left stays at the end of its line.
+  // 3. A working agent takes the pill; the time left stays in the bubble beside it (Vortex2).
   const sid = `smoke-timer-${lang}`;
   const cwd = 'C:\\dev\\vortex-demo';
   feed({ hook_event_name: 'SessionStart', session_id: sid, cwd, source: 'startup', model: 'claude-opus-5-5' });
@@ -5274,8 +5302,8 @@ async function smokeTimer(lang, written) {
   await delay(150);
   const working = await getTimer();
   const workingMode = await getMode();
-  if (workingMode !== 'claude' || !working.sub.endsWith('17:42') || working.attr !== 'running') {
-    throw new Error(`timer-pill-working: the countdown left the agent line: ${JSON.stringify({ workingMode, ...working })}`);
+  if (workingMode !== 'claude' || working.sub.endsWith('17:42') || working.bubble !== '17:42' || working.attr !== 'running') {
+    throw new Error(`timer-pill-working: the countdown is not beside the agent pill: ${JSON.stringify({ workingMode, ...working })}`);
   }
   await capture('timer-pill-working', lang, written);
   feed({ hook_event_name: 'SessionEnd', session_id: sid });
@@ -6520,7 +6548,7 @@ async function runSmoke() {
   // the + menu and the empty state) and the 3 drop scenes (files held over the Drawer, also in Large,
   // and the "added" line) and the 4 update scenes (the Home card, also in Large, Settings › About
   // while downloading and when ready).
-  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4 + 4 /* Vortex2: ask x2, reply-card, tour */ + 14 /* looks (Vortex2): Limits gauges x2, Home styles x5, Settings x2, lux x5 */) * SMOKE_LANGS.length;
+  const expected = (37 + 12 + 2 + 7 + 4 + 4 + 2 + 2 + 2 + 1 + 5 + 4 + 5 + 4 + 3 + 2 + 2 + 5 + 5 + 4 + 3 + 4 + 4 /* Vortex2: ask x2, reply-card, tour */ + 14 /* looks (Vortex2): Limits gauges x2, Home styles x5, Settings x2, lux x5 */ + 2 /* tuck (Vortex2): the line, the green line */) * SMOKE_LANGS.length;
   if (written.length !== expected) throw new Error(`expected ${expected} screenshots, wrote ${written.length}`);
   clearTimeout(deadline);
   console.log(`[vortex-smoke] OK: ${written.length} screenshots in ${SMOKE_DIR}\n  ${written.join('\n  ')}`);

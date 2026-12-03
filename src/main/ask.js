@@ -17,6 +17,12 @@ const MAX_PROMPT = 4000;
 const MAX_ANSWER = 20000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const MAX_HISTORY = 20;
+// The claude CLI's model aliases the Ask tab offers ('default' or anything else: no --model).
+const MODELS = ['fable', 'opus', 'sonnet', 'haiku'];
+
+function modelArgs(model) {
+  return MODELS.includes(model) ? ['--model', model] : [];
+}
 
 // Where the CLI may live when the island was started from the desktop (PATH can be short there).
 function candidates(env = process.env) {
@@ -92,8 +98,8 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
 
   function state() {
     return {
-      busy: busy ? { id: busy.id, question: busy.question, hasImage: Boolean(busy.image), startedAt: busy.startedAt } : null,
-      history: history.map((h) => ({ id: h.id, question: h.question, answer: h.answer, error: h.error, hasImage: Boolean(h.image), at: h.at }))
+      busy: busy ? { id: busy.id, question: busy.question, hasImage: Boolean(busy.image), startedAt: busy.startedAt, model: busy.model || null } : null,
+      history: history.map((h) => ({ id: h.id, question: h.question, answer: h.answer, error: h.error, hasImage: Boolean(h.image), at: h.at, model: h.model || null }))
     };
   }
 
@@ -109,13 +115,14 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
     return fs.mkdtempSync(path.join(tmpRoot, 'vortex2-ask-'));
   }
 
-  function ask(question, { lang = 'en', image = null, point = null } = {}) {
+  function ask(question, { lang = 'en', image = null, point = null, model = 'default' } = {}) {
+    const used = MODELS.includes(model) ? model : null;
     if (busy) return Promise.resolve({ ok: false, error: 'busy' });
     const bin = findClaude({ env, fs });
     const id = `a${now()}-${++seq}`;
     const q = String(question || '').trim().slice(0, MAX_PROMPT);
     if (!bin) {
-      finish({ id, question: q, answer: '', error: 'no-claude', image, at: now() });
+      finish({ id, question: q, answer: '', error: 'no-claude', image, at: now(), model: used });
       return Promise.resolve({ ok: false, error: 'no-claude' });
     }
     const cwd = image ? path.dirname(image) : makeShotDir();
@@ -124,7 +131,8 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
       '--output-format', 'json',
       '--settings', JSON.stringify({ disableAllHooks: true }),
       '--allowedTools', 'Read',
-      '--max-turns', '4'
+      '--max-turns', '4',
+      ...modelArgs(model)
     ];
     return new Promise((resolve) => {
       let out = '';
@@ -134,7 +142,7 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
         if (done) return;
         done = true;
         clearTimeout(timer);
-        finish({ id, question: q, answer: result.ok ? result.text : '', error: result.ok ? null : result.error, image, at: now() });
+        finish({ id, question: q, answer: result.ok ? result.text : '', error: result.ok ? null : result.error, image, at: now(), model: used });
         resolve(result);
       };
       try {
@@ -143,7 +151,7 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
         end({ ok: false, error: 'spawn' });
         return;
       }
-      busy = { id, question: q, image, startedAt: now(), child };
+      busy = { id, question: q, image, startedAt: now(), child, model: used };
       onChange();
       const timer = setTimeout(() => {
         try { child.kill('SIGTERM'); } catch { /* gone */ }
@@ -172,4 +180,4 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
   return { ask, cancel, clear, state, makeShotDir };
 }
 
-module.exports = { createAsk, buildPrompt, parseOutput, findClaude, MAX_PROMPT };
+module.exports = { createAsk, buildPrompt, parseOutput, findClaude, modelArgs, MODELS, MAX_PROMPT };

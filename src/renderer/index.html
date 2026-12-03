@@ -86,6 +86,12 @@
       </span>
     </div>
 
+    <!-- bubble (Vortex2): a small island next to the closed pill while the focus timer runs; a click opens the timer -->
+    <button id="timerBubble" class="timer-bubble" type="button" tabindex="-1" aria-hidden="true" data-i18n-title="bubble.open">
+      <span class="timer-bubble__ring" aria-hidden="true"></span>
+      <span id="timerBubbleTime" class="timer-bubble__time">00:00</span>
+    </button>
+
     <!-- Expanded panel -->
     <div class="panel-wrap">
       <section id="panel" class="panel" aria-hidden="true" tabindex="-1">
@@ -519,6 +525,15 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.6 4.6h8.8M6.4 4.6V3.2h3.2v1.4M4.8 4.6l.6 8.2h5.2l.6-8.2"/></svg>
             </button>
           </form>
+          <!-- ask (Vortex2): which model answers the next question (claude -p --model) -->
+          <div id="askModels" class="ask__models" role="radiogroup" data-i18n-label="ask.model">
+            <span class="ask__models-label" data-i18n="ask.model">Model</span>
+            <button type="button" class="ask__model" role="radio" data-ask-model="default" data-i18n="ask.modelDefault">Default</button>
+            <button type="button" class="ask__model" role="radio" data-ask-model="fable">Fable</button>
+            <button type="button" class="ask__model" role="radio" data-ask-model="opus">Opus</button>
+            <button type="button" class="ask__model" role="radio" data-ask-model="sonnet">Sonnet</button>
+            <button type="button" class="ask__model" role="radio" data-ask-model="haiku">Haiku</button>
+          </div>
         </div>
 
         <!-- launcher: apps, shortcuts, folders and files the user pinned; a click opens them. -->
@@ -1167,6 +1182,12 @@
         </div>
       </section>
     </div>
+  </div>
+
+  <!-- tuck (Vortex2): right-click hides the island; only this thin line stays at the top of the screen.
+       Its colour tells what happens (working, done, a message, a question, the timer). Point at it to bring the island back. -->
+  <div id="tuck" class="tuck" aria-hidden="true" data-color="idle" data-i18n-title="tuck.hint">
+    <span class="tuck__line"><span class="tuck__fill"></span></span>
   </div>
 
   <script src="../shared/i18n.js"></script>

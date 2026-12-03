@@ -243,6 +243,10 @@
     askInput: $('askInput'),
     askSend: $('askSend'),
     askClear: $('askClear'),
+    askModels: $('askModels'),
+    timerBubble: $('timerBubble'), // bubble (Vortex2)
+    timerBubbleTime: $('timerBubbleTime'),
+    tuck: $('tuck'), // tuck (Vortex2)
     askLumo: $('askLumo'),
     // tabs
     dockSettings: $('dockSettings'),
@@ -512,7 +516,13 @@
   const errorAt = new Map(); // session id -> local time it turned error
   const permCards = new Map(); // pending id -> card refs
   const sessionCards = new Map(); // session id -> card refs
-  const hover = { pill: false, panel: false };
+  const hover = { pill: false, panel: false, bubble: false, tuck: false };
+  // tuck (Vortex2): a right-click hides the island; a thin line stays at the top of the screen.
+  const TUCK_BACK_MS = 450; // pointing at the line this long brings the island back
+  let tucked = false;
+  let tuckArmed = false; // the pointer has left the line once since tucking (it is often still there)
+  let tuckHoverTimer = null;
+  let tuckArmTimer = null;
 
   // media
   const artById = new Map(); // media session id -> validated data URL
@@ -689,7 +699,7 @@
       language: null, sound: true, notifications: true, answerPermissions: true,
       launchAtLogin: false, shortcut: 'Control+Alt+V', screenshotShortcut: 'Control+Alt+S',
       weatherCity: null, weatherAutoLocation: true, pcNotifications: true, notificationContent: true,
-      focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, alwaysAnimate: true, islandSize: 'classic', uiScale: 100,
+      focusMode: false, mutedApps: [], spotifyClientId: '', effects: true, alwaysAnimate: true, islandSize: 'classic', uiScale: 100, askModel: 'default',
       pillDate: 'short', theme: 'formal', themeAccent: 'azure',
       // limits
       limitAlerts: true, limitThresholds: [60, 80, 90], lumoSleepAt: 90, codexUsage: true, statuslineTapInstalled: false,
@@ -1913,6 +1923,11 @@
     }
     const top = primary();
     const tone = top ? top.tone : 'idle';
+    // tuck (Vortex2): a permission or a waiting agent needs the user: the island comes back by itself.
+    if (tucked && (state.pending.length || tone === 'waiting')) {
+      setTucked(false);
+      return;
+    }
     const mode = computeMode(tone);
     pillMode = mode;
     dom.island.dataset.mode = mode;
@@ -1951,6 +1966,7 @@
     if (expanded) renderPanel();
     syncKeysLive();
     scheduleDoneExpiry();
+    renderTimerBubble(); // bubble (Vortex2)
     syncPillTick(); // timer: the countdown on the closed pill moves every second
   }
 
@@ -2020,6 +2036,109 @@
 
   function renderStrip(tone) {
     dom.island.dataset.strip = stripColor(tone);
+    renderTuck(tone);
+  }
+
+  // ---------- tuck (Vortex2): the thin line left at the top of the screen ----------
+
+  // tuck: what the line shows. A question / permission (amber) first, then the strip's stored event
+  // (green done, red error, blue message, accent time's up), then a working agent (orange), then the
+  // running timer (purple, filling up), else plain white.
+  function tuckColor(tone) {
+    const liveTone = tone === undefined ? (primary() || { tone: 'idle' }).tone : tone;
+    if (stripWaiting(liveTone)) return 'amber';
+    if (strip) return strip.color;
+    if (liveTone === 'working') return 'working';
+    if (timerActive()) return 'timer';
+    return 'idle';
+  }
+
+  function renderTuck(tone) {
+    const color = tuckColor(tone);
+    dom.tuck.dataset.color = color;
+    const tm = state.timer;
+    const fill = color === 'timer' && tm.durationMs > 0 ? clamp(1 - timerRemaining() / tm.durationMs, 0, 1) : 1;
+    dom.tuck.style.setProperty('--tuck-fill', fill.toFixed(3));
+  }
+
+  function setTucked(on) {
+    const value = Boolean(on);
+    if (value === tucked) return;
+    if (value && expanded) setExpanded(false);
+    tucked = value;
+    clearTimeout(tuckHoverTimer);
+    tuckHoverTimer = null;
+    clearTimeout(tuckArmTimer);
+    tuckArmed = false;
+    if (value) {
+      // No typing into a hidden page.
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      // Right after the right-click the pointer is often on the line: it must leave it once first.
+      tuckArmTimer = setTimeout(() => {
+        tuckArmTimer = null;
+        if (tucked && !hover.tuck) tuckArmed = true;
+      }, 400);
+    }
+    hover.pill = false;
+    hover.panel = false;
+    hover.bubble = false;
+    dom.island.classList.toggle('is-tucked', value);
+    document.body.classList.toggle('is-tucked', value);
+    shapeAnimUntil = 0; // the shape follows the line (or the pill) at once, never the whole window
+    lastHitRects = '';
+    syncInteractive();
+    render();
+    reportHitRects();
+  }
+
+  function bindTuckEvents() {
+    const back = () => {
+      clearTimeout(tuckHoverTimer);
+      tuckHoverTimer = null;
+      if (!tucked || !tuckArmed) return;
+      tuckHoverTimer = setTimeout(() => {
+        tuckHoverTimer = null;
+        if (tucked && hover.tuck) setTucked(false);
+      }, TUCK_BACK_MS);
+    };
+    dom.tuck.addEventListener('pointerenter', () => {
+      hover.tuck = true;
+      syncInteractive();
+      back();
+    });
+    dom.tuck.addEventListener('pointermove', () => {
+      if (!tuckHoverTimer) back();
+    });
+    dom.tuck.addEventListener('pointerleave', () => {
+      hover.tuck = false;
+      clearTimeout(tuckHoverTimer);
+      tuckHoverTimer = null;
+      if (tucked) tuckArmed = true;
+      syncInteractive();
+    });
+    dom.tuck.addEventListener('click', () => { if (tucked) setTucked(false); });
+    dom.tuck.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // ---------- bubble (Vortex2): the small timer island next to the closed pill ----------
+
+  function bubbleShown() {
+    return timerActive() && !expanded && !tucked;
+  }
+
+  function renderTimerBubble() {
+    const on = bubbleShown();
+    dom.island.classList.toggle('has-bubble', on);
+    dom.timerBubble.setAttribute('aria-hidden', on ? 'false' : 'true');
+    dom.timerBubble.tabIndex = on ? 0 : -1;
+    if (!on) {
+      hover.bubble = false;
+      return;
+    }
+    const time = timerText(timerRemaining());
+    setText(dom.timerBubbleTime, time);
+    dom.timerBubble.dataset.state = state.timer.status;
+    dom.timerBubble.setAttribute('aria-label', t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time }));
   }
 
   // battery: a stored event from one of these sources names itself instead of the colour's default
@@ -2173,22 +2292,6 @@
     dom.island.dataset.timer = tm.status;
     const progress = tm.durationMs > 0 ? clamp(1 - timerRemaining() / tm.durationMs, 0, 1) : 0;
     dom.island.style.setProperty('--timer-pct', progress.toFixed(2));
-  }
-
-  // timer: the idle layout while the timer runs: Lumo with its ring, the time left in the clock's
-  // place, no date or weather (the focus glyph and the limit badge stay).
-  function renderTimerPill() {
-    const time = timerText(timerRemaining());
-    setText(dom.pillClock, time);
-    dom.pillDate.hidden = true;
-    dom.pillWeather.hidden = true;
-    const focus = state.settings.focusMode === true;
-    dom.pillFocus.hidden = !focus;
-    const batteryLabel = renderBattery(); // battery: the glyph stays next to the countdown
-    const hasError = state.sessions.some((s) => s.status === 'error');
-    lumos.pill.setMood(hasError ? 'error' : restMood('idle'));
-    const label = t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time });
-    return [label, focus ? t('focus.pill') : '', batteryLabel].filter(Boolean).join(' · ');
   }
 
   // timer: the agent line with the time left after it. The activity is ellipsized, never the time.
@@ -2834,6 +2937,14 @@
     dom.askImage.hidden = !a.image;
     dom.askSend.disabled = Boolean(a.busy);
     dom.askClear.hidden = a.history.length === 0 || Boolean(a.busy);
+    // ask (Vortex2): the model chips; the choice is stored in config and used for the next question
+    const chosen = askModel();
+    for (const b of dom.askModels.querySelectorAll('[data-ask-model]')) {
+      const on = b.dataset.askModel === chosen;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', on ? 'true' : 'false');
+      b.tabIndex = on ? 0 : -1;
+    }
     lumos.ask.setMood(a.busy ? 'working' : restMood('idle'));
     const key = JSON.stringify([a.busy, a.history.map((h) => h.id), currentLangKey()]);
     if (key === askRendered) return;
@@ -2843,6 +2954,7 @@
     for (const h of items) {
       const li = make('li', 'ask__item');
       li.append(make('p', 'ask__q' + (h.hasImage ? ' ask__q--img' : ''), h.question || t('ask.windowDefault')));
+      if (h.model) li.append(make('span', 'ask__tag', ASK_MODEL_NAMES[h.model] || h.model));
       if (h.error) li.append(make('p', 'ask__a ask__a--err', t(ASK_ERROR_KEYS[h.error] || 'ask.error.generic')));
       else li.append(make('p', 'ask__a', h.answer));
       dom.askLog.append(li);
@@ -2861,6 +2973,20 @@
       dom.askLog.append(li);
     }
     dom.askLog.scrollTop = dom.askLog.scrollHeight;
+  }
+
+  // ask (Vortex2): the stored model choice ('default' when unset or unknown).
+  const ASK_MODEL_NAMES = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
+  function askModel() {
+    const v = state.settings && state.settings.askModel;
+    return v === 'default' || Object.hasOwn(ASK_MODEL_NAMES, v) ? v : 'default';
+  }
+
+  function setAskModel(v) {
+    if (v === askModel()) return;
+    state.settings = Object.assign({}, state.settings, { askModel: v });
+    renderAsk();
+    api.setSettings({ askModel: v }).then(() => {}, () => {});
   }
 
   function currentLangKey() {
@@ -2884,6 +3010,20 @@
     });
     dom.askImageDrop.addEventListener('click', () => api.askDropImage());
     dom.askClear.addEventListener('click', () => api.askClear());
+    dom.askModels.addEventListener('click', (e) => {
+      const b = e.target.closest && e.target.closest('[data-ask-model]');
+      if (b) setAskModel(b.dataset.askModel);
+    });
+    dom.askModels.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const all = [...dom.askModels.querySelectorAll('[data-ask-model]')];
+      const at = all.findIndex((b) => b.dataset.askModel === askModel());
+      const next = all[(at + step + all.length) % all.length];
+      setAskModel(next.dataset.askModel);
+      next.focus();
+    });
     const host = dom.askLumo;
     host.classList.add('lumo-pokable', 'ask__lumo--drag');
     let drag = null;
@@ -4054,10 +4194,8 @@
       sub = pillProject(s);
     }
     setText(dom.pillTitle, title);
-    // timer: a long agent run must not hide the countdown, so the time left follows the activity
-    // (never under a permission request or a waiting agent, which need the whole line).
-    const countdown = timerActive() && !state.pending.length && tone !== 'waiting' ? timerText(timerRemaining()) : '';
-    setPillSub(sub, countdown);
+    // bubble (Vortex2): the countdown lives in its own small island next to the pill, not on this line.
+    setPillSub(sub, '');
 
     const others = Math.max(0, state.sessions.length - 1);
     dom.pillBadge.hidden = others === 0;
@@ -4066,8 +4204,7 @@
       dom.pillBadge.title = others === 1 ? t('pill.moreLabelOne') : t('pill.moreLabel', { n: others });
     }
     lumos.pill.setMood(restMood(LUMO_MOOD[tone]));
-    const timerLabel = countdown ? t(state.timer.status === 'paused' ? 'timer.pausedLabel' : 'timer.pillLabel', { time: countdown }) : '';
-    return [[title, sub].filter(Boolean).join(' — '), timerLabel].filter(Boolean).join(' · ');
+    return [title, sub].filter(Boolean).join(' — ');
   }
 
   function weatherShown() {
@@ -4094,8 +4231,7 @@
   function renderIdlePill() {
     // phone: the small phone glyph (and its spoken text) while the share runs.
     const phoneLabel = renderPillPhone();
-    // timer: while the timer runs or is paused the time left takes the clock's place.
-    if (timerActive()) return [renderTimerPill(), phoneLabel].filter(Boolean).join(' · ');
+    // bubble (Vortex2): the clock stays while the timer runs; the countdown is in the small island beside it.
     const now = clockNow();
     const time = hhmm(now);
     setText(dom.pillClock, time);
@@ -7544,6 +7680,7 @@
   }
 
   function setExpanded(next, opts) {
+    if (next && tucked) setTucked(false); // tuck (Vortex2): opening (shortcut, tray, a request) brings it back
     shapeAnimUntil = Date.now() + 700; // Linux window shape: the whole window while it opens / closes
     setTimeout(reportHitRects, 0);
     const options = opts || {};
@@ -7769,7 +7906,8 @@
   // ---------- interactivity (click-through) ----------
 
   function syncInteractive() {
-    const want = (hover.pill && !expanded) || (hover.panel && expanded) || dragActive;
+    const want = tucked ? hover.tuck
+      : (hover.pill && !expanded) || (hover.bubble && !expanded) || (hover.panel && expanded) || dragActive;
     if (want === interactive) return;
     interactive = want;
     api.setInteractive(want);
@@ -7779,8 +7917,19 @@
   // pointer arriving. Main polls the cursor against the visible pill / panel rects sent from here.
   function reportHitRects() {
     if (typeof api.setHitRects !== 'function') return;
-    const nodes = expanded ? [dom.panel] : [dom.pill];
     const rects = [];
+    // tuck (Vortex2): only the thin line takes the mouse (no shadow room: clicks right below it go through).
+    if (tucked) {
+      const r = dom.tuck.getBoundingClientRect();
+      rects.push({ x: Math.round(r.left), y: Math.max(0, Math.round(r.top)), width: Math.round(r.width), height: Math.round(r.height), pad: 0 });
+      const key = JSON.stringify(rects);
+      if (key === lastHitRects) return;
+      lastHitRects = key;
+      api.setHitRects(rects);
+      return;
+    }
+    const nodes = expanded ? [dom.panel] : [dom.pill];
+    if (!expanded && bubbleShown()) nodes.push(dom.timerBubble); // bubble (Vortex2)
     if (Date.now() < shapeAnimUntil) {
       rects.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
       nodes.length = 0;
@@ -7837,6 +7986,10 @@
     setInterval(reportHitRects, 80);
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
+    bindPointer(dom.timerBubble, 'bubble'); // bubble (Vortex2)
+    dom.timerBubble.addEventListener('click', () => { autoExpanded = false; setExpanded(true, { view: 'focus' }); });
+    dom.timerBubble.addEventListener('dblclick', (e) => e.preventDefault());
+    bindTuckEvents(); // tuck (Vortex2)
     bindTimerEvents(); // timer:
     bindClipboardEvents(); // clipboard:
     bindNotesEvents(); // notes:
@@ -7885,13 +8038,13 @@
         // The document pointerdown listener has usually closed the popover / menu already by the
         // time contextmenu fires; that right-click must not also collapse the island.
         if (performance.now() - popoverClosedAt < 400) return;
-        setExpanded(false); // the Esc / outside-click path
       } else {
         clearTimeout(artClickTimer);
         artClickTimer = null;
         autoExpanded = false;
-        setExpanded(true); // the same path as the double-click
       }
+      // tuck (Vortex2, like TwoCode): the island hides and only a thin line stays at the top.
+      setTucked(true);
     });
     // strip: the transparent window area never shows a menu either.
     window.addEventListener('contextmenu', (e) => {
@@ -8841,8 +8994,12 @@
         sub: dom.pillSub.textContent,
         lumo: (dom.island.querySelector('#pillLumo svg') || { getAttribute: () => '' }).getAttribute('class') || '',
         celebrating: dom.island.classList.contains('is-celebrating'),
-        attr: dom.island.dataset.timer || null
+        attr: dom.island.dataset.timer || null,
+        bubble: bubbleShown() ? dom.timerBubbleTime.textContent : null // bubble (Vortex2)
       }),
+      // tuck (Vortex2): the hidden island's line
+      getTuck: () => ({ tucked, color: dom.tuck.dataset.color, fill: dom.tuck.style.getPropertyValue('--tuck-fill') }),
+      setTucked: (on) => { setTucked(on); return tucked; },
       // clipboard: what the history tab shows, for smoke checks; clipSearch types into the search box.
       getClipboard: () => ({
         rows: dom.clipList.children.length,

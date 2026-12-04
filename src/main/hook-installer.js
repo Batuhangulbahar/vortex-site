@@ -73,20 +73,47 @@ function buildReplyGroup(port, token) {
   };
 }
 
+// quiet hooks (Vortex2): on Linux / macOS each hook is a curl command instead of an http hook.
+// When Vortex2 is closed, Claude Code reports a failed http hook as an error on every step
+// ("connect ECONNREFUSED"); the command swallows that and exits 0, so a closed island is silent.
+// curl prints Vortex2's answer (e.g. a PermissionRequest decision) on stdout, which Claude Code
+// reads exactly like an http hook's response body. Windows keeps the http hooks.
+// VORTEX2_HTTP_HOOKS=1 forces the http form (the older installer tests check that form).
+function commandHooksOn() {
+  return process.platform !== 'win32' && process.env.VORTEX2_HTTP_HOOKS !== '1';
+}
+
+function hookCommand(port, token, timeout) {
+  if (!/^[A-Za-z0-9_-]+$/.test(token)) throw new Error('Vortex: hook token has unsupported characters');
+  const maxTime = Math.max(1, timeout - 1);
+  return `curl -sf --noproxy '*' --connect-timeout 1 -m ${maxTime} -H 'X-Vortex-Token: ${token}' ` +
+    `-H 'Content-Type: application/json' --data-binary @- ${hookUrl(port)} 2>/dev/null; exit 0`;
+}
+
+function isCommandHook(hook) {
+  return !!hook && typeof hook === 'object' && typeof hook.command === 'string' &&
+    hook.command.includes(HOOK_PATH) && !isReplyHook(hook);
+}
+
 function isVortexHook(hook) {
-  if (isReplyHook(hook)) return true;
+  if (isReplyHook(hook) || isCommandHook(hook)) return true;
   return !!hook && typeof hook === 'object' && typeof hook.url === 'string' && hook.url.includes(HOOK_PATH);
+}
+
+function buildHook(timeout, port, token) {
+  if (commandHooksOn()) return { type: 'command', command: hookCommand(port, token, timeout), timeout };
+  return {
+    type: 'http',
+    url: hookUrl(port),
+    headers: { 'X-Vortex-Token': token },
+    timeout
+  };
 }
 
 function buildGroup(event, timeout, port, token) {
   const group = {};
   if (!NO_MATCHER.has(event)) group.matcher = '';
-  group.hooks = [{
-    type: 'http',
-    url: hookUrl(port),
-    headers: { 'X-Vortex-Token': token },
-    timeout
-  }];
+  group.hooks = [buildHook(timeout, port, token)];
   return group;
 }
 
@@ -176,10 +203,17 @@ function uninstall({ settingsPath, now = Date.now } = {}) {
 }
 
 function hookMatches(event, group, hook, timeout, port, token) {
-  if (hook.type !== 'http') return false;
-  if (port !== undefined && port !== null && hook.url !== hookUrl(port)) return false;
-  if (token !== undefined && token !== null) {
-    if (!isPlainObject(hook.headers) || hook.headers['X-Vortex-Token'] !== token) return false;
+  if (commandHooksOn()) {
+    if (hook.type !== 'command' || !isCommandHook(hook)) return false;
+    const known = port !== undefined && port !== null && token !== undefined && token !== null;
+    if (known && hook.command !== hookCommand(port, token, timeout)) return false;
+    if (port !== undefined && port !== null && !hook.command.includes(hookUrl(port) + ' ')) return false;
+  } else {
+    if (hook.type !== 'http') return false;
+    if (port !== undefined && port !== null && hook.url !== hookUrl(port)) return false;
+    if (token !== undefined && token !== null) {
+      if (!isPlainObject(hook.headers) || hook.headers['X-Vortex-Token'] !== token) return false;
+    }
   }
   if (hook.timeout !== timeout) return false;
   if (NO_MATCHER.has(event)) return !('matcher' in group);
@@ -237,6 +271,9 @@ module.exports = {
   defaultSettingsPath,
   isVortexHook,
   isReplyHook,
+  isCommandHook,
+  commandHooksOn,
+  hookCommand,
   replyCommand,
   REPLY_SUPPORTED,
   EVENTS,

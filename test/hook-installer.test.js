@@ -1,6 +1,7 @@
 'use strict';
 
 process.env.VORTEX2_REPLY_HOOK = '0'; // reply (Vortex2): covered in reply.test.js
+process.env.VORTEX2_HTTP_HOOKS = '1'; // quiet hooks (Vortex2): command form covered in quiet-hooks.test.js
 
 const test = require('node:test');
 const assert = require('node:assert/strict');

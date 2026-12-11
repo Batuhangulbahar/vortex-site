@@ -8,11 +8,11 @@ const crypto = require('node:crypto');
 const { normalizeCodexEvent } = require('./codex-events');
 
 const HOST = '127.0.0.1';
-const HOOK_PATH = '/vortex2-hook';
-const CODEX_HOOK_PATH = '/vortex2-hook/codex';
-// reply (Vortex2): Claude Code's asyncRewake Stop hook (curl) waits here for a message typed in the
+const HOOK_PATH = '/vortex-hook';
+const CODEX_HOOK_PATH = '/vortex-hook/codex';
+// reply (Vortex): Claude Code's asyncRewake Stop hook (curl) waits here for a message typed in the
 // island. The answer text wakes Claude in the same terminal session; an empty answer means "none".
-const REPLY_PATH = '/vortex2-hook/reply';
+const REPLY_PATH = '/vortex-hook/reply';
 const REPLY_WAIT_MS = 580 * 1000; // the hook's curl gives up at 590 s
 const REPLY_MAX = 8000;
 const HEALTH_PATH = '/vortex-health';
@@ -138,7 +138,7 @@ function decisionBody(behavior, agent = 'claude') {
 // answers given in the terminal never call it).
 function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallback, onStatusline, onHookEvent, onDecision, onReplyChange } = {}) {
   const held = new Map(); // pending id -> { res, timer, agent }
-  const replies = new Map(); // reply (Vortex2): session id -> { res, timer, since }
+  const replies = new Map(); // reply (Vortex): session id -> { res, timer, since }
   let server = null;
   let port = null;
 
@@ -186,7 +186,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
     }
   }
 
-  // ---- reply (Vortex2) ----
+  // ---- reply (Vortex) ----
   function replyChanged() {
     if (typeof onReplyChange === 'function') {
       try { onReplyChange(); } catch { /* observers never break the answer */ }
@@ -245,7 +245,7 @@ function createHookServer({ store, getConfig, onDecisionNeeded, onSpotifyCallbac
   function processBody(raw, res, agent) {
     const body = agent === 'codex' ? normalizeCodexEvent(raw) : { ...raw, agent: 'claude' };
     const isPermission = body.hook_event_name === 'PermissionRequest';
-    // reply (Vortex2): the user typed in the terminal or the session ended: the island reply is moot.
+    // reply (Vortex): the user typed in the terminal or the session ended: the island reply is moot.
     if (body.session_id && (body.hook_event_name === 'UserPromptSubmit' || body.hook_event_name === 'SessionEnd')) {
       releaseReply(body.session_id, '');
     }

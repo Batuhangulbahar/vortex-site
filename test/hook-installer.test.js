@@ -1,7 +1,7 @@
 'use strict';
 
-process.env.VORTEX2_REPLY_HOOK = '0'; // reply (Vortex2): covered in reply.test.js
-process.env.VORTEX2_HTTP_HOOKS = '1'; // quiet hooks (Vortex2): command form covered in quiet-hooks.test.js
+process.env.VORTEX_REPLY_HOOK = '0'; // reply (Vortex): covered in reply.test.js
+process.env.VORTEX_HTTP_HOOKS = '1'; // quiet hooks (Vortex): command form covered in quiet-hooks.test.js
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -12,7 +12,7 @@ const path = require('path');
 const installer = require('../src/main/hook-installer');
 const { install, uninstall, status, EVENTS, EVENT_NAMES } = installer;
 
-const PORT = 47941;
+const PORT = 47931;
 const TOKEN = 'a'.repeat(48);
 
 function tmpDir() {
@@ -103,7 +103,7 @@ test('install on missing file creates settings with all events', () => {
       const hook = data.hooks[event][0].hooks[0];
       assert.deepEqual(hook, {
         type: 'http',
-        url: `http://127.0.0.1:${PORT}/vortex2-hook`,
+        url: `http://127.0.0.1:${PORT}/vortex-hook`,
         headers: { 'X-Vortex-Token': TOKEN },
         timeout
       });
@@ -222,7 +222,7 @@ test('reinstall with a new port/token replaces our entries only', () => {
     const ours = vortexHooksIn(data);
     assert.equal(ours.length, EVENT_NAMES.length);
     for (const { hook } of ours) {
-      assert.equal(hook.url, 'http://127.0.0.1:50000/vortex2-hook');
+      assert.equal(hook.url, 'http://127.0.0.1:50000/vortex-hook');
       assert.equal(hook.headers['X-Vortex-Token'], 'newtoken');
     }
     assert.deepEqual(foreignOnly(data), FOREIGN);
@@ -238,7 +238,7 @@ test('our hook mixed into a foreign group: only our hook is removed', () => {
         matcher: 'Bash',
         hooks: [
           { type: 'command', command: 'lint' },
-          { type: 'http', url: 'http://127.0.0.1:1/vortex2-hook', timeout: 5 }
+          { type: 'http', url: 'http://127.0.0.1:1/vortex-hook', timeout: 5 }
         ]
       }]
     }
@@ -469,7 +469,7 @@ test('status reports installed/upToDate correctly', () => {
 test('Vortex entry under an event we no longer use is removed on install', () => {
   const settings = {
     hooks: {
-      PreCompact: [{ matcher: '', hooks: [{ type: 'http', url: 'http://127.0.0.1:1/vortex2-hook' }] }],
+      PreCompact: [{ matcher: '', hooks: [{ type: 'http', url: 'http://127.0.0.1:1/vortex-hook' }] }],
       Other: [{ hooks: [{ type: 'command', command: 'x' }] }]
     }
   };

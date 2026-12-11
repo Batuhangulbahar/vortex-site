@@ -1,5 +1,5 @@
 'use strict';
-// looks (Vortex2): the TwoCode-style pieces shared by Home and Limits.
+// looks (Vortex): the TwoCode-style pieces shared by Home and Limits.
 //  - gauge(): a rev-counter dial, lit ticks over 270 degrees, open at the bottom (an SVG).
 //  - dial(): a round, clickable dial: a soft coloured light behind it, the gauge, and whatever
 //    content the caller puts in the middle.

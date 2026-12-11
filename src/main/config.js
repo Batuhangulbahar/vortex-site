@@ -31,15 +31,15 @@ const DEFAULT_THEME = 'formal';
 // theme: the Vivid accent, one of four soft colours.
 const THEME_ACCENTS = ['azure', 'violet', 'teal', 'rose'];
 const DEFAULT_THEME_ACCENT = 'azure';
-// looks (Vortex2): how the Limits page draws each window: 'gauge' (a rev-counter dial, the
+// looks (Vortex): how the Limits page draws each window: 'gauge' (a rev-counter dial, the
 // default) or 'bars' (the older thin bars).
 const LIMIT_STYLES = ['gauge', 'bars'];
 const DEFAULT_LIMIT_STYLE = 'gauge';
-// looks (Vortex2): the Home page: 'dials' (rev counters for music, Claude's 5-hour limit and the
+// looks (Vortex): the Home page: 'dials' (rev counters for music, Claude's 5-hour limit and the
 // focus timer; the default), 'colours' (three slabs of light) or 'classic' (weather, mini player
 // and notifications).
 const HOME_STYLES = ['dials', 'colours', 'classic'];
-// ask (Vortex2): the model the Ask tab runs `claude -p` with; 'default' passes no --model.
+// ask (Vortex): the model the Ask tab runs `claude -p` with; 'default' passes no --model.
 const ASK_MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
 const DEFAULT_ASK_MODEL = 'default';
 const DEFAULT_HOME_STYLE = 'dials';
@@ -61,7 +61,7 @@ function defaultConfig() {
     notifications: true,
     answerPermissions: true,
     permissionWaitSeconds: 120,
-    port: 47941,
+    port: 47931,
     token: generateToken(),
     hooksInstalled: false,
     codexHooksInstalled: false, // Codex: set by connect / disconnect, never from the renderer
@@ -89,7 +89,7 @@ function defaultConfig() {
     // battery: the battery glyph on the closed pill and the Home chip (low-battery strip warnings stay on)
     batteryIndicator: true,
     // update: ask GitHub for a newer release 30 s after start and every 6 h (nothing is downloaded unasked)
-    autoUpdateCheck: false, // Vortex2: no own release feed yet; never pulls Vortex releases
+    autoUpdateCheck: true,
     mutedApps: [],
     ytmusicClientId: null,
     ytmusicToken: null, // written by ytmusic.js, encrypted with safeStorage ("safe:<base64>")
@@ -119,17 +119,17 @@ function defaultConfig() {
     // theme
     theme: DEFAULT_THEME,
     themeAccent: DEFAULT_THEME_ACCENT,
-    limitStyle: DEFAULT_LIMIT_STYLE, // looks (Vortex2)
-    homeStyle: DEFAULT_HOME_STYLE, // looks (Vortex2)
-    askModel: DEFAULT_ASK_MODEL, // ask (Vortex2)
-    lux: true, // lux (Vortex2): Classic's colour-as-light, the hop when done and the knock when asking
+    limitStyle: DEFAULT_LIMIT_STYLE, // looks (Vortex)
+    homeStyle: DEFAULT_HOME_STYLE, // looks (Vortex)
+    askModel: DEFAULT_ASK_MODEL, // ask (Vortex)
+    lux: true, // lux (Vortex): Classic's colour-as-light, the hop when done and the knock when asking
     // theme: the older one-time move (0.5, to Vivid) counts as done for a brand-new config, so a
     // 0.5 build reading this file never moves it either.
     themeMigratedVivid: true,
     // theme: a brand-new config already starts on Classic (formal); an older file is moved there once
     // (see createConfig) and the flag keeps any later choice from being overridden again.
     themeMigratedClassic: true,
-    // tour (Vortex2): the first-run welcome tour shows until finished or skipped
+    // tour (Vortex): the first-run welcome tour shows until finished or skipped
     tourDone: false
   };
 }
@@ -203,9 +203,9 @@ const CHOICES = {
   limitRenewDays: { valid: isLimitRenewDays, fallback: RENEW_DAYS_DEFAULT, normalize: normalizeRenewDays },
   theme: { valid: isTheme, fallback: DEFAULT_THEME },
   themeAccent: { valid: isThemeAccent, fallback: DEFAULT_THEME_ACCENT },
-  limitStyle: { valid: isLimitStyle, fallback: DEFAULT_LIMIT_STYLE }, // looks (Vortex2)
-  homeStyle: { valid: isHomeStyle, fallback: DEFAULT_HOME_STYLE }, // looks (Vortex2)
-  askModel: { valid: isAskModel, fallback: DEFAULT_ASK_MODEL }, // ask (Vortex2)
+  limitStyle: { valid: isLimitStyle, fallback: DEFAULT_LIMIT_STYLE }, // looks (Vortex)
+  homeStyle: { valid: isHomeStyle, fallback: DEFAULT_HOME_STYLE }, // looks (Vortex)
+  askModel: { valid: isAskModel, fallback: DEFAULT_ASK_MODEL }, // ask (Vortex)
   clipboardAutoClear: { valid: isClipboardAutoClear, fallback: 'never' }, // clipboard:
   hiddenTabs: { valid: isHiddenTabs, fallback: [], normalize: normalizeHiddenTabs } // tabs:
 };

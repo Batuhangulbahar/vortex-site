@@ -10,9 +10,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { readJsonObject, writeJsonAtomic } = require('./json-store');
 
-const RELEASES_API = 'https://api.github.com/repos/batuhangulbahar2011-cpu/vortex-site/releases/latest';
-const RELEASES_PAGE_PATH = '/batuhangulbahar2011-cpu/vortex-site/releases/';
-const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/batuhangulbahar2011-cpu/vortex-site/releases/download/';
+const RELEASES_API = 'https://api.github.com/repos/Batuhangulbahar/vortex-site/releases/latest';
+const RELEASES_PAGE_PATH = '/Batuhangulbahar/vortex-site/releases/';
+const RELEASE_DOWNLOAD_PREFIX = 'https://github.com/Batuhangulbahar/vortex-site/releases/download/';
 const FIRST_CHECK_MS = 30000;
 const INTERVAL_MS = 6 * 60 * 60 * 1000;
 const MANUAL_MIN_MS = 60000;

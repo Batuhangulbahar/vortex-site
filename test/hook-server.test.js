@@ -9,7 +9,7 @@ const { createHookServer } = require('../src/main/hook-server');
 
 const TOKEN = 'a'.repeat(48);
 
-function request(port, { method = 'POST', path = '/vortex2-hook', headers = {}, body } = {}) {
+function request(port, { method = 'POST', path = '/vortex-hook', headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {
     const data = body === undefined ? undefined : (typeof body === 'string' ? body : JSON.stringify(body));
     const req = http.request({
@@ -101,7 +101,7 @@ test('413 for chunked bodies over 1 MB without content-length', async (t) => {
   t.after(() => server.stop());
   const res = await new Promise((resolve, reject) => {
     const req = http.request({
-      host: '127.0.0.1', port, method: 'POST', path: '/vortex2-hook', agent: false,
+      host: '127.0.0.1', port, method: 'POST', path: '/vortex-hook', agent: false,
       headers: { ...auth, 'Transfer-Encoding': 'chunked' }
     }, (r) => { r.resume(); r.on('end', () => resolve(r)); });
     req.on('error', reject);
@@ -202,7 +202,7 @@ test('client disconnect drops the pending request', async (t) => {
   const { server, port, store } = await setup({ permissionWaitSeconds: 5 });
   t.after(() => server.stop());
   const req = http.request({
-    host: '127.0.0.1', port, method: 'POST', path: '/vortex2-hook', agent: false,
+    host: '127.0.0.1', port, method: 'POST', path: '/vortex-hook', agent: false,
     headers: { ...auth, 'Content-Type': 'application/json' }
   });
   req.on('error', () => {});
@@ -344,7 +344,7 @@ test('the real spotify module plugs into the callback route', async (t) => {
 
 // ---------- Codex route ----------
 
-const CODEX = '/vortex2-hook/codex';
+const CODEX = '/vortex-hook/codex';
 const codexPerm = {
   session_id: 'cx1', cwd: 'C:\\code\\beta', hook_event_name: 'PermissionRequest', turn_id: 'turn-1',
   transcript_path: 'C:\\x.jsonl', permission_mode: 'default', tool_name: 'Bash',
@@ -358,7 +358,7 @@ test('health lists the hook routes', async (t) => {
   assert.deepEqual(data.routes, ['claude', 'codex']);
 });
 
-test('/vortex2-hook/codex: 401 on a bad token, empty 200 for status events tagged codex', async (t) => {
+test('/vortex-hook/codex: 401 on a bad token, empty 200 for status events tagged codex', async (t) => {
   const { server, port, store } = await setup();
   t.after(() => server.stop());
   const body = { session_id: 'cx1', cwd: 'C:\\code\\beta', hook_event_name: 'UserPromptSubmit', prompt: 'hi', turn_id: 't' };
@@ -511,7 +511,7 @@ test('onDecision reports answers given in Vortex, never timeouts', async (t) => 
   const a = await waitFor(() => store.getState().pending[0]);
   server.decide(a.id, 'deny');
   await first;
-  const second = request(port, { path: '/vortex2-hook/codex', headers: auth, body: { ...permBody, session_id: 'c1', turn_id: 'x' } });
+  const second = request(port, { path: '/vortex-hook/codex', headers: auth, body: { ...permBody, session_id: 'c1', turn_id: 'x' } });
   const b = await waitFor(() => store.getState().pending[0]);
   server.decide(b.id, 'allow');
   await second;

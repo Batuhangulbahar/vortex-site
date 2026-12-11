@@ -10,7 +10,7 @@ const { spawn, execFileSync } = require('node:child_process');
 
 const DEFAULT_TIMEOUT_MS = 15000;
 const KILL_AFTER_MS = 3000;
-const MARKER = 'vortex2-codex-hook';
+const MARKER = 'vortex-codex-hook';
 
 function readVersion() {
   try {

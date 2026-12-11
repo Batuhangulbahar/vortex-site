@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { readSettings, serialize, writeAtomic, makeBackup, isPlainObject, MAX_BACKUPS } = require('./json-file');
 
-const HOOK_PATH = '/vortex2-hook';
+const HOOK_PATH = '/vortex-hook';
 
 // Event name -> timeout (seconds). Order here is the order entries are appended.
 const EVENTS = [
@@ -40,14 +40,14 @@ function hookUrl(port) {
   return `http://127.0.0.1:${port}${HOOK_PATH}`;
 }
 
-// reply (Vortex2): an asyncRewake Stop hook (bash + curl) that waits for a message typed in the
+// reply (Vortex): an asyncRewake Stop hook (bash + curl) that waits for a message typed in the
 // island and hands it to Claude (exit 2 + stderr wakes the model). Linux / macOS shells only.
 const REPLY_PATH = HOOK_PATH + '/reply';
 const REPLY_TIMEOUT = 600;
 const REPLY_SUPPORTED = process.platform !== 'win32';
-// VORTEX2_REPLY_HOOK=0 leaves the reply hook out (the older installer tests check the HTTP hooks alone).
+// VORTEX_REPLY_HOOK=0 leaves the reply hook out (the older installer tests check the HTTP hooks alone).
 function replyOn() {
-  return REPLY_SUPPORTED && process.env.VORTEX2_REPLY_HOOK !== '0';
+  return REPLY_SUPPORTED && process.env.VORTEX_REPLY_HOOK !== '0';
 }
 
 function replyCommand(port, token) {
@@ -66,21 +66,21 @@ function buildReplyGroup(port, token) {
       type: 'command',
       command: replyCommand(port, token),
       asyncRewake: true,
-      rewakeSummary: 'Vortex2 reply',
-      rewakeMessage: 'The user replied from the Vortex2 island:',
+      rewakeSummary: 'Vortex reply',
+      rewakeMessage: 'The user replied from the Vortex island:',
       timeout: REPLY_TIMEOUT
     }]
   };
 }
 
-// quiet hooks (Vortex2): on Linux / macOS each hook is a curl command instead of an http hook.
-// When Vortex2 is closed, Claude Code reports a failed http hook as an error on every step
+// quiet hooks (Vortex): on Linux / macOS each hook is a curl command instead of an http hook.
+// When Vortex is closed, Claude Code reports a failed http hook as an error on every step
 // ("connect ECONNREFUSED"); the command swallows that and exits 0, so a closed island is silent.
-// curl prints Vortex2's answer (e.g. a PermissionRequest decision) on stdout, which Claude Code
+// curl prints Vortex's answer (e.g. a PermissionRequest decision) on stdout, which Claude Code
 // reads exactly like an http hook's response body. Windows keeps the http hooks.
-// VORTEX2_HTTP_HOOKS=1 forces the http form (the older installer tests check that form).
+// VORTEX_HTTP_HOOKS=1 forces the http form (the older installer tests check that form).
 function commandHooksOn() {
-  return process.platform !== 'win32' && process.env.VORTEX2_HTTP_HOOKS !== '1';
+  return process.platform !== 'win32' && process.env.VORTEX_HTTP_HOOKS !== '1';
 }
 
 function hookCommand(port, token, timeout) {
@@ -232,7 +232,7 @@ function status({ settingsPath, port, token } = {}) {
   }
   const hooks = isPlainObject(cur.data.hooks) ? cur.data.hooks : {};
   const found = new Map(); // event -> list of { group, hook }
-  const replyFound = []; // reply (Vortex2)
+  const replyFound = []; // reply (Vortex)
   for (const [event, groups] of Object.entries(hooks)) {
     for (const group of groups) {
       if (!isPlainObject(group) || !Array.isArray(group.hooks)) continue;

@@ -24,7 +24,7 @@ function fixture(statusLine = BATU_STATUSLINE) {
   const data = {
     model: 'opus',
     hooks: {
-      Stop: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:47941/vortex2-hook', headers: { 'X-Vortex-Token': TOKEN }, timeout: 5 }] }],
+      Stop: [{ hooks: [{ type: 'http', url: 'http://127.0.0.1:47931/vortex-hook', headers: { 'X-Vortex-Token': TOKEN }, timeout: 5 }] }],
       PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo hi' }] }]
     }
   };
@@ -40,7 +40,7 @@ function setup(text = fixture()) {
   if (text !== null) fs.writeFileSync(settingsPath, text);
   let clock = Date.UTC(2026, 10, 4, 9, 0, 0);
   const now = () => (clock += 1000);
-  const opts = (extra = {}) => ({ settingsPath, port: 47941, token: TOKEN, nodePath: NODE, bashPath: BASH, now, ...extra });
+  const opts = (extra = {}) => ({ settingsPath, port: 47931, token: TOKEN, nodePath: NODE, bashPath: BASH, now, ...extra });
   const read = () => fs.readFileSync(settingsPath, 'utf8');
   const json = () => JSON.parse(read());
   return { dir, settingsPath, opts, read, json, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -60,7 +60,7 @@ test('install then uninstall gives byte-identical settings for Batu\'s status li
   assert.ok(S.isTapCommand(sl.command));
   const parsed = S.parseTapCommand(sl.command);
   assert.equal(parsed.original, BATU_STATUSLINE.command);
-  assert.equal(parsed.port, 47941);
+  assert.equal(parsed.port, 47931);
   assert.equal(parsed.token, TOKEN);
   assert.equal(parsed.bashPath, BASH);
   assert.ok(sl.command.startsWith(`"${NODE}" "`));
@@ -240,7 +240,7 @@ test('bad input: invalid port/token, broken JSON, missing Node path', (t) => {
 });
 
 test('electron fallback: the bash-only prefix runs Electron as Node', () => {
-  const cmd = S.buildTapCommand({ nodePath: 'C:\\Apps\\Vortex\\electron.exe', nodeIsElectron: true, tapPath: 'C:\\x\\vortex2-statusline-tap.js', port: 1, token: TOKEN, original: 'echo hi', bashPath: 'bash' });
+  const cmd = S.buildTapCommand({ nodePath: 'C:\\Apps\\Vortex\\electron.exe', nodeIsElectron: true, tapPath: 'C:\\x\\vortex-statusline-tap.js', port: 1, token: TOKEN, original: 'echo hi', bashPath: 'bash' });
   assert.ok(cmd.startsWith('ELECTRON_RUN_AS_NODE=1 "C:/Apps/Vortex/electron.exe"'));
   assert.equal(S.parseTapCommand(cmd).original, 'echo hi');
   assert.deepEqual(S.findNode({ where: () => [], execPath: 'C:\\Apps\\Vortex\\electron.exe', existsImpl: () => false, platform: 'win32' }),

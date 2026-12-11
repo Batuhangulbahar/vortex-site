@@ -12,8 +12,8 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { readSettings, serialize, writeAtomic, makeBackup, isPlainObject } = require('./json-file');
 
-const TAP_NAME = 'vortex2-statusline-tap.js';
-const SIDECAR_NAME = 'vortex2-statusline.json';
+const TAP_NAME = 'vortex-statusline-tap.js';
+const SIDECAR_NAME = 'vortex-statusline.json';
 const TAP_SOURCE = path.join(__dirname, '..', 'helpers', 'statusline-tap.js');
 const ELECTRON_PREFIX = 'ELECTRON_RUN_AS_NODE=1 ';
 const LABEL = 'Claude Code settings';
@@ -68,7 +68,7 @@ function buildTapCommand({ nodePath, nodeIsElectron = false, tapPath, port, toke
 // Reads the parts back out of a tap command: {nodePath, port, token, encoded, original, bashPath}.
 function parseTapCommand(command) {
   if (!isTapCommand(command)) return null;
-  const m = /^(?:ELECTRON_RUN_AS_NODE=1 )?"([^"]+)" "?[^"]*?vortex2-statusline-tap\.js"? (\d+) (\S+) (\S+)(?: "([^"]*)")?\s*$/.exec(command);
+  const m = /^(?:ELECTRON_RUN_AS_NODE=1 )?"([^"]+)" "?[^"]*?vortex-statusline-tap\.js"? (\d+) (\S+) (\S+)(?: "([^"]*)")?\s*$/.exec(command);
   if (!m) return null;
   let original = null;
   if (m[4] !== '-') {

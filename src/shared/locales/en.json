@@ -784,7 +784,7 @@
   "tour.next": "Next",
   "tour.done": "Let's go",
   "tour.step1Title": "Hi, I'm Lumo!",
-  "tour.step1": "This is Vortex2, a small island at the top of your screen. Double-click it or press Ctrl+Alt+V to open it; Esc closes it.",
+  "tour.step1": "This is Vortex, a small island at the top of your screen. Double-click it or press Ctrl+Alt+V to open it; Esc closes it.",
   "tour.step2Title": "Follow Claude Code",
   "tour.step2": "Connect Claude Code in Settings. You'll see what it reads, edits and runs, and you can Allow or Deny from here.",
   "tour.step3Title": "Ask about any window",

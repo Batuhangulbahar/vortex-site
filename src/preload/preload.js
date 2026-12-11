@@ -117,12 +117,12 @@ contextBridge.exposeInMainWorld('vortex', {
   clipboardClear: () => ipcRenderer.invoke('vortex:clipboard-clear'),
   clipboardThumb: (id) => ipcRenderer.invoke('vortex:clipboard-thumb', str(id)),
 
-  // ask (Vortex2): quick question to Claude Code, optionally about a window screenshot
+  // ask (Vortex): quick question to Claude Code, optionally about a window screenshot
   ask: (question, useImage) => ipcRenderer.invoke('vortex:ask', str(question), useImage === true),
   askCancel: () => ipcRenderer.invoke('vortex:ask-cancel'),
   askClear: () => ipcRenderer.invoke('vortex:ask-clear'),
   askDropImage: () => ipcRenderer.invoke('vortex:ask-drop-image'),
-  reply: (sessionId, text) => ipcRenderer.invoke('vortex:reply', str(sessionId), str(text)), // reply (Vortex2)
+  reply: (sessionId, text) => ipcRenderer.invoke('vortex:reply', str(sessionId), str(text)), // reply (Vortex)
   askWindow: (x, y) => ipcRenderer.invoke('vortex:ask-window', num(x), num(y)),
   // notes: quick notes (main checks ids, text length, the line index and the updatedAt token)
   notesAdd: (text) => ipcRenderer.invoke('vortex:notes-add', str(text)),

@@ -1,9 +1,9 @@
 'use strict';
 
-// ask (Vortex2): a quick question to Claude Code from the island, optionally about a screenshot
+// ask (Vortex): a quick question to Claude Code from the island, optionally about a screenshot
 // (Lumo dropped on a window). Runs the user's own `claude` CLI in print mode:
 //   claude -p <prompt> --output-format json --settings {"disableAllHooks":true} --allowedTools Read
-// disableAllHooks keeps this call out of Vortex/Vortex2 and other hooks (no island echo, no Beyin
+// disableAllHooks keeps this call out of Vortex and other hooks (no island echo, no Beyin
 // memory work). The working folder is a private temp folder that holds only the screenshot.
 // Electron-free: spawn and fs are injected so tests never start the real CLI.
 
@@ -112,7 +112,7 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
 
   // A private folder for one screenshot; the caller writes the PNG there.
   function makeShotDir() {
-    return fs.mkdtempSync(path.join(tmpRoot, 'vortex2-ask-'));
+    return fs.mkdtempSync(path.join(tmpRoot, 'vortex-ask-'));
   }
 
   function ask(question, { lang = 'en', image = null, point = null, model = 'default' } = {}) {
@@ -146,7 +146,7 @@ function createAsk({ spawn = nodeSpawn, fs = nodeFs, env = process.env, tmpRoot 
         resolve(result);
       };
       try {
-        child = spawn(bin, args, { cwd, env: Object.assign({}, env, { CLAUDE_CODE_ENTRYPOINT: 'vortex2-ask' }), stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(bin, args, { cwd, env: Object.assign({}, env, { CLAUDE_CODE_ENTRYPOINT: 'vortex-ask' }), stdio: ['ignore', 'pipe', 'pipe'] });
       } catch {
         end({ ok: false, error: 'spawn' });
         return;

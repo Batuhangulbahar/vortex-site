@@ -20,7 +20,7 @@ function buildMenuTemplate(view, t, actions) {
     { label: tr('tray.settings'), click: () => actions.openSettings() },
     // focus: the same switch as Settings > General and the Home header chip.
     { label: tr('tray.focus'), type: 'checkbox', checked: Boolean(view.focus), click: () => actions.toggleFocus() },
-    // Vortex2: software rendering for GPUs that draw the island wrong (restarts Vortex2).
+    // Vortex: software rendering for GPUs that draw the island wrong (restarts Vortex).
     ...(actions.toggleSafeGraphics ? [{ label: tr('tray.safeGraphics'), type: 'checkbox', checked: Boolean(view.safeGraphics), click: () => actions.toggleSafeGraphics() }] : []),
     { type: 'separator' },
     view.installed

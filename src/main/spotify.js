@@ -99,7 +99,7 @@ function createSpotify({
   safeStorage = null,
   fetchImpl = (...a) => globalThis.fetch(...a),
   openExternal = async () => {},
-  getPort = () => 47941,
+  getPort = () => 47931,
   getLanguage = () => 'en',
   onChange = () => {},
   timeoutMs = 8000,

@@ -1,4 +1,4 @@
-/* looks (Vortex2): rev-counter gauges and dials (looks.js), the Limits page gauges and the Home
+/* looks (Vortex): rev-counter gauges and dials (looks.js), the Limits page gauges and the Home
    styles. Loaded after island.css so it can lean on its tokens (--dim, --faint, --c-lim-*). */
 
 /* ---------- the gauge ---------- */
@@ -246,7 +246,7 @@
 .segmented--home button[aria-checked="true"] .seg__name { color: #fff; }
 .view--settings .segmented--home button { min-height: 56px; justify-content: flex-end; padding: 7px 4px 6px; }
 
-/* ---------- lux (Vortex2): Classic's colour-as-light ----------
+/* ---------- lux (Vortex): Classic's colour-as-light ----------
    The island stays black; the state shows only as soft pools of light inside it (island.js
    syncLux sets data-lux and data-light). Pills: one pool rising from the bottom edge, three cover
    pools drifting while music plays, a blue ripple once when the agent is done. The panel gets the

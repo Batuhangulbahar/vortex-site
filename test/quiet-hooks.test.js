@@ -1,9 +1,9 @@
 'use strict';
 
-// quiet hooks (Vortex2): on Linux / macOS the Claude Code hooks are curl commands that stay silent
-// (exit 0, no output) when Vortex2 is closed, instead of http hooks that error on every step.
+// quiet hooks (Vortex): on Linux / macOS the Claude Code hooks are curl commands that stay silent
+// (exit 0, no output) when Vortex is closed, instead of http hooks that error on every step.
 
-process.env.VORTEX2_REPLY_HOOK = '0';
+process.env.VORTEX_REPLY_HOOK = '0';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +18,7 @@ const TOKEN = 'quiet_' + 'b'.repeat(40);
 const skip = !installer.commandHooksOn();
 
 function tmpFile() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex2-quiet-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-quiet-'));
   return { dir, file: path.join(dir, 'settings.json') };
 }
 
@@ -47,19 +47,19 @@ function freePort() {
 test('install writes command hooks for every event; status sees them up to date', { skip }, () => {
   const { dir, file } = tmpFile();
   try {
-    installer.install({ settingsPath: file, port: 47941, token: TOKEN });
+    installer.install({ settingsPath: file, port: 47931, token: TOKEN });
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     for (const [event, timeout] of installer.EVENTS) {
       const hooks = data.hooks[event].flatMap((g) => g.hooks);
       assert.equal(hooks.length, 1, event);
       assert.equal(hooks[0].type, 'command');
       assert.equal(hooks[0].timeout, timeout);
-      assert.equal(hooks[0].command, installer.hookCommand(47941, TOKEN, timeout));
+      assert.equal(hooks[0].command, installer.hookCommand(47931, TOKEN, timeout));
       assert.match(hooks[0].command, /exit 0$/);
     }
-    assert.equal(installer.status({ settingsPath: file, port: 47941, token: TOKEN }).upToDate, true);
+    assert.equal(installer.status({ settingsPath: file, port: 47931, token: TOKEN }).upToDate, true);
     assert.equal(installer.status({ settingsPath: file, port: 47942, token: TOKEN }).upToDate, false);
-    assert.equal(installer.status({ settingsPath: file, port: 47941, token: 'other_token' }).upToDate, false);
+    assert.equal(installer.status({ settingsPath: file, port: 47931, token: 'other_token' }).upToDate, false);
     installer.uninstall({ settingsPath: file });
     assert.equal(fs.existsSync(file), true);
     assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).hooks, undefined);
@@ -73,32 +73,32 @@ test('old http hooks are seen as out of date and replaced, other hooks kept', { 
   try {
     const hooks = {};
     for (const [event, timeout] of installer.EVENTS) {
-      const group = { hooks: [{ type: 'http', url: 'http://127.0.0.1:47941/vortex2-hook', headers: { 'X-Vortex-Token': TOKEN }, timeout }] };
+      const group = { hooks: [{ type: 'http', url: 'http://127.0.0.1:47931/vortex-hook', headers: { 'X-Vortex-Token': TOKEN }, timeout }] };
       if (event !== 'UserPromptSubmit' && event !== 'Stop') group.matcher = '';
       hooks[event] = [group];
     }
     hooks.PreToolUse.push({ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] });
     fs.writeFileSync(file, JSON.stringify({ model: 'opus', hooks }, null, 2));
-    const before = installer.status({ settingsPath: file, port: 47941, token: TOKEN });
+    const before = installer.status({ settingsPath: file, port: 47931, token: TOKEN });
     assert.equal(before.installed, true);
     assert.equal(before.upToDate, false);
-    installer.install({ settingsPath: file, port: 47941, token: TOKEN });
+    installer.install({ settingsPath: file, port: 47931, token: TOKEN });
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(data.model, 'opus');
     const all = Object.values(data.hooks).flat().flatMap((g) => g.hooks);
     assert.equal(all.filter((h) => h.type === 'http').length, 0);
     assert.equal(all.filter((h) => h.command === 'echo mine').length, 1);
-    assert.equal(installer.status({ settingsPath: file, port: 47941, token: TOKEN }).upToDate, true);
+    assert.equal(installer.status({ settingsPath: file, port: 47931, token: TOKEN }).upToDate, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 test('a token that is not shell-safe is refused', { skip }, () => {
-  assert.throws(() => installer.hookCommand(47941, "x'; rm -rf ~", 5), /token/);
+  assert.throws(() => installer.hookCommand(47931, "x'; rm -rf ~", 5), /token/);
 });
 
-test('with Vortex2 closed the hook exits 0 and prints nothing', { skip }, async () => {
+test('with Vortex closed the hook exits 0 and prints nothing', { skip }, async () => {
   const port = await freePort();
   const res = await runHook(installer.hookCommand(port, TOKEN, 5), '{"hook_event_name":"PreToolUse"}');
   assert.equal(res.code, 0);
@@ -106,7 +106,7 @@ test('with Vortex2 closed the hook exits 0 and prints nothing', { skip }, async 
   assert.equal(res.err, '');
 });
 
-test('with Vortex2 open the hook posts the event and prints the answer for Claude Code', { skip }, async () => {
+test('with Vortex open the hook posts the event and prints the answer for Claude Code', { skip }, async () => {
   let seen = null;
   const srv = http.createServer((req, res) => {
     let body = '';
@@ -124,7 +124,7 @@ test('with Vortex2 open the hook posts the event and prints the answer for Claud
     const res = await runHook(installer.hookCommand(port, TOKEN, 130), input);
     assert.equal(res.code, 0);
     assert.match(res.out, /"behavior":"allow"/);
-    assert.deepEqual(seen, { url: '/vortex2-hook', token: TOKEN, type: 'application/json', body: input });
+    assert.deepEqual(seen, { url: '/vortex-hook', token: TOKEN, type: 'application/json', body: input });
   } finally {
     await new Promise((r) => srv.close(r));
   }

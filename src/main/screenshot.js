@@ -8,7 +8,7 @@
 const nodeFs = require('node:fs');
 const path = require('node:path');
 
-const DIR_NAME = 'Vortex2'; // folder under the Pictures directory
+const DIR_NAME = 'Vortex'; // folder under the Pictures directory
 const PREFIX = 'Ekran-';
 const EXT = '.png';
 const MAX_UNIQUE = 1000; // ' (2)' … ' (1000)': beyond that the clock has moved on anyway

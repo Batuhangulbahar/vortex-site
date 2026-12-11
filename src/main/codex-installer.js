@@ -13,9 +13,9 @@ const path = require('path');
 const { readSettings, serialize, writeAtomic, makeBackup, isPlainObject, MAX_BACKUPS } = require('./json-file');
 
 const LABEL = 'Codex hooks';
-const ROUTE = '/vortex2-hook/codex';
+const ROUTE = '/vortex-hook/codex';
 // The user agent doubles as the marker that tells Vortex's hooks apart from everyone else's.
-const MARKER = 'vortex2-codex-hook';
+const MARKER = 'vortex-codex-hook';
 const CURL = '%SystemRoot%\\System32\\curl.exe';
 
 // What each kind of hook does with curl's output and how long it may take.

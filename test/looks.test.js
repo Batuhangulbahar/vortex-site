@@ -1,6 +1,6 @@
 'use strict';
 
-// looks (Vortex2): the stored choices for the TwoCode-style gauges and Home styles, and static
+// looks (Vortex): the stored choices for the TwoCode-style gauges and Home styles, and static
 // checks that the pieces are wired into the page.
 
 const test = require('node:test');

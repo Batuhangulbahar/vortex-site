@@ -77,9 +77,9 @@ test('ask with a screenshot runs in the screenshot folder; no CLI is a clear err
     env: { PATH: '/bin' },
     spawn: (bin, args, opts) => { cwd = opts.cwd; return fakeChild(JSON.stringify({ result: 'A terminal.' })); }
   });
-  const res = await ask.ask('', { image: '/tmp/vortex2-ask-1/pencere.png' });
+  const res = await ask.ask('', { image: '/tmp/vortex-ask-1/pencere.png' });
   assert.equal(res.ok, true);
-  assert.equal(cwd, '/tmp/vortex2-ask-1');
+  assert.equal(cwd, '/tmp/vortex-ask-1');
   assert.equal(ask.state().history[0].hasImage, true);
 
   const none = createAsk({ fs: { ...fakeFs, accessSync: () => { throw new Error('no'); } }, env: { PATH: '/nope', HOME: '/h' } });

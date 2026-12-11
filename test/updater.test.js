@@ -21,7 +21,7 @@ function release(over = {}, assetOver = {}) {
     tag_name: 'v0.6.1',
     draft: false,
     prerelease: false,
-    html_url: 'https://github.com/batuhangulbahar2011-cpu/vortex-site/releases/tag/v0.6.1',
+    html_url: 'https://github.com/Batuhangulbahar/vortex-site/releases/tag/v0.6.1',
     published_at: '2026-11-13T10:00:00Z',
     assets: [
       { name: 'Vortex-Setup-0.6.1.exe.blockmap', size: 5000, browser_download_url: RELEASE_DOWNLOAD_PREFIX + 'v0.6.1/Vortex-Setup-0.6.1.exe.blockmap' },
@@ -116,9 +116,9 @@ test('isAllowedDownloadUrl / isReleasePageUrl', () => {
     'https://user:pw@github.com/x', 'https://github.com:8443/x', 'file:///C:/x', 'nope', null]) {
     assert.equal(isAllowedDownloadUrl(bad), false, String(bad));
   }
-  assert.equal(isReleasePageUrl('https://github.com/batuhangulbahar2011-cpu/vortex-site/releases/tag/v0.6.1'), true);
+  assert.equal(isReleasePageUrl('https://github.com/Batuhangulbahar/vortex-site/releases/tag/v0.6.1'), true);
   assert.equal(isReleasePageUrl('https://github.com/someone/else/releases/tag/v0.6.1'), false);
-  assert.equal(isReleasePageUrl('http://github.com/batuhangulbahar2011-cpu/vortex-site/releases/'), false);
+  assert.equal(isReleasePageUrl('http://github.com/Batuhangulbahar/vortex-site/releases/'), false);
 });
 
 test('parseRelease', () => {

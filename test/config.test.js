@@ -23,12 +23,12 @@ test('creates defaults with a generated token and writes the file', () => {
   assert.equal(value.notifications, true);
   assert.equal(value.answerPermissions, true);
   assert.equal(value.permissionWaitSeconds, 120);
-  assert.equal(value.port, 47941);
+  assert.equal(value.port, 47931);
   assert.equal(value.hooksInstalled, false);
   assert.equal(value.codexHooksInstalled, false);
   assert.equal(value.launchAtLogin, false);
   assert.equal(value.batteryIndicator, true); // battery:
-  assert.equal(value.autoUpdateCheck, false); // update:
+  assert.equal(value.autoUpdateCheck, true); // update:
   assert.equal(value.shortcut, 'Control+Alt+V');
   assert.equal(value.screenshotShortcut, 'Control+Alt+S'); // shot:
   assert.match(value.token, /^[0-9a-f]{48}$/);

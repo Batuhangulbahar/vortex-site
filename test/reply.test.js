@@ -12,19 +12,19 @@ const { createHookServer, REPLY_PATH } = require('../src/main/hook-server');
 const TOKEN = 'tok_reply_1234567890';
 
 test('install adds one asyncRewake reply hook under Stop; status and uninstall see it', { skip: !installer.REPLY_SUPPORTED }, () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex2-reply-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vortex-reply-'));
   const file = path.join(dir, 'settings.json');
   try {
-    installer.install({ settingsPath: file, port: 47941, token: TOKEN });
+    installer.install({ settingsPath: file, port: 47931, token: TOKEN });
     const data = JSON.parse(fs.readFileSync(file, 'utf8'));
     const replies = data.hooks.Stop.flatMap((g) => g.hooks).filter(installer.isReplyHook);
     assert.equal(replies.length, 1);
     assert.equal(replies[0].asyncRewake, true);
-    assert.equal(replies[0].command, installer.replyCommand(47941, TOKEN));
-    assert.match(replies[0].command, /vortex2-hook\/reply/);
-    assert.equal(installer.status({ settingsPath: file, port: 47941, token: TOKEN }).upToDate, true);
+    assert.equal(replies[0].command, installer.replyCommand(47931, TOKEN));
+    assert.match(replies[0].command, /vortex-hook\/reply/);
+    assert.equal(installer.status({ settingsPath: file, port: 47931, token: TOKEN }).upToDate, true);
     assert.equal(installer.status({ settingsPath: file, port: 47942, token: TOKEN }).upToDate, false);
-    installer.install({ settingsPath: file, port: 47941, token: TOKEN });
+    installer.install({ settingsPath: file, port: 47931, token: TOKEN });
     const again = JSON.parse(fs.readFileSync(file, 'utf8'));
     assert.equal(again.hooks.Stop.flatMap((g) => g.hooks).filter(installer.isReplyHook).length, 1);
     installer.uninstall({ settingsPath: file });
@@ -65,7 +65,7 @@ test('reply: the waiting hook gets the island text; a terminal prompt releases i
 
     const second = post(port, REPLY_PATH, { session_id: 's2' });
     await new Promise((r) => setTimeout(r, 50));
-    await post(port, '/vortex2-hook', { session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
+    await post(port, '/vortex-hook', { session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'hi' });
     assert.deepEqual(await second, { status: 200, body: '' });
     assert.ok(changes >= 4);
   } finally {

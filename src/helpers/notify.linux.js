@@ -27,7 +27,7 @@ const BODY_MAX = 600;
 const APP_MAX = 80;
 const ID_MAX = 300;
 const ICON_BYTES_MAX = 200 * 1024;
-const OWN_NAMES = new Set(['vortex', 'com.batu.vortex2']);
+const OWN_NAMES = new Set(['vortex', 'com.batu.vortex']);
 
 let paused = false;
 const pending = new Map(); // `${sender}|${cookie}` -> notification fields waiting for the server's id

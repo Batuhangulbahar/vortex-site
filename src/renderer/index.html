@@ -14,7 +14,7 @@
     <!-- Compact pill -->
     <div id="pill" class="pill" role="button" tabindex="0" aria-expanded="false" data-i18n-title="pill.hint">
       <span class="pill__ring" aria-hidden="true"></span>
-      <span class="pill__face" aria-hidden="true"><canvas id="fxPill" class="fx fx--pill"></canvas><!-- lux (Vortex2): colour as light inside the black --><span class="lux lux--pill"><i></i><i></i><i></i><b></b></span></span>
+      <span class="pill__face" aria-hidden="true"><canvas id="fxPill" class="fx fx--pill"></canvas><!-- lux (Vortex): colour as light inside the black --><span class="lux lux--pill"><i></i><i></i><i></i><b></b></span></span>
       <!-- strip: the thin status line along the bottom edge of the closed pill -->
       <span id="pillStrip" class="pill__strip" aria-hidden="true"></span>
       <span id="pillBody" class="pill__body">
@@ -86,7 +86,7 @@
       </span>
     </div>
 
-    <!-- bubble (Vortex2): a small island next to the closed pill while the focus timer runs; a click opens the timer -->
+    <!-- bubble (Vortex): a small island next to the closed pill while the focus timer runs; a click opens the timer -->
     <button id="timerBubble" class="timer-bubble" type="button" tabindex="-1" aria-hidden="true" data-i18n-title="bubble.open">
       <span class="timer-bubble__ring" aria-hidden="true"></span>
       <span id="timerBubbleTime" class="timer-bubble__time">00:00</span>
@@ -97,10 +97,10 @@
       <section id="panel" class="panel" aria-hidden="true" tabindex="-1">
         <!-- Effects: WebGL light behind everything in the panel (shader.js). -->
         <canvas id="fxPanel" class="fx fx--panel" aria-hidden="true"></canvas>
-        <!-- lux (Vortex2): in Classic, soft pools of the state's colour (or the cover's) behind the page -->
+        <!-- lux (Vortex): in Classic, soft pools of the state's colour (or the cover's) behind the page -->
         <div class="lux lux--panel" aria-hidden="true"><i></i><i></i><i></i></div>
         <!-- Top strip: tab name (second word in the tab colour) | date + time | context chip + ··· -->
-        <!-- tour (Vortex2): first-run welcome, four short steps over the panel -->
+        <!-- tour (Vortex): first-run welcome, four short steps over the panel -->
         <div id="tour" class="tour" role="dialog" aria-modal="false" aria-labelledby="tourTitle" hidden>
           <span id="tourLumo" class="tour__lumo"></span>
           <div class="tour__body">
@@ -194,7 +194,7 @@
 
         <!-- Home -->
         <div id="viewHome" class="view view--home" role="tabpanel" aria-labelledby="tabHome" hidden>
-          <!-- looks (Vortex2): the Dials / Colours Home styles (island.js renderHomeLooks); Classic hides it -->
+          <!-- looks (Vortex): the Dials / Colours Home styles (island.js renderHomeLooks); Classic hides it -->
           <div id="homeLooks" class="home-looks" hidden></div>
           <!-- Left: weather tile. Right: now playing + latest notifications. (Clock/date live in the top strip.) -->
           <div class="hero card">
@@ -509,7 +509,7 @@
           </p>
         </div>
 
-        <!-- ask (Vortex2): a quick question to Claude Code; drag Lumo onto a window to attach it. -->
+        <!-- ask (Vortex): a quick question to Claude Code; drag Lumo onto a window to attach it. -->
         <div id="viewAsk" class="view view--ask" role="tabpanel" aria-labelledby="tabAsk" hidden>
           <ul id="askLog" class="ask__log" aria-live="polite"></ul>
           <p id="askImage" class="ask__image" hidden>
@@ -525,7 +525,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.6 4.6h8.8M6.4 4.6V3.2h3.2v1.4M4.8 4.6l.6 8.2h5.2l.6-8.2"/></svg>
             </button>
           </form>
-          <!-- ask (Vortex2): which model answers the next question (claude -p --model) -->
+          <!-- ask (Vortex): which model answers the next question (claude -p --model) -->
           <div id="askModels" class="ask__models" role="radiogroup" data-i18n-label="ask.model">
             <span class="ask__models-label" data-i18n="ask.model">Model</span>
             <button type="button" class="ask__model" role="radio" data-ask-model="default" data-i18n="ask.modelDefault">Default</button>
@@ -606,7 +606,7 @@
                   </div>
                 </div>
 
-                <!-- looks (Vortex2): the Home page style, each choice with a small drawing of its page -->
+                <!-- looks (Vortex): the Home page style, each choice with a small drawing of its page -->
                 <div class="setting setting--column">
                   <div class="setting__text">
                     <span id="homeStyleLabel" class="setting__label" data-i18n="settings.homeStyle">Home style</span>
@@ -618,7 +618,7 @@
                   </div>
                 </div>
 
-                <!-- lux (Vortex2): Classic's light; only the Classic theme uses it -->
+                <!-- lux (Vortex): Classic's light; only the Classic theme uses it -->
                 <div id="luxRow" class="setting">
                   <div class="setting__text">
                     <span class="setting__label" data-i18n="settings.lux">Lux light</span>
@@ -828,7 +828,7 @@
             <section class="sgroup" data-group="limits">
               <h2 id="setLimits" class="settings__group" data-i18n="settings.limits">Limits</h2>
               <div class="sgroup__card">
-                <!-- looks (Vortex2): gauges (the default) or the older thin bars on the Limits page -->
+                <!-- looks (Vortex): gauges (the default) or the older thin bars on the Limits page -->
                 <div class="setting setting--column">
                   <div class="setting__text">
                     <span id="limitStyleLabel" class="setting__label" data-i18n="settings.limitStyle">Limits look</span>
@@ -1158,7 +1158,7 @@
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.6h5.4l2.2 2.2v8.6H4.2zM6.2 7.4h3.6M6.2 10h3.6"/></svg>
               <span data-i18n="tab.notes">Notes</span>
             </button>
-            <!-- ask (Vortex2): a speech bubble with a small spark -->
+            <!-- ask (Vortex): a speech bubble with a small spark -->
             <button id="tabAsk" class="tabs__tab" type="button" role="tab" data-tab="ask" aria-controls="viewAsk">
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3.4h10c.6 0 1 .4 1 1v5.6c0 .6-.4 1-1 1H7.2L4.4 13.2v-2.2H3c-.6 0-1-.4-1-1V4.4c0-.6.4-1 1-1z"/><path d="M8 5.2v3M6.5 6.7h3"/></svg>
               <span data-i18n="tab.ask">Ask</span>
@@ -1184,7 +1184,7 @@
     </div>
   </div>
 
-  <!-- tuck (Vortex2): right-click hides the island; only this thin line stays at the top of the screen.
+  <!-- tuck (Vortex): right-click hides the island; only this thin line stays at the top of the screen.
        Its colour tells what happens (working, done, a message, a question, the timer). Point at it to bring the island back. -->
   <div id="tuck" class="tuck" aria-hidden="true" data-color="idle" data-i18n-title="tuck.hint">
     <span class="tuck__line"><span class="tuck__fill"></span></span>

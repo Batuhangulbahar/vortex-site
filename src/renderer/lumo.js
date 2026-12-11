@@ -112,7 +112,7 @@
       }, g);
     }
 
-    // Vortex2 expressions (poke): a wink (right eye closed) and heart eyes.
+    // Vortex expressions (poke): a wink (right eye closed) and heart eyes.
     const wink = el('g', { class: 'lumo__wink' }, face);
     el('ellipse', { class: 'lumo__eye', cx: '19.6', cy: '27.6', rx: '2.05', ry: '2.85' }, wink);
     el('path', { d: 'M26.2 28.2Q28.4 26.4 30.6 28.2', class: 'lumo__line' }, wink);
@@ -152,7 +152,7 @@
     return svg;
   }
 
-  // Poke rhythm (Vortex2): one poke winks, a few quick pokes show hearts, too many make Lumo dizzy.
+  // Poke rhythm (Vortex): one poke winks, a few quick pokes show hearts, too many make Lumo dizzy.
   // times: poke timestamps (ms), newest last. Pure, so tests can call it.
   function pokeReaction(times, now) {
     const recent = times.filter((t) => now - t <= 4000);
@@ -179,7 +179,7 @@
         mood = m;
       }
     };
-    // Vortex2: a short expression on top of the mood (wink | love | dizzy), then back to the mood.
+    // Vortex: a short expression on top of the mood (wink | love | dizzy), then back to the mood.
     let exprTimer = null;
     let expr = null;
     api.express = function (name, ms) {

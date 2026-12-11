@@ -10,7 +10,7 @@
   const Weather = window.VortexWeather;
   const PillDate = window.VortexPillDate;
   const Limits = window.VortexLimitsFormat;
-  const Looks = window.VortexLooks; // looks (Vortex2): gauges and dials (looks.js)
+  const Looks = window.VortexLooks; // looks (Vortex): gauges and dials (looks.js)
   const Pace = window.VortexPace; // pace: verdict whitelist and local day keys for the chart
   const PermKeys = window.VortexPermKeys;
   const StripEvents = window.VortexStripEvents; // strip: which signal colours the closed pill's status line
@@ -102,7 +102,7 @@
     focus: ['head.focusA', 'head.focusB'], // timer:
     clipboard: ['head.clipboardA', 'head.clipboardB'], // clipboard:
     notes: ['head.notesA', 'head.notesB'], // notes:
-    ask: ['head.askA', 'head.askB'], // ask (Vortex2)
+    ask: ['head.askA', 'head.askB'], // ask (Vortex)
     launcher: ['head.launcherA', 'head.launcherB'], // launcher:
     drawer: ['head.drawerA', 'head.drawerB'],
     settings: ['head.settingsA', 'head.settingsB']
@@ -233,7 +233,7 @@
     noteStatus: $('noteStatus'),
     noteUndo: $('noteUndo'),
     tabNotes: $('tabNotes'),
-    // ask (Vortex2)
+    // ask (Vortex)
     viewAsk: $('viewAsk'),
     tabAsk: $('tabAsk'),
     askLog: $('askLog'),
@@ -244,9 +244,9 @@
     askSend: $('askSend'),
     askClear: $('askClear'),
     askModels: $('askModels'),
-    timerBubble: $('timerBubble'), // bubble (Vortex2)
+    timerBubble: $('timerBubble'), // bubble (Vortex)
     timerBubbleTime: $('timerBubbleTime'),
-    tuck: $('tuck'), // tuck (Vortex2)
+    tuck: $('tuck'), // tuck (Vortex)
     askLumo: $('askLumo'),
     // tabs
     dockSettings: $('dockSettings'),
@@ -305,7 +305,7 @@
     homeNotifList: $('homeNotifList'),
     homeNotifEmpty: $('homeNotifEmpty'),
     homeClaude: $('homeClaude'),
-    homeLooks: $('homeLooks'), // looks (Vortex2)
+    homeLooks: $('homeLooks'), // looks (Vortex)
     homeClaudeDot: $('homeClaudeDot'),
     homeClaudeText: $('homeClaudeText'),
     chipFocus: $('chipFocus'),
@@ -404,11 +404,11 @@
     header: Lumo.create($('headerLumo'), { size: 22 }),
     empty: Lumo.create($('emptyLumo'), { size: 52 }),
     usage: Lumo.create($('usageSleepLumo'), { size: 22, mood: 'sleeping' }),
-    ask: Lumo.create($('askLumo'), { size: 30 }), // ask (Vortex2): drag me onto a window
-    tour: Lumo.create($('tourLumo'), { size: 44, mood: 'happy' }) // tour (Vortex2)
+    ask: Lumo.create($('askLumo'), { size: 30 }), // ask (Vortex): drag me onto a window
+    tour: Lumo.create($('tourLumo'), { size: 44, mood: 'happy' }) // tour (Vortex)
   };
 
-  // tour (Vortex2): four steps over the open panel on the first start; Skip or the last step ends it.
+  // tour (Vortex): four steps over the open panel on the first start; Skip or the last step ends it.
   const TOUR_KEYS = [
     ['tour.step1Title', 'tour.step1'],
     ['tour.step2Title', 'tour.step2'],
@@ -446,7 +446,7 @@
   });
   $('tourSkip').addEventListener('click', endTour);
 
-  // Vortex2: poke Lumo in the open panel (header or empty state). One poke winks, quick pokes show
+  // Vortex: poke Lumo in the open panel (header or empty state). One poke winks, quick pokes show
   // hearts, too many make Lumo dizzy for a moment.
   const pokeTimes = [];
   function pokeLumo(ev) {
@@ -472,7 +472,7 @@
     focus: dom.viewFocus, // timer:
     clipboard: dom.viewClipboard, // clipboard:
     notes: dom.viewNotes, // notes:
-    ask: dom.viewAsk, // ask (Vortex2)
+    ask: dom.viewAsk, // ask (Vortex)
     launcher: dom.viewLauncher, // launcher:
     drawer: dom.viewDrawer,
     settings: dom.viewSettings
@@ -517,7 +517,7 @@
   const permCards = new Map(); // pending id -> card refs
   const sessionCards = new Map(); // session id -> card refs
   const hover = { pill: false, panel: false, bubble: false, tuck: false };
-  // tuck (Vortex2): a right-click hides the island; a thin line stays at the top of the screen.
+  // tuck (Vortex): a right-click hides the island; a thin line stays at the top of the screen.
   const TUCK_BACK_MS = 450; // pointing at the line this long brings the island back
   let tucked = false;
   let tuckArmed = false; // the pointer has left the line once since tucking (it is often still there)
@@ -745,8 +745,8 @@
       timer: normTimer(src.timer), // timer:
       clipboard: normClipboard(src.clipboard), // clipboard:
       notes: normNotes(src.notes), // notes:
-      ask: normAsk(src.ask), // ask (Vortex2)
-      replyWaiting: (Array.isArray(src.replyWaiting) ? src.replyWaiting : []).filter((x) => typeof x === 'string').slice(0, 50), // reply (Vortex2)
+      ask: normAsk(src.ask), // ask (Vortex)
+      replyWaiting: (Array.isArray(src.replyWaiting) ? src.replyWaiting : []).filter((x) => typeof x === 'string').slice(0, 50), // reply (Vortex)
       phone: normPhone(src.phone), // phone:
       launcher: normLauncher(src.launcher), // launcher:
       update: normUpdate(src.update), // update:
@@ -1289,7 +1289,7 @@
   }
 
   function hookPort() {
-    const p = state.connection.port || state.settings.port || 47941;
+    const p = state.connection.port || state.settings.port || 47931;
     return String(p);
   }
 
@@ -1469,7 +1469,7 @@
     dom.clipSearchInput.placeholder = t('clip.search'); // clipboard:
     // notes: the new-note box says how it works (Enter saves, Shift+Enter adds a line)
     dom.noteNew.placeholder = t('notes.placeholder');
-    dom.askInput.placeholder = t('ask.placeholder'); // ask (Vortex2)
+    dom.askInput.placeholder = t('ask.placeholder'); // ask (Vortex)
     dom.askInput.setAttribute('aria-label', t('ask.placeholder'));
     dom.noteNew.setAttribute('aria-label', t('notes.placeholder'));
     dom.noteSearchInput.placeholder = t('notes.search');
@@ -1923,7 +1923,7 @@
     }
     const top = primary();
     const tone = top ? top.tone : 'idle';
-    // tuck (Vortex2): a permission or a waiting agent needs the user: the island comes back by itself.
+    // tuck (Vortex): a permission or a waiting agent needs the user: the island comes back by itself.
     if (tucked && (state.pending.length || tone === 'waiting')) {
       setTucked(false);
       return;
@@ -1942,7 +1942,7 @@
     else delete dom.island.dataset.alert;
     dom.island.classList.toggle('is-celebrating', celebrating);
     dom.island.dataset.fx = state.settings.effects === false ? 'off' : 'on'; // read by shader.js
-    syncLux(tone, mode); // lux (Vortex2)
+    syncLux(tone, mode); // lux (Vortex)
     // theme: on #island (scoped rules, read by shader.js) and on <html> (page-level tokens).
     const theme = themeName();
     dom.island.dataset.theme = theme;
@@ -1966,7 +1966,7 @@
     if (expanded) renderPanel();
     syncKeysLive();
     scheduleDoneExpiry();
-    renderTimerBubble(); // bubble (Vortex2)
+    renderTimerBubble(); // bubble (Vortex)
     syncPillTick(); // timer: the countdown on the closed pill moves every second
   }
 
@@ -2039,7 +2039,7 @@
     renderTuck(tone);
   }
 
-  // ---------- tuck (Vortex2): the thin line left at the top of the screen ----------
+  // ---------- tuck (Vortex): the thin line left at the top of the screen ----------
 
   // tuck: what the line shows. A question / permission (amber) first, then the strip's stored event
   // (green done, red error, blue message, accent time's up), then a working agent (orange), then the
@@ -2120,7 +2120,7 @@
     dom.tuck.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
-  // ---------- bubble (Vortex2): the small timer island next to the closed pill ----------
+  // ---------- bubble (Vortex): the small timer island next to the closed pill ----------
 
   function bubbleShown() {
     return timerActive() && !expanded && !tucked;
@@ -2907,7 +2907,7 @@
     area.style.height = Math.min(max, area.scrollHeight) + 'px';
   }
 
-  // ---------- ask (Vortex2): quick question, window question ----------
+  // ---------- ask (Vortex): quick question, window question ----------
 
   function normAsk(src) {
     const o = isObj(src) ? src : {};
@@ -2937,7 +2937,7 @@
     dom.askImage.hidden = !a.image;
     dom.askSend.disabled = Boolean(a.busy);
     dom.askClear.hidden = a.history.length === 0 || Boolean(a.busy);
-    // ask (Vortex2): the model chips; the choice is stored in config and used for the next question
+    // ask (Vortex): the model chips; the choice is stored in config and used for the next question
     const chosen = askModel();
     for (const b of dom.askModels.querySelectorAll('[data-ask-model]')) {
       const on = b.dataset.askModel === chosen;
@@ -2975,7 +2975,7 @@
     dom.askLog.scrollTop = dom.askLog.scrollHeight;
   }
 
-  // ask (Vortex2): the stored model choice ('default' when unset or unknown).
+  // ask (Vortex): the stored model choice ('default' when unset or unknown).
   const ASK_MODEL_NAMES = { fable: 'Fable', opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
   function askModel() {
     const v = state.settings && state.settings.askModel;
@@ -3001,7 +3001,7 @@
     api.ask(q, withImage).then(() => {}, () => {});
   }
 
-  // Drag Lumo (in the Ask tab) out of the island and release it over a window: Vortex2 takes a
+  // Drag Lumo (in the Ask tab) out of the island and release it over a window: Vortex takes a
   // screenshot of the window under the pointer and attaches it to the next question.
   function bindAskEvents() {
     dom.askForm.addEventListener('submit', (e) => { e.preventDefault(); sendAsk(); });
@@ -4194,7 +4194,7 @@
       sub = pillProject(s);
     }
     setText(dom.pillTitle, title);
-    // bubble (Vortex2): the countdown lives in its own small island next to the pill, not on this line.
+    // bubble (Vortex): the countdown lives in its own small island next to the pill, not on this line.
     setPillSub(sub, '');
 
     const others = Math.max(0, state.sessions.length - 1);
@@ -4231,7 +4231,7 @@
   function renderIdlePill() {
     // phone: the small phone glyph (and its spoken text) while the share runs.
     const phoneLabel = renderPillPhone();
-    // bubble (Vortex2): the clock stays while the timer runs; the countdown is in the small island beside it.
+    // bubble (Vortex): the clock stays while the timer runs; the countdown is in the small island beside it.
     const now = clockNow();
     const time = hhmm(now);
     setText(dom.pillClock, time);
@@ -4421,7 +4421,7 @@
     // Under a permission card the session cards shrink to one line (name + status).
     dom.viewMain.classList.toggle('has-perm', state.pending.length > 0);
     renderVolumeCards();
-    renderTour(); // tour (Vortex2)
+    renderTour(); // tour (Vortex)
     if (settings) {
       renderSettings();
       if (!navPinned) syncSettingsNav();
@@ -4430,7 +4430,7 @@
     const view = VIEWS[panelView];
     if (view.firstElementChild !== dom.secPermissions) view.insertBefore(dom.secPermissions, view.firstChild);
     renderPermissions();
-    // looks (Vortex2): the gauges fill and the numbers count up once each time a page opens.
+    // looks (Vortex): the gauges fill and the numbers count up once each time a page opens.
     const looksKey = panelView + '|' + (panelView === 'home' ? homeStyle() : '');
     const looksPlay = looksKey !== looksShown;
     looksShown = looksKey;
@@ -4442,7 +4442,7 @@
     else if (panelView === 'focus') renderTimerTab(); // timer:
     else if (panelView === 'clipboard') renderClipboard(); // clipboard:
     else if (panelView === 'notes') renderNotes(); // notes:
-    else if (panelView === 'ask') renderAsk(); // ask (Vortex2)
+    else if (panelView === 'ask') renderAsk(); // ask (Vortex)
     else if (panelView === 'launcher') renderLauncher(); // launcher:
     else if (panelView === 'drawer') renderDrawer();
     if (looksPlay) Looks.play(view);
@@ -4713,7 +4713,7 @@
     // limits: context fullness, session time and cost (Claude, from the status line); time only for Codex.
     const meta = make('div', 'session__meta');
     const footer = make('div', 'session__footer');
-    // reply (Vortex2): shown while the session's Stop hook waits for a message from the island.
+    // reply (Vortex): shown while the session's Stop hook waits for a message from the island.
     const reply = make('form', 'session__reply');
     reply.hidden = true;
     reply.autocomplete = 'off';
@@ -4742,7 +4742,7 @@
 
   function updateSessionCard(refs, s) {
     const status = ['idle', 'working', 'waiting', 'done', 'error'].includes(s.status) ? s.status : 'idle';
-    // reply (Vortex2)
+    // reply (Vortex)
     refs.sessionId = s.id;
     const canReply = state.replyWaiting.includes(s.id) && status !== 'working' && status !== 'waiting';
     if (refs.reply.hidden === canReply) {
@@ -4891,7 +4891,7 @@
 
   function renderHome() {
     const now = clockNow();
-    // looks (Vortex2): Dials and Colours take the whole page; Classic is the page as it was.
+    // looks (Vortex): Dials and Colours take the whole page; Classic is the page as it was.
     const style = homeStyle();
     dom.viewHome.dataset.homeStyle = style;
     dom.homeLooks.hidden = style === 'classic';
@@ -4905,7 +4905,7 @@
     renderHomeNotifications();
   }
 
-  // ---------- looks (Vortex2): the Dials and Colours Home styles ----------
+  // ---------- looks (Vortex): the Dials and Colours Home styles ----------
 
   // What the three Home pieces say: the song, Claude (its 5-hour limit and what it is doing) and
   // the focus timer. The same facts feed both styles.
@@ -5456,7 +5456,7 @@
         level: past ? 0 : limitLevel(pct),
         // renew: "Renews Mon 09:00 · in 2 d 4 h" (absolute and relative)
         reset: Limits.renewText(t, w.resetsAt, now, lang),
-        // looks (Vortex2): the short countdown under a gauge ("2 h 18 min" / "3 d 5 h")
+        // looks (Vortex): the short countdown under a gauge ("2 h 18 min" / "3 d 5 h")
         resetShort: past || !(Number(w.resetsAt) > now) ? '' : Limits.compactDuration(t, w.resetsAt - now),
         pulse: key === pulse
       };
@@ -5480,7 +5480,7 @@
       settingsLink: (agent === 'claude' && u.status === 'off') || (agent === 'codex' && u.status === 'off'),
       stale: Boolean(stale) && showRows ? t('limits.stale', { agent: limitAgentName(agent) }) : '',
       busy: agent === 'codex' && usageRefreshBusy,
-      // looks (Vortex2): gauges or bars, and the gauge size (it follows the island size)
+      // looks (Vortex): gauges or bars, and the gauge size (it follows the island size)
       style: limitStyle(),
       size: islandSize()
     };
@@ -5518,7 +5518,7 @@
     }
     host.append(head);
 
-    // looks (Vortex2): one rev-counter dial per window, side by side, the countdown under each.
+    // looks (Vortex): one rev-counter dial per window, side by side, the countdown under each.
     if (view.style === 'gauge' && rows.length) {
       const strip = make('div', 'ugauges');
       strip.dataset.count = String(rows.length);
@@ -6861,9 +6861,9 @@
     return ['calm', 'vivid'].includes(theme) ? theme : 'formal';
   }
 
-  let looksShown = ''; // looks (Vortex2): the page (and Home style) the fill last played on
+  let looksShown = ''; // looks (Vortex): the page (and Home style) the fill last played on
 
-  // ---------- lux (Vortex2): Classic's colour-as-light ----------
+  // ---------- lux (Vortex): Classic's colour-as-light ----------
   // The island stays black; what is going on shows only as soft light inside it: a warm apricot
   // while the agent works, amber (breathing) while it waits for you, a blue ripple once when it is
   // done, violet for a running focus timer, and the song's cover colours drifting while music
@@ -6969,21 +6969,21 @@
     return [a, bb, cc].map((v) => Math.round((v + m) * 255));
   }
 
-  // looks (Vortex2): the Home page style: 'dials' (the default), 'colours' or 'classic' (weather,
+  // looks (Vortex): the Home page style: 'dials' (the default), 'colours' or 'classic' (weather,
   // the mini player and the latest notifications, as before).
   function homeStyle() {
     const v = state.settings && state.settings.homeStyle;
     return v === 'classic' || v === 'colours' ? v : 'dials';
   }
 
-  // looks (Vortex2): the current value of a looks setting, as its segmented control shows it.
+  // looks (Vortex): the current value of a looks setting, as its segmented control shows it.
   function looksValue(key) {
     if (key === 'limitStyle') return limitStyle();
     if (key === 'homeStyle') return homeStyle();
     return '';
   }
 
-  // looks (Vortex2): the Limits page style, 'gauge' unless 'bars' was chosen.
+  // looks (Vortex): the Limits page style, 'gauge' unless 'bars' was chosen.
   function limitStyle() {
     return state.settings && state.settings.limitStyle === 'bars' ? 'bars' : 'gauge';
   }
@@ -7201,7 +7201,7 @@
         b.tabIndex = checked ? 0 : -1;
       }
     }
-    // looks (Vortex2): the segmented choices stored under data-looks-key
+    // looks (Vortex): the segmented choices stored under data-looks-key
     for (const seg of document.querySelectorAll('.segmented[data-looks-key]')) {
       const value = looksValue(seg.dataset.looksKey);
       for (const b of seg.querySelectorAll('button[data-looks-value]')) {
@@ -7680,7 +7680,7 @@
   }
 
   function setExpanded(next, opts) {
-    if (next && tucked) setTucked(false); // tuck (Vortex2): opening (shortcut, tray, a request) brings it back
+    if (next && tucked) setTucked(false); // tuck (Vortex): opening (shortcut, tray, a request) brings it back
     shapeAnimUntil = Date.now() + 700; // Linux window shape: the whole window while it opens / closes
     setTimeout(reportHitRects, 0);
     const options = opts || {};
@@ -7692,7 +7692,7 @@
       return;
     }
     expanded = value;
-    looksShown = ''; // looks (Vortex2): every open plays the fill again
+    looksShown = ''; // looks (Vortex): every open plays the fill again
     autoExpanded = value && options.auto === true;
     const focusInside = dom.panel.contains(document.activeElement);
     dom.pill.tabIndex = value ? -1 : 0;
@@ -7918,7 +7918,7 @@
   function reportHitRects() {
     if (typeof api.setHitRects !== 'function') return;
     const rects = [];
-    // tuck (Vortex2): only the thin line takes the mouse (no shadow room: clicks right below it go through).
+    // tuck (Vortex): only the thin line takes the mouse (no shadow room: clicks right below it go through).
     if (tucked) {
       const r = dom.tuck.getBoundingClientRect();
       rects.push({ x: Math.round(r.left), y: Math.max(0, Math.round(r.top)), width: Math.round(r.width), height: Math.round(r.height), pad: 0 });
@@ -7929,7 +7929,7 @@
       return;
     }
     const nodes = expanded ? [dom.panel] : [dom.pill];
-    if (!expanded && bubbleShown()) nodes.push(dom.timerBubble); // bubble (Vortex2)
+    if (!expanded && bubbleShown()) nodes.push(dom.timerBubble); // bubble (Vortex)
     if (Date.now() < shapeAnimUntil) {
       rects.push({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
       nodes.length = 0;
@@ -7937,7 +7937,7 @@
     for (const node of nodes) {
       if (!node) continue;
       const r = node.getBoundingClientRect();
-      // lux (Vortex2): the hop and the knock stretch the closed island a few px below its box
+      // lux (Vortex): the hop and the knock stretch the closed island a few px below its box
       const bump = !expanded && dom.island.dataset.lux === 'on' &&
         (dom.island.dataset.light === 'ask' || dom.island.classList.contains('lux-hop')) ? 4 : 0;
       if (r.width > 0 && r.height > 0) rects.push({ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) + bump });
@@ -7986,15 +7986,15 @@
     setInterval(reportHitRects, 80);
     bindPointer(dom.pill, 'pill');
     bindPointer(dom.panel, 'panel');
-    bindPointer(dom.timerBubble, 'bubble'); // bubble (Vortex2)
+    bindPointer(dom.timerBubble, 'bubble'); // bubble (Vortex)
     dom.timerBubble.addEventListener('click', () => { autoExpanded = false; setExpanded(true, { view: 'focus' }); });
     dom.timerBubble.addEventListener('dblclick', (e) => e.preventDefault());
-    bindTuckEvents(); // tuck (Vortex2)
+    bindTuckEvents(); // tuck (Vortex)
     bindTimerEvents(); // timer:
     bindClipboardEvents(); // clipboard:
     bindNotesEvents(); // notes:
     bindTabsEvents(); // tabs:
-    bindAskEvents(); // ask (Vortex2)
+    bindAskEvents(); // ask (Vortex)
     bindShotEvents(); // shot:
 
     // Settings group list: click scrolls to the group; scrolling lights the group in view.
@@ -8043,7 +8043,7 @@
         artClickTimer = null;
         autoExpanded = false;
       }
-      // tuck (Vortex2, like TwoCode): the island hides and only a thin line stays at the top.
+      // tuck (Vortex, like TwoCode): the island hides and only a thin line stays at the top.
       setTucked(true);
     });
     // strip: the transparent window area never shows a menu either.
@@ -8286,7 +8286,7 @@
         next.focus();
       });
     }
-    // looks (Vortex2): click or Arrow keys on any data-looks-key choice
+    // looks (Vortex): click or Arrow keys on any data-looks-key choice
     for (const seg of document.querySelectorAll('.segmented[data-looks-key]')) {
       const key = seg.dataset.looksKey;
       seg.addEventListener('click', (e) => {
@@ -8391,7 +8391,7 @@
     dom.homeNowToggle.addEventListener('click', () => mediaCommand('toggle'));
     dom.homeNowNext.addEventListener('click', () => mediaCommand('next'));
     dom.homeNotifAll.addEventListener('click', () => showView('notifications'));
-    // looks (Vortex2): the Dials / Colours page: a play button, else the piece opens its tab.
+    // looks (Vortex): the Dials / Colours page: a play button, else the piece opens its tab.
     dom.homeLooks.addEventListener('click', (e) => {
       const act = e.target.closest('[data-act]');
       if (act && act.dataset.act === 'music-toggle') {
@@ -8995,9 +8995,9 @@
         lumo: (dom.island.querySelector('#pillLumo svg') || { getAttribute: () => '' }).getAttribute('class') || '',
         celebrating: dom.island.classList.contains('is-celebrating'),
         attr: dom.island.dataset.timer || null,
-        bubble: bubbleShown() ? dom.timerBubbleTime.textContent : null // bubble (Vortex2)
+        bubble: bubbleShown() ? dom.timerBubbleTime.textContent : null // bubble (Vortex)
       }),
-      // tuck (Vortex2): the hidden island's line
+      // tuck (Vortex): the hidden island's line
       getTuck: () => ({ tucked, color: dom.tuck.dataset.color, fill: dom.tuck.style.getPropertyValue('--tuck-fill') }),
       setTucked: (on) => { setTucked(on); return tucked; },
       // clipboard: what the history tab shows, for smoke checks; clipSearch types into the search box.
@@ -9122,8 +9122,8 @@
           : which === 'theme' ? rowOf('#themeSeg')
           : which === 'accent' ? rowOf('#accentSeg')
           : which === 'size' ? rowOf('#sizeSeg')
-          : which === 'homeStyle' ? rowOf('#homeStyleSeg') // looks (Vortex2)
-          : which === 'limitStyle' ? rowOf('#limitStyleSeg') // looks (Vortex2)
+          : which === 'homeStyle' ? rowOf('#homeStyleSeg') // looks (Vortex)
+          : which === 'limitStyle' ? rowOf('#limitStyleSeg') // looks (Vortex)
           : which === 'pillDate' ? rowOf('#pillDateSeg')
           : which === 'focus' ? rowOf('.sgroup[data-group="general"] [data-setting="focusMode"]')
           : which === 'timerFocus' ? rowOf('[data-setting="timerFocus"]')

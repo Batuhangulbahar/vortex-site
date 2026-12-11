@@ -110,8 +110,8 @@
         </a>
         <a class="btn btn-soft btn-lg" href="#how" data-i18n="cta.how">How to install</a>
       </div>
-      <p class="note" data-i18n="cta.note">Windows 10 &amp; 11 · Linux · free demo · v0.5.0</p>
-      <p class="dl-alt"><span data-i18n="cta.alt">All downloads:</span> <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe">Windows (.exe)</a> · <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-0.5.0.AppImage">Linux (.AppImage)</a></p>
+      <p class="note" data-i18n="cta.note">Windows 10 &amp; 11 (v0.5.0) · Linux (v0.6.0) · free demo</p>
+      <p class="dl-alt"><span data-i18n="cta.alt">All downloads:</span> <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe">Windows (.exe)</a> · <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.6.0/Vortex-0.6.0.AppImage">Linux (.AppImage)</a></p>
       <ul class="chips" role="list" aria-label="At a glance" data-i18n-aria="chips.aria">
         <li data-i18n="chips.1">No account</li>
         <li data-i18n="chips.2">No telemetry</li>
@@ -334,9 +334,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
             <span>Vortex-Setup-0.5.0.exe</span>
           </a>
-          <a class="file-link" href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-0.5.0.AppImage">
+          <a class="file-link" href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.6.0/Vortex-0.6.0.AppImage">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
-            <span>Vortex-0.5.0.AppImage</span>
+            <span>Vortex-0.6.0.AppImage</span>
           </a>
         </li>
         <li class="step">
@@ -348,7 +348,7 @@
             <svg class="ss-arrow" viewBox="0 0 24 24"><path d="M5 12h13m-5-5l5 5-5 5"/></svg>
             <span class="ss-chip ss-chip-strong" data-i18n="how.2.b">Run anyway</span>
           </div>
-          <p class="how-linux" data-i18n-html="how.2.linux">On Linux: make it executable with <code>chmod +x Vortex-0.5.0.AppImage</code> and open it. If it does not start, install FUSE 2 (<code>fuse2</code> on Arch, <code>libfuse2</code> on Ubuntu).</p>
+          <p class="how-linux" data-i18n-html="how.2.linux">On Linux: make it executable with <code>chmod +x Vortex-0.6.0.AppImage</code> and open it. If it does not start, install FUSE 2 (<code>fuse2</code> on Arch, <code>libfuse2</code> on Ubuntu).</p>
         </li>
         <li class="step">
           <span class="step-n" aria-hidden="true">3</span>
@@ -399,8 +399,8 @@
           <h3 class="spec-t" data-i18n="spec.t">At a glance</h3>
           <dl>
             <div><dt data-i18n="spec.k1">Platform</dt><dd data-i18n="spec.v1">Windows 10 &amp; 11 · Linux · x64</dd></div>
-            <div><dt data-i18n="spec.k2">Version</dt><dd data-i18n="spec.v2">0.5.0 · 7 Nov 2026</dd></div>
-            <div><dt data-i18n="spec.k3">Installer</dt><dd data-i18n="spec.v3">Windows about 116 MB · Linux AppImage about 120 MB · no admin rights</dd></div>
+            <div><dt data-i18n="spec.k2">Version</dt><dd data-i18n="spec.v2">Linux 0.6.0 · 12 Dec 2026 · Windows 0.5.0 · 7 Nov 2026</dd></div>
+            <div><dt data-i18n="spec.k3">Installer</dt><dd data-i18n="spec.v3">Windows about 116 MB · Linux AppImage about 126 MB · no admin rights</dd></div>
             <div><dt data-i18n="spec.k4">Agents</dt><dd data-i18n="spec.v4">Claude Code · Codex (CLI and app)</dd></div>
             <div><dt data-i18n="spec.k5">Hooks</dt><dd data-i18n="spec.v5">127.0.0.1 only · secret token</dd></div>
             <div><dt data-i18n="spec.k6">Theme</dt><dd data-i18n="spec.v6">Classic (black)</dd></div>
@@ -425,9 +425,23 @@
       <ol class="log">
         <li class="log-item is-latest">
           <div class="log-head">
+            <span class="ver">v0.6.0</span>
+            <time datetime="2026-12-12" data-i18n="log.6.d">12 Dec 2026 · Linux</time>
+            <span class="badge" data-i18n="log.latest">Latest</span>
+          </div>
+          <ul>
+            <li data-i18n="log.6.1">New Ask tab: send Claude Code a quick question from the island and pick the model (Fable, Opus, Sonnet or Haiku).</li>
+            <li data-i18n="log.6.2">Drag Lumo onto any window to ask Claude about what is on it.</li>
+            <li data-i18n="log.6.3">Answer Claude right from the island when a session finishes, without going back to the terminal.</li>
+            <li data-i18n="log.6.4">New looks: rev-counter gauges on the Limits page, Dials and Colours Home styles, and a soft light in the Classic theme.</li>
+            <li data-i18n="log.6.5">Right-click hides the island to a thin line that changes colour when work is done or a message arrives.</li>
+            <li data-i18n="log.6.6">A small bubble beside the island shows the focus timer; Lumo has new expressions and a short welcome tour.</li>
+          </ul>
+        </li>
+        <li class="log-item">
+          <div class="log-head">
             <span class="ver">Linux</span>
             <time datetime="2026-11-30" data-i18n="log.l.d">30 Nov 2026</time>
-            <span class="badge" data-i18n="log.latest">Latest</span>
           </div>
           <ul>
             <li data-i18n="log.l.1">Vortex now runs on Linux too (KDE Plasma, Wayland and X11), as an AppImage.</li>
@@ -585,8 +599,8 @@
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0l-4.5-4.5M12 15l4.5-4.5M5 19.5h14"/></svg>
           <span data-i18n="cta.download">Download free demo</span>
         </a>
-        <p class="note" data-i18n-html="final.note">v0.5.0 · not code-signed yet, <a href="#how">see step 2</a></p>
-        <p class="dl-alt"><span data-i18n="cta.alt">All downloads:</span> <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe">Windows (.exe)</a> · <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-0.5.0.AppImage">Linux (.AppImage)</a></p>
+        <p class="note" data-i18n-html="final.note">Windows v0.5.0 · Linux v0.6.0 · not code-signed yet, <a href="#how">see step 2</a></p>
+        <p class="dl-alt"><span data-i18n="cta.alt">All downloads:</span> <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.5.0/Vortex-Setup-0.5.0.exe">Windows (.exe)</a> · <a href="https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.6.0/Vortex-0.6.0.AppImage">Linux (.AppImage)</a></p>
       </div>
     </div>
   </section>

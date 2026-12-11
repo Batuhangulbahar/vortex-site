@@ -290,11 +290,12 @@
 /* Download: Linux visitors get the AppImage on the main buttons; everyone else keeps the
    Windows installer. "All downloads" under the buttons always lists both. */
 (function () {
+  var LINUX_DOWNLOAD = 'https://github.com/Batuhangulbahar/vortex-site/releases/download/v0.6.0/Vortex-0.6.0.AppImage';
   var ua = navigator.userAgent || '';
   var linux = /Linux/i.test(ua) && !/Android|CrOS/i.test(ua);
   if (!linux) return;
   document.documentElement.classList.add('os-linux');
   Array.prototype.forEach.call(document.querySelectorAll('a.dl-main'), function (a) {
-    a.setAttribute('href', a.getAttribute('href').replace(/Vortex-Setup-([\d.]+)\.exe$/, 'Vortex-$1.AppImage'));
+    a.setAttribute('href', LINUX_DOWNLOAD);
   });
 })();
